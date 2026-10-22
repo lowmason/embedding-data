@@ -265,13 +265,15 @@ def test_single_pass_scanning_and_measured_pending_resource_bounds(tmp_path, mon
         record(str(i + 1), a='a', b=f'B{i:03d}') for i in range(29)] + [
         record('7', a='b', b='C'), record('9', a='c', b='D')])), tmp_path)
     original_batches = pl.LazyFrame.collect_batches
-    original_take = estimation._OrderedAggregateReader._take_row
+    original_check = estimation._OrderedAggregateReader._check
+    original_fill = estimation._OrderedAggregateReader._fill
     original_estimate = estimation.estimate
     original_group = estimation._OrderedAggregateReader.next_group
     group_references = {2: [], 4: []}
     live_groups = {2: [], 4: []}
     scanned_rows = []
     yielded_batches = []
+    blocks = []
     carry_rows = []
     estimated_pairs = []
     denominator_sizes = []
@@ -289,11 +291,15 @@ def test_single_pass_scanning_and_measured_pending_resource_bounds(tmp_path, mon
         finally:
             iterator = None
 
-    def take(reader):
-        row = original_take(reader)
-        if row is not None:
-            carry_rows.append(len(reader._rows) + 1)
-        return row
+    def check(reader, frame):
+        blocks.append(frame.height)
+        return original_check(reader, frame)
+
+    def fill(reader):
+        result = original_fill(reader)
+        if reader._carry is not None:
+            carry_rows.append(reader._carry.height)
+        return result
 
     def group(reader):
         import weakref
@@ -316,14 +322,16 @@ def test_single_pass_scanning_and_measured_pending_resource_bounds(tmp_path, mon
 
     monkeypatch.setattr(estimation, 'ESTIMATE_INPUT_CHUNK_ROWS', 7)
     monkeypatch.setattr(pl.LazyFrame, 'collect_batches', batches)
-    monkeypatch.setattr(estimation._OrderedAggregateReader, '_take_row', take)
+    monkeypatch.setattr(estimation._OrderedAggregateReader, '_check', check)
+    monkeypatch.setattr(estimation._OrderedAggregateReader, '_fill', fill)
     monkeypatch.setattr(estimation, 'estimate', bounded_estimate)
     monkeypatch.setattr(estimation._OrderedAggregateReader, 'next_group', group)
     result = spill(aggregates, tmp_path, batch_size=3)
     assert len(scanned_rows) == 2
     assert [sum(counts) for counts in scanned_rows] == [31 * 243, 3 * 243]
     assert max(yielded_batches) == 7
-    assert max(carry_rows) == 243
+    assert 243 < max(blocks) <= 242 + max(yielded_batches)
+    assert max(carry_rows) <= 242
     assert max(estimated_pairs) == 3
     assert max(live_groups[4]) == 3
     assert max(live_groups[2]) == 1
@@ -337,17 +345,16 @@ def test_oversized_same_key_fails_at_c_plus_one(tmp_path, monkeypatch, stream):
     aggregates = ordered(estimation.aggregate_native(estimation_rows([record()])))
     base = getattr(aggregates, stream).collect()
     aggregates = replace(aggregates, **{stream: pl.concat([base, *[base.tail(1)] * 5000]).lazy()})
-    original_take = estimation._OrderedAggregateReader._take_row
+    original_check = estimation._OrderedAggregateReader._check
     takes = []
 
-    def take(reader):
-        row = original_take(reader)
-        if row is not None and len(reader._keys) == (4 if stream == 'cells' else 2):
-            takes.append(len(reader._rows) + 1)
-        return row
+    def check(reader, frame):
+        if len(reader._keys) == (4 if stream == 'cells' else 2):
+            takes.append(frame.height)
+        return original_check(reader, frame)
 
     monkeypatch.setattr(estimation, 'ESTIMATE_INPUT_CHUNK_ROWS', 1)
-    monkeypatch.setattr(estimation._OrderedAggregateReader, '_take_row', take)
+    monkeypatch.setattr(estimation._OrderedAggregateReader, '_check', check)
     with pytest.raises(ValueError, match='duplicate'):
         spill(aggregates, tmp_path)
     assert len(takes) == 244
@@ -452,3 +459,99 @@ def test_invalid_product_leaves_no_artifacts(tmp_path, change, message):
     with pytest.raises(ValueError, match=message):
         spill(aggregates, tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+READER_KEYS = ['unit_a_type', 'unit_a', 'unit_b_type', 'unit_b']
+READER_SCHEMA = {'unit_a_type': pl.String, 'unit_a': pl.String, 'unit_b_type': pl.String,
+                 'unit_b': pl.String, 'component_year': pl.Int64, 'replicate': pl.UInt8,
+                 'mass': pl.Float64}
+
+
+def reader_product():
+    from embedding_data.acs_target_contract import PRODUCTS
+
+    return next(p for p in PRODUCTS if len(p.years) == 2)
+
+
+def reader_group(unit_b, product=None):
+    product = product or reader_product()
+    return [{'unit_a_type': 'county', 'unit_a': 'a1', 'unit_b_type': 'naics',
+             'unit_b': unit_b, 'component_year': year, 'replicate': replicate,
+             'mass': float(replicate)}
+            for year in sorted([0, *product.years]) for replicate in range(81)]
+
+
+def make_reader(rows, monkeypatch, batch_rows):
+    frame = pl.DataFrame(rows, schema=READER_SCHEMA)
+    monkeypatch.setattr(estimation, '_aggregate_batches',
+                        lambda lazy: iter(lazy.collect().iter_slices(batch_rows)))
+    return estimation._OrderedAggregateReader(frame.lazy(), READER_KEYS, reader_product())
+
+
+def drain(reader):
+    groups = []
+    while (group := reader.next_group()) is not None:
+        groups.append(group)
+    return groups
+
+
+@pytest.mark.parametrize('batch_rows', [1, 100, 243, 500, 10_000])
+def test_reader_returns_complete_groups_across_batch_boundaries(monkeypatch, batch_rows):
+    rows = [row for unit_b in ('b1', 'b2', 'b3') for row in reader_group(unit_b)]
+    groups = drain(make_reader(rows, monkeypatch, batch_rows))
+    assert [key for key, _ in groups] == [
+        ('county', 'a1', 'naics', unit_b) for unit_b in ('b1', 'b2', 'b3')]
+    for (key, frame), unit_b in zip(groups, ('b1', 'b2', 'b3'), strict=True):
+        assert frame.equals(pl.DataFrame(reader_group(unit_b), schema=READER_SCHEMA))
+
+
+def test_reader_does_not_build_python_rows_for_every_input_row(monkeypatch):
+    calls = []
+    original = pl.DataFrame.row
+
+    def counted(self, *args, **kwargs):
+        calls.append(1)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pl.DataFrame, 'row', counted)
+    rows = [row for unit_b in ('b1', 'b2', 'b3') for row in reader_group(unit_b)]
+    assert len(drain(make_reader(rows, monkeypatch, 100))) == 3
+    assert len(calls) <= 3  # at most one key lookup per group, never one per row
+
+
+def corrupt(mutation):
+    rows = [row for unit_b in ('b1', 'b2') for row in reader_group(unit_b)]
+    if mutation == 'null':
+        rows[5]['unit_a'] = None
+    elif mutation == 'duplicate':
+        rows.insert(6, dict(rows[5]))
+    elif mutation == 'descending':
+        rows = reader_group('b2') + reader_group('b1')
+    elif mutation == 'short':
+        rows.pop()
+    elif mutation == 'foreign_component':
+        rows[242]['component_year'] = 2025
+    elif mutation == 'key_changes_in_group':
+        rows[100]['unit_b'] = 'b1x'
+    elif mutation == 'replicate_81':
+        rows[80]['replicate'] = 81
+    return rows
+
+
+@pytest.mark.parametrize('mutation,message', [
+    ('null', 'null aggregate join key'),
+    ('duplicate', 'duplicate aggregate join keys'),
+    ('descending', 'globally ordered'),
+    ('short', 'incomplete aggregate component/replicate membership'),
+    ('foreign_component', 'incomplete aggregate component/replicate membership'),
+    ('key_changes_in_group', 'incomplete aggregate component/replicate membership'),
+    ('replicate_81', 'incomplete aggregate component/replicate membership'),
+])
+@pytest.mark.parametrize('batch_rows', [7, 10_000])
+def test_reader_keeps_every_refusal(monkeypatch, mutation, message, batch_rows):
+    with pytest.raises(ValueError, match=message):
+        drain(make_reader(corrupt(mutation), monkeypatch, batch_rows))
+
+
+def test_reader_of_empty_input_returns_none(monkeypatch):
+    assert drain(make_reader([], monkeypatch, 10)) == []
