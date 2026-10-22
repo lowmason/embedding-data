@@ -293,11 +293,11 @@ def allocate_area_mix(
 _MASS_COLUMNS = [f'_mass_{r}' for r in range(81)]
 
 
-def _sink_projection(frame, directory, label):
+def _sink_projection(frame, directory, label, **options):
     path = directory / (label + '.parquet')
     safe_path(path)
     with path.open('xb') as stream:
-        frame.sink_parquet(stream)
+        frame.sink_parquet(stream, **options)
     return pl.scan_parquet(path)
 
 
@@ -485,24 +485,24 @@ def _unpivot_projection(frame, keys):
         .drop('_r').sort([*keys, 'component_year', 'replicate'])
 
 
+_WIDE_ROWS_PER_KEY = 3  # annual years plus pooled; only sizes a fragment, never affects order
+
+
 def _spill_projected_long(wide, keys, directory, label, batch_size):
-    registry = _sink_projection(wide.select(keys).unique().sort(keys), directory, label + '-keys')
+    '''Unpivot ordered wide rows in one sequential pass over bounded slices.'''
+    rows = batch_size * _WIDE_ROWS_PER_KEY
+    # One sort, written in slice-sized row groups, so each slice reads only its own rows.
+    ordered = _sink_projection(wide.sort([*keys, 'component_year']), directory,
+                               label + '-ordered', row_group_size=rows)
+    total = ordered.select(pl.len()).collect().item()
+    columns = [*keys, *COMPONENT_KEYS, 'mass', 'fractional_support_mass', 'n_unweighted']
+    columns += ['flags', 'sum_exact'] if label == 'cells' else ['sum_exact', 'flags']
     paths = []
-    offset = 0
-    while True:
-        batch = registry.slice(offset, batch_size).collect()
-        if batch.is_empty() and paths:
-            break
-        selected = wide.join(batch.lazy(), on=keys, how='semi')
-        long = _unpivot_projection(selected, keys).with_columns(
+    for offset in range(0, max(total, 1), rows):
+        long = _unpivot_projection(ordered.slice(offset, rows), keys).with_columns(
             pl.lit(None, dtype=pl.String).alias('sum_exact'))
-        columns = [*keys, *COMPONENT_KEYS, 'mass', 'fractional_support_mass', 'n_unweighted']
-        columns += ['flags', 'sum_exact'] if label == 'cells' else ['sum_exact', 'flags']
         _append_projection_fragment(paths, long.select(columns), directory,
             f'{label}-long-{len(paths):08d}', [*keys, *COMPONENT_KEYS])
-        if batch.height < batch_size:
-            break
-        offset += batch_size
     return _projection_fragment_scan(paths)
 
 
