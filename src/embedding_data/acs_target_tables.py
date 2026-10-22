@@ -38,7 +38,11 @@ from embedding_data.acs_target_estimation import (
 )
 from embedding_data.acs_target_inputs import SelectedTargets
 from embedding_data.acs_target_membership import family_rows
-from embedding_data.acs_target_projection import _allocate_area_mix_spilled, canonical_rows
+from embedding_data.acs_target_projection import (
+    _allocate_area_mix_spilled,
+    _prepare_native_vectors,
+    canonical_rows,
+)
 from embedding_data.acs_target_rules import read_rules
 from embedding_data.acs_target_units import build_units
 from embedding_data.acs_target_weights import weighted_source
@@ -781,6 +785,7 @@ def derive_tables(
                         native, pl.LazyFrame(schema=RESIDUAL_SCHEMA), output
                     ):
                         outputs[record.name].append(record)
+                    shared = None
                     for projected in PRODUCTS:
                         if (projected.view == 'observed'
                             or observed_counterpart(projected) != product):
@@ -794,10 +799,13 @@ def derive_tables(
                                     canonical_rows(rows, nodes), projected_work)
                                 residuals = pl.LazyFrame(schema=RESIDUAL_SCHEMA)
                             else:
+                                if shared is None:
+                                    shared = _prepare_native_vectors(
+                                        native, product_work / ('native-' + product.product_id),
+                                        product_work)
                                 aggregates, residuals = _allocate_area_mix_spilled(
                                     native, factors, counties, projected, projected_work,
-                                    native_wide_root=(
-                                        product_work / ('native-' + product.product_id)))
+                                    native_vectors=shared)
                             for record in _spill_product_outputs(aggregates, residuals, output):
                                 outputs[record.name].append(record)
                         finally:

@@ -702,3 +702,33 @@ def test_projected_long_of_empty_wide_input_is_one_typed_empty_fragment(tmp_path
     assert actual.height == 0
     assert actual.columns == [*PAIR_KEYS, 'component_year', 'replicate', 'mass',
                               'fractional_support_mass', 'n_unweighted', 'flags', 'sum_exact']
+
+
+def test_prepared_vectors_are_built_once_and_shared_by_both_children(tmp_path, monkeypatch):
+    case = projection_case()
+    case['native'] = _aggregate_native_spilled(case['rows'], tmp_path, batch_size=1)
+    root = tmp_path / ('native-' + case['native'].product.product_id)
+    calls = []
+    original = projection._projection_native_artifacts
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(projection, '_projection_native_artifacts', counted)
+    vectors = projection._prepare_native_vectors(case['native'], root, tmp_path, batch_size=1)
+    for view in ('county', 'msa'):
+        expected, residual = projection.allocate_area_mix(
+            case['native'], case['factors'], case['counties'], case[view + '_product'])
+        actual, actual_residual = projection._allocate_area_mix_spilled(
+            case['native'], case['factors'], case['counties'], case[view + '_product'],
+            tmp_path, native_vectors=vectors, batch_size=1)
+        assert_same(expected, actual)
+        assert residual.sort(AUXILIARY_KEYS['allocation_residuals']).collect().equals(
+            actual_residual.collect())
+    assert calls == [1]  # one binding for two children
+
+
+def test_native_vectors_argument_must_hold_cells_and_denominators(tmp_path):
+    with pytest.raises(ValueError, match='native_vectors'):
+        spill(projection_case(), tmp_path, native_vectors={'cells': None})
