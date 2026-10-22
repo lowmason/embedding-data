@@ -427,19 +427,24 @@ def test_wide_pending_rows_are_bounded_before_arrow_construction(tmp_path, monke
             assert batch.get_total_buffer_size() <= module.BATCH_BYTES
             return batch
     monkeypatch.setattr(pa, 'RecordBatch', ObservedBatch)
+    # Pins the heap path: the concatenate fast path has no Python row staging.
+    monkeypatch.setattr(module, '_boundaries_proven', lambda *args, **kwargs: False)
     result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS)
     assert pl.read_parquet(result.path).equals(frame)
     assert len(constructions) > 1
     assert max(count for count, _, _ in constructions) < 12
 
 
-def test_independently_traced_live_python_pending_payload_never_exceeds_budget(tmp_path):
+def test_independently_traced_live_python_pending_payload_never_exceeds_budget(tmp_path,
+                                                                              monkeypatch):
     import sys
     module = merger()
     frame = pl.DataFrame({'key': [f'{i:02d}' for i in range(12)], 'tie': [1] * 12,
         'signed': [-1.] * 12, 'exact': [Decimal('1.00')] * 12,
         'labels': [['x' * (1024**2)]] * 12}, schema=SCHEMA)
     manifest = synthetic_manifest(module, tmp_path, [frame])
+    # Pins the heap path: the concatenate fast path has no Python row staging.
+    monkeypatch.setattr(module, '_boundaries_proven', lambda *args, **kwargs: False)
     observed = []
     def trace(frame, event, argument):
         if frame.f_code is module._merge_group.__code__ and event == 'line':
@@ -486,6 +491,8 @@ def test_python_staging_includes_conversion_dicts_before_construction(tmp_path, 
             assert retained <= module.PYTHON_STAGING_BYTES, 'conversion Python staging exceeds cap'
             return original.from_pylist(records, *args, **kwargs)
     monkeypatch.setattr(pa, 'RecordBatch', ObservedBatch)
+    # Pins the heap path: the concatenate fast path has no Python row staging.
+    monkeypatch.setattr(module, '_boundaries_proven', lambda *args, **kwargs: False)
     result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS)
     assert pl.read_parquet(result.path).equals(frame)
     assert max(observed) <= 4000
@@ -575,3 +582,121 @@ def test_merge_executes_inside_existing_authenticated_tables_module():
     from embedding_data import acs_target_tables as module
     assert module.merge_fragments.__module__ == module.__name__
     assert importlib.util.find_spec('embedding_data.acs_target_ordered_merge') is None
+
+
+def ordered_frames(count, rows=3):
+    return [pl.DataFrame([
+        {'key': None if index == 0 and row == 0 else f'k{index:03d}', 'tie': row,
+         'signed': -float(index), 'exact': Decimal('1.25'), 'labels': [str(index), 'z']}
+        for row in range(rows)], schema=SCHEMA) for index in range(count)]
+
+
+def paths_taken(events):
+    return [event['path'] for event in events if event['event'] == 'merge-path']
+
+
+def test_provably_ordered_fragments_are_concatenated_without_heap(tmp_path, monkeypatch):
+    module = merger()
+    frames = ordered_frames(35)
+    manifest = synthetic_manifest(module, tmp_path, frames)
+    monkeypatch.setattr(module, '_merge_group',
+                        lambda *args, **kwargs: pytest.fail('heap merge used'))
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS,
+                                    telemetry=events.append)
+    actual = pl.read_parquet(result.path)
+    assert actual.equals(pl.concat(frames))
+    assert actual.schema == pl.concat(frames).schema
+    assert result.row_count == 105
+    assert paths_taken(events) == ['concatenate']
+    assert not (tmp_path / 'result.parquet.merge').exists()
+
+
+def test_overlapping_fragments_still_use_the_heap_merge(tmp_path):
+    module = merger()
+    frames = [pl.DataFrame([{'key': key, 'tie': 1, 'signed': -float(index),
+                             'exact': Decimal('1.00'), 'labels': []} for key in ('a', 'z')],
+                           schema=SCHEMA) for index in range(3)]
+    manifest = synthetic_manifest(module, tmp_path, frames)
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS,
+                                    telemetry=events.append)
+    expected = pl.concat(frames).sort(KEYS, nulls_last=False, maintain_order=True)
+    assert pl.read_parquet(result.path).equals(expected)
+    assert paths_taken(events) == ['heap']
+
+
+def test_equal_boundary_keys_fall_back_to_the_stable_heap_merge(tmp_path):
+    module = merger()
+
+    def frame(rows, signed):
+        return pl.DataFrame([{'key': key, 'tie': tie, 'signed': signed,
+                              'exact': Decimal('1.00'), 'labels': []} for key, tie in rows],
+                            schema=SCHEMA)
+
+    frames = [frame([('a', 1), ('a', 2)], -0.), frame([('a', 2), ('b', 1)], -1.)]
+    manifest = synthetic_manifest(module, tmp_path, frames)
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS,
+                                    telemetry=events.append)
+    assert pl.read_parquet(result.path).equals(pl.concat(frames))
+    assert paths_taken(events) == ['heap']
+
+
+@pytest.mark.parametrize('lie', ['inner_order', 'boundary'])
+def test_fast_path_checks_the_data_not_the_descriptors(tmp_path, lie):
+    module = merger()
+    frames = ordered_frames(2)
+    manifest = synthetic_manifest(module, tmp_path, frames)
+    original = {path: path.read_bytes() for path in tmp_path.glob('input-*')}
+    target = tmp_path / ('input-00000.parquet' if lie == 'inner_order'
+                         else 'input-00001.parquet')
+    frames[0 if lie == 'inner_order' else 1].reverse().write_parquet(target)
+    with pytest.raises(ValueError):
+        module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS)
+    assert not (tmp_path / 'result.parquet').exists()
+    assert not (tmp_path / 'result.parquet.merge').exists()
+    other = tmp_path / ('input-00001.parquet' if lie == 'inner_order' else 'input-00000.parquet')
+    assert other.read_bytes() == original[other]
+
+
+def test_fast_path_keeps_the_writer_group_budget(tmp_path, monkeypatch):
+    module = merger()
+    manifest = synthetic_manifest(module, tmp_path, [pl.concat(ordered_frames(14))])
+    monkeypatch.setattr(module, 'GROUP_ROWS', 8)
+    monkeypatch.setattr(module, 'BATCH_ROWS', 4)
+    monkeypatch.setattr(module, 'WRITER_GROUPS', 3)
+    events = []
+    with pytest.raises(ValueError, match='writer-row-groups'):
+        module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS,
+                               telemetry=events.append)
+    assert paths_taken(events) == ['concatenate']
+    assert sum(event['event'] == 'writer-group' for event in events) == 3
+    assert not (tmp_path / 'result.parquet').exists()
+
+
+def test_fast_path_stages_reader_batches_without_python_rows(tmp_path, monkeypatch):
+    import pyarrow as pa
+    module = merger()
+    frame = pl.DataFrame({'key': [f'{i:02d}' for i in range(12)], 'tie': [1] * 12,
+        'signed': [-1.] * 12, 'exact': [Decimal('1.00')] * 12,
+        'labels': [['x' * (1024**2)]] * 12}, schema=SCHEMA)
+    manifest = synthetic_manifest(module, tmp_path, [frame])
+    original = pa.RecordBatch
+    class ProxyMeta(type):
+        def __getattr__(cls, name):
+            return getattr(original, name)
+    class ObservedBatch(metaclass=ProxyMeta):
+        @staticmethod
+        def from_pylist(*args, **kwargs):
+            pytest.fail('fast path must not stage Python rows')
+    monkeypatch.setattr(pa, 'RecordBatch', ObservedBatch)
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', SCHEMA, KEYS,
+                                    telemetry=events.append)
+    assert pl.read_parquet(result.path).equals(frame)
+    assert paths_taken(events) == ['concatenate']
+    batches = [event for event in events if event['event'] == 'output-batch']
+    assert len(batches) > 1
+    assert all(event['bytes'] <= module.BATCH_BYTES for event in batches)
+    assert all(event['rows'] <= module.BATCH_ROWS for event in batches)

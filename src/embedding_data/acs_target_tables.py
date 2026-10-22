@@ -2,6 +2,7 @@
 
 import heapq
 import json
+import os
 import shutil
 import sys
 from contextlib import ExitStack
@@ -211,12 +212,25 @@ class _Reader:
             self.close()
             raise
 
+    def next_batch(self):
+        '''Return the next bounded Arrow batch of the file, or None after the last one.'''
+        try:
+            batch = next(self.batches)
+        except StopIteration:
+            return None
+        if batch.num_rows > BATCH_ROWS:
+            _refuse('input-batch-rows')
+        size = batch.get_total_buffer_size()
+        _emit(self.telemetry, 'input-batch', rows=batch.num_rows, bytes=size)
+        if size > BATCH_BYTES:
+            _refuse('input-batch-backing-bytes')
+        return batch
+
     def next(self):
         if self.batch is None or self.position == self.batch.num_rows:
             self.batch = None
-            try:
-                batch = next(self.batches)
-            except StopIteration:
+            batch = self.next_batch()
+            if batch is None:
                 expected_last = self.record['last_key']
                 if (self.count != self.record['row_count']
                         or self.first != self.record['first_key']
@@ -224,12 +238,6 @@ class _Reader:
                         != expected_last):
                     raise ValueError('ordered-merge descriptor boundaries/count differ')
                 return None
-            if batch.num_rows > BATCH_ROWS:
-                _refuse('input-batch-rows')
-            size = batch.get_total_buffer_size()
-            _emit(self.telemetry, 'input-batch', rows=batch.num_rows, bytes=size)
-            if size > BATCH_BYTES:
-                _refuse('input-batch-backing-bytes')
             self.batch, self.position = batch, 0
         row = tuple(column[self.position].as_py() for column in self.batch.columns)
         self.position += 1
@@ -320,6 +328,9 @@ class _Writer:
             _refuse('python-output-staging-bytes')
         batch = pa.RecordBatch.from_pylist([dict(zip(self.schema, row, strict=True))
                                            for row in rows], schema=self.arrow_schema)
+        self._stage(batch)
+
+    def _stage(self, batch):
         size = batch.get_total_buffer_size()
         if size > BATCH_BYTES:
             _refuse('output-batch-backing-bytes')
@@ -330,6 +341,12 @@ class _Writer:
         self.batches.append(batch)
         self.batch_rows += batch.num_rows
         self.batch_bytes += size
+
+    def append_batch(self, batch):
+        '''Stage one already-validated Arrow batch under the same budgets as appended rows.'''
+        table = pa.Table.from_batches([batch]).cast(self.arrow_schema)
+        for staged in table.to_batches():
+            self._stage(staged)
 
     def flush(self):
         if not self.batches:
@@ -452,6 +469,94 @@ def _merge_group(records, path, schema, keys, telemetry):
         raise
 
 
+def _descends(frame, keys):
+    '''True when any row sorts strictly before its predecessor (None first, as in _key).'''
+    less, tied = pl.lit(False), pl.lit(True)
+    for name in keys:
+        now, before = pl.col(name), pl.col(name).shift(1)
+        both = now.is_not_null() & before.is_not_null()
+        less = less | (tied & ((now.is_null() & before.is_not_null())
+                               | (both & now.lt(before))))
+        tied = tied & now.eq_missing(before)
+    return frame.select(less.any()).item()
+
+
+def _check_key_types(arrow_schema, keys):
+    for name in keys:
+        dtype = arrow_schema.field(name).type
+        if not (pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
+                or pa.types.is_integer(dtype)):
+            raise ValueError('ordered-merge unsupported key value')
+
+
+def _boundaries_proven(manifest, schema, keys):
+    '''True when the descriptors alone show each non-empty fragment sorts after the last.'''
+    previous = None
+    for record in _records(manifest, schema, keys):
+        if not record['row_count']:
+            continue
+        first, last = record['first_key'], record['last_key']
+        if (first is None or last is None or len(first) != len(keys) or len(last) != len(keys)
+                or (previous is not None and not _key(previous) < _key(first))):
+            return False
+        previous = last
+    return True
+
+
+def _checked_batches(record, schema, keys, telemetry, *, after=None):
+    '''Yield bounded Arrow batches of one file after vectorized order and descriptor checks.'''
+    reader = _Reader(record, schema, keys, telemetry)
+    try:
+        _check_key_types(reader.reader.schema_arrow, keys)
+        previous = first = None
+        count = 0
+        while (batch := reader.next_batch()) is not None:
+            columns = pl.from_arrow(pa.Table.from_batches([batch]).select(keys))
+            head = tuple(columns[name][0] for name in keys)
+            tail = tuple(columns[name][-1] for name in keys)
+            if previous is None and after is not None and _key(head) <= _key(after):
+                raise ValueError('ordered-merge input is not ordered')
+            if ((previous is not None and _key(head) < _key(previous))
+                    or _descends(columns, keys)):
+                raise ValueError('ordered-merge input is not ordered')
+            if first is None:
+                first = list(head)
+            previous = tail
+            count += batch.num_rows
+            yield batch
+        if (count != record['row_count'] or first != record['first_key']
+                or (list(previous) if previous is not None else None)
+                != record['last_key']):
+            raise ValueError('ordered-merge descriptor boundaries/count differ')
+    finally:
+        reader.close()
+
+
+def _concatenate_ordered(manifest, path, schema, keys, telemetry):
+    '''Copy proven-disjoint fragments in order; every row is still checked as it is read.'''
+    writer = None
+    try:
+        writer = _Writer(path, schema, keys, telemetry)
+        after = None
+        for record in _records(manifest, schema, keys):
+            for batch in _checked_batches(record, schema, keys, telemetry, after=after):
+                writer.append_batch(batch)
+            if record['row_count']:
+                after = tuple(record['last_key'])
+        merged = writer.finish()
+        final = dict(path=path, row_count=merged.row_count,
+                     first_key=list(merged.first_key) if merged.row_count else None,
+                     last_key=list(merged.last_key) if merged.row_count else None)
+        for _ in _checked_batches(final, schema, keys, telemetry):
+            pass
+        return merged
+    except BaseException:
+        if writer is not None:
+            writer.close()
+        path.unlink(missing_ok=True)
+        raise
+
+
 def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
     '''Consume a streamed manifest into one exact globally ordered compact file.'''
     manifest, destination = Path(manifest), Path(destination)
@@ -464,6 +569,14 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
     workspace.mkdir()
     current, level = manifest, 0
     try:
+        if _boundaries_proven(manifest, schema, keys):
+            _emit(telemetry, 'merge-path', path='concatenate')
+            result = _concatenate_ordered(manifest, workspace / 'concatenated.parquet',
+                                          schema, keys, telemetry)
+            os.link(result.path, destination)
+            return MergedFragment(destination, result.row_count, result.first_key,
+                                  result.last_key, result.schema)
+        _emit(telemetry, 'merge-path', path='heap')
         while True:
             next_manifest = workspace / f'level-{level:04d}.jsonl'
             emitted = 0
@@ -498,7 +611,6 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
                 finally:
                     reader.close()
                 # No-replacement publication of this operation's owned validated file.
-                import os
                 os.link(result.path, destination)
                 return MergedFragment(destination, result.row_count, result.first_key,
                                       result.last_key, result.schema)
