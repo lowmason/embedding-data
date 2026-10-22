@@ -190,6 +190,8 @@ def test_internal_native_denominator_closure_covers_annual_replicates(component,
 
 
 def test_native_and_both_allocated_views_close_for_all_components():
+    from dataclasses import replace
+
     from acs_target_fixtures import projection_case
 
     from embedding_data.acs_target_projection import allocate_area_mix
@@ -199,4 +201,6 @@ def test_native_and_both_allocated_views_close_for_all_components():
     for view in ('county_product', 'msa_product'):
         allocated, _ = allocate_area_mix(fixture['native'], fixture['factors'],
                                          fixture['counties'], fixture[view])
-        tables._validate_aggregate_denominators(allocated)
+        # Production allocation spills globally ordered cells; the in-memory seam does not.
+        ordered = replace(allocated, cells=allocated.cells.sort('unit_a_type', 'unit_a'))
+        tables._validate_aggregate_denominators(ordered)

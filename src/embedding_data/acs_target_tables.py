@@ -823,12 +823,56 @@ def _check_denominator_sums(frame, keys, numerator, denominator, *, native, scal
         raise ValueError('identified cell sums differ from denominator')
 
 
+_VALIDATION_PASS_ROWS = 1 << 18
+
+
+def _validation_batches(cells):
+    return cells.collect_batches(chunk_size=_VALIDATION_PASS_ROWS, maintain_order=True,
+                                 engine='streaming', lazy=True)
+
+
+def _check_allocated_denominators(cells, denominators, keys):
+    '''One ordered pass: close each complete unit_a with the unchanged ordered-sum check.'''
+    prefix = ['unit_a_type', 'unit_a']
+    expected = denominators.collect()
+    previous = None
+    carry = None
+
+    def close(done):
+        nonlocal previous
+        parts = done.partition_by(prefix, maintain_order=True)
+        units = [part.select(prefix).row(0) for part in parts]
+        if units != sorted(units) or (previous is not None and units[0] <= previous):
+            raise ValueError('aggregate input must be globally ordered by full grain')
+        previous = units[-1]
+        for part in parts:
+            scoped = expected.join(part.select(prefix).unique(), on=prefix, how='semi')
+            joined = part.join(scoped, on=keys, how='left', validate='m:1')
+            _check_denominator_sums(joined, keys, 'mass', '_denominator', native=False)
+
+    for batch in _validation_batches(cells):
+        if not batch.height:
+            continue
+        frame = batch if carry is None else pl.concat([carry, batch])
+        tail = frame.select(prefix).row(-1)
+        is_tail = (pl.col(prefix[0]).eq_missing(tail[0])
+                   & pl.col(prefix[1]).eq_missing(tail[1]))
+        done, carry = frame.filter(~is_tail), frame.filter(is_tail)
+        if done.height:
+            close(done)
+    if carry is not None:
+        close(carry)
+
+
 def _validate_aggregate_denominators(aggregates):
     keys = ['unit_a_type', 'unit_a', 'component_year', 'replicate']
     native = aggregates.product.view in {'observed', 'canonical'}
     column = 'sum_exact' if native else 'mass'
     denominators = aggregates.denominators.select(*keys, pl.col(column).alias('_denominator'))
+    if not native:
+        _check_allocated_denominators(aggregates.cells, denominators, keys)
+        return
     joined = aggregates.cells.join(denominators, on=keys, how='left', validate='m:1')
-    scale = _denominator_scale(joined, column, '_denominator') if native else None
+    scale = _denominator_scale(joined, column, '_denominator')
     for (part,) in _validation_partitions([joined], ['unit_a_type', 'unit_a']):
-        _check_denominator_sums(part, keys, column, '_denominator', native=native, scale=scale)
+        _check_denominator_sums(part, keys, column, '_denominator', native=True, scale=scale)
