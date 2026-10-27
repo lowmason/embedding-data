@@ -658,18 +658,48 @@ def _table_layout(name):
     return AUXILIARY_SCHEMAS[name], AUXILIARY_KEYS[name]
 
 
-def _sink_table_fragment(name, frame, destination):
+def _write_table_fragment(name, frame, destination, *, ordered):
     schema, keys = _table_layout(name)
     actual_schema = tuple(frame.collect_schema().items())
     if actual_schema != tuple(schema.items()):
         raise ValueError(name + ': fragment schema differs')
     safe_path(destination)
-    with destination.open('xb') as output:
-        frame.sort(keys, nulls_last=False).sink_parquet(
-            output, row_group_size=_ASSEMBLY_ROW_GROUP_SIZE, statistics=True,
-            maintain_order=True, engine='streaming')
-    rows = pl.scan_parquet(destination).select(pl.len()).collect().item()
+    created = False
+    try:
+        with destination.open('xb') as output:
+            created = True
+            (frame if ordered else frame.sort(keys, nulls_last=False)).sink_parquet(
+                output, row_group_size=_ASSEMBLY_ROW_GROUP_SIZE, statistics=True,
+                maintain_order=True, engine='streaming')
+        if ordered:
+            _require_ordered(pl.scan_parquet(destination), keys, name)
+        rows = pl.scan_parquet(destination).select(pl.len()).collect().item()
+    except BaseException:
+        if ordered and created:
+            destination.unlink(missing_ok=True)
+        raise
     return _TableFragment(name, destination, actual_schema, rows)
+
+
+def _sink_table_fragment(name, frame, destination):
+    return _write_table_fragment(name, frame, destination, ordered=False)
+
+
+def _sink_ordered_table_fragment(name, frame, destination):
+    '''Stream already-ordered input without a blocking sort, then prove the written order.'''
+    return _write_table_fragment(name, frame, destination, ordered=True)
+
+
+def _require_ordered(scan, keys, name):
+    '''One bounded pass: each chunk and each chunk boundary must be non-descending.'''
+    previous = None
+    for batch in _validation_batches(scan.select(keys)):
+        if not batch.height:
+            continue
+        if _descends(batch, keys) or (
+                previous is not None and _key(batch.row(0)) < previous):
+            raise ValueError(name + ': fragment is not ordered')
+        previous = _key(batch.row(-1))
 
 
 def _assemble_table_spilled(name, fragments, workspace):
@@ -739,6 +769,9 @@ def _spill_product_outputs(aggregates, residuals, workspace):
                 schema, keys = _table_layout(name)
                 merged = merge_fragments(frame, destination, schema, keys)
                 records.append(_TableFragment(name, merged.path, merged.schema, merged.row_count))
+            elif name == 'allocation_residuals':
+                # Residuals are empty or appended as proven disjoint ordered projection fragments.
+                records.append(_sink_ordered_table_fragment(name, frame, destination))
             else:
                 records.append(_sink_table_fragment(name, frame, destination))
         # Every returned scan now reads its compact durable file, not estimator shards.

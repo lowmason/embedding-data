@@ -420,3 +420,208 @@ def test_derive_refuses_unowned_scratch_child_before_selected_reads(tmp_path, ki
         assert (child / 'sentinel').read_bytes() == b'caller'
     else:
         assert child.is_symlink()
+
+
+RESIDUALS = 'allocation_residuals'
+
+
+def residual_frame(units):
+    '''One residual row per workplace unit; the order of units is the row order.'''
+    rows = [dict(source='acs', family='area_mix', workplace_unit_type='puma',
+                 workplace_unit=unit, code_unit_type='code', code_unit='b', sample_set='s',
+                 vintage='v', universe='u', product_id='p', component_year=0, replicate=0,
+                 residual_type='non_msa_no_cbsa', pool_divisor=2, weighted_mass=float(i),
+                 n_input_support=1, fractional_support_mass=1., flags=['f'])
+            for i, unit in enumerate(units)]
+    return pl.DataFrame(rows, schema=AUXILIARY_SCHEMAS[RESIDUALS])
+
+
+def ordered_sink(name, frame, destination):
+    helper = getattr(tables, '_sink_ordered_table_fragment', None)
+    assert helper is not None, 'ordered residual fragments must be written without a sort'
+    return helper(name, frame, destination)
+
+
+def test_ordered_sink_writes_sorted_helper_rows_without_sorting(tmp_path, monkeypatch):
+    frame = residual_frame([None, *[f'w-{i:03d}' for i in range(40)]])
+    pieces = [frame.slice(0, 7), frame.slice(7, 0), frame.slice(7, 34)]
+    source = pl.concat([piece.lazy() for piece in pieces])
+    expected = tables._sink_table_fragment(RESIDUALS, source, tmp_path / 'sorted.parquet')
+
+    def refuse(*args, **kwargs):
+        raise AssertionError('ordered residual sink must not sort')
+
+    monkeypatch.setattr(pl.LazyFrame, 'sort', refuse)
+    actual = ordered_sink(RESIDUALS, source, tmp_path / 'ordered.parquet')
+    assert (actual.name, actual.schema, actual.rows) == (
+        expected.name, expected.schema, expected.rows)
+    assert pl.read_parquet(actual.path).equals(pl.read_parquet(expected.path))
+    assert pl.read_parquet(actual.path).equals(frame)
+
+
+def test_ordered_sink_refuses_descent_and_removes_its_file(tmp_path):
+    destination = tmp_path / 'residuals.parquet'
+    with pytest.raises(ValueError, match='^allocation_residuals: fragment is not ordered$'):
+        ordered_sink(RESIDUALS, residual_frame(['a', 'c', 'b']).lazy(), destination)
+    assert not destination.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def spy_batches(monkeypatch, rows):
+    monkeypatch.setattr(tables, '_VALIDATION_PASS_ROWS', rows)
+    heights = []
+    original = tables._validation_batches
+
+    def spy(frame):
+        for batch in original(frame):
+            heights.append(batch.height)
+            yield batch
+
+    monkeypatch.setattr(tables, '_validation_batches', spy)
+    return heights
+
+
+def test_ordered_sink_refuses_descent_exactly_on_a_chunk_boundary(tmp_path, monkeypatch):
+    heights = spy_batches(monkeypatch, 4)
+    units = ['a', 'b', 'c', 'e', 'd', 'f', 'g', 'h']  # Each chunk alone is ordered.
+    destination = tmp_path / 'residuals.parquet'
+    with pytest.raises(ValueError, match='^allocation_residuals: fragment is not ordered$'):
+        ordered_sink(RESIDUALS, residual_frame(units).lazy(), destination)
+    assert heights == [4, 4]
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize(('column', 'values'), [
+    ('workplace_unit', ['a', 'b', None, 'c']),  # Null after a value descends.
+    ('component_year', [-1, 5, 3, 7]),
+    ('replicate', [0, 9, 8, 10]),
+    ('residual_type', ['a', 'c', 'b', 'd']),  # Last key.
+])
+def test_ordered_sink_refuses_boundary_descent_in_each_key_kind(
+    tmp_path, monkeypatch, column, values
+):
+    heights = spy_batches(monkeypatch, 2)
+    frame = residual_frame(['a'] * 4).with_columns(
+        pl.Series(column, values, dtype=AUXILIARY_SCHEMAS[RESIDUALS][column]))
+    destination = tmp_path / 'residuals.parquet'
+    with pytest.raises(ValueError, match='^allocation_residuals: fragment is not ordered$'):
+        ordered_sink(RESIDUALS, frame.lazy(), destination)
+    assert heights == [2, 2]
+    assert not destination.exists()
+
+
+def test_ordered_sink_accepts_equal_keys_across_a_chunk_boundary(tmp_path, monkeypatch):
+    heights = spy_batches(monkeypatch, 2)
+    frame = residual_frame([None, 'b', 'b', 'b', 'c'])
+    record = ordered_sink(RESIDUALS, frame.lazy(), tmp_path / 'residuals.parquet')
+    assert heights == [2, 2, 1]
+    assert record.rows == 5
+    assert pl.read_parquet(record.path).equals(frame)
+
+
+@pytest.mark.parametrize('kind', ['occupied', 'symlink', 'ancestor_symlink'])
+def test_ordered_sink_refuses_unowned_destinations_and_keeps_bytes(tmp_path, kind):
+    original = tmp_path / 'original'
+    original.write_bytes(b'caller bytes')
+    path = tmp_path / 'output.parquet'
+    if kind == 'occupied':
+        path.write_bytes(b'occupied bytes')
+    elif kind == 'symlink':
+        path.symlink_to(original)
+    else:
+        link = tmp_path / 'alias'
+        link.symlink_to(tmp_path, target_is_directory=True)
+        path = link / 'output.parquet'
+    # A descending frame would trigger cleanup if the refusal came after the write.
+    with pytest.raises((ValueError, FileExistsError)):
+        ordered_sink(RESIDUALS, residual_frame(['b', 'a']).lazy(), path)
+    assert original.read_bytes() == b'caller bytes'
+    if kind == 'occupied':
+        assert path.read_bytes() == b'occupied bytes'
+    elif kind == 'symlink':
+        assert path.is_symlink()
+    else:
+        assert not (tmp_path / 'output.parquet').exists()
+
+
+def test_ordered_sink_matches_sorted_sink_on_multi_fragment_producer_output(
+    tmp_path, monkeypatch
+):
+    from acs_target_fixtures import projection_case
+
+    from embedding_data.acs_target_projection import _allocate_area_mix_spilled
+
+    spy_batches(monkeypatch, 7)
+    case = projection_case()
+    _, residuals = _allocate_area_mix_spilled(case['native'], case['factors'], case['counties'],
+                                              case['msa_product'], tmp_path, batch_size=1)
+    directory = tmp_path / ('projection-' + case['msa_product'].product_id)
+    assert len(list(directory.glob('residual-long-*.parquet'))) > 1
+    expected = tables._sink_table_fragment(RESIDUALS, residuals, tmp_path / 'sorted.parquet')
+    actual = ordered_sink(RESIDUALS, residuals, tmp_path / 'ordered.parquet')
+    assert (actual.schema, actual.rows) == (expected.schema, expected.rows)
+    assert actual.rows > 7
+    assert pl.read_parquet(actual.path).equals(pl.read_parquet(expected.path))
+
+
+def test_ordered_sink_refuses_schema_mismatch_before_writing(tmp_path):
+    destination = tmp_path / 'residuals.parquet'
+    frame = residual_frame(['a']).lazy().with_columns(pl.col('replicate').cast(pl.Int64))
+    with pytest.raises(ValueError, match='^allocation_residuals: fragment schema differs$'):
+        ordered_sink(RESIDUALS, frame, destination)
+    assert not destination.exists()
+
+
+def test_product_outputs_route_only_residuals_to_the_ordered_sink(tmp_path, monkeypatch):
+    from acs_target_fixtures import projection_case
+
+    from embedding_data.acs_target_estimation import _aggregate_native_spilled
+
+    work, output = tmp_path / 'work', tmp_path / 'output'
+    work.mkdir()
+    output.mkdir()
+    native = _aggregate_native_spilled(projection_case()['rows'], work)
+    residuals = residual_frame(['a', 'b', 'c'])
+    sorted_names, ordered_names = [], []
+    original_sorted = tables._sink_table_fragment
+    original_ordered = getattr(tables, '_sink_ordered_table_fragment', None)
+    assert original_ordered is not None, (
+        'ordered residual fragments must be written without a sort')
+
+    def sorted_sink(name, frame, destination):
+        sorted_names.append(name)
+        if name == RESIDUALS:
+            raise AssertionError('residuals must not take the sorting sink')
+        return original_sorted(name, frame, destination)
+
+    def ordered(name, frame, destination):
+        ordered_names.append(name)
+        return original_ordered(name, frame, destination)
+
+    monkeypatch.setattr(tables, '_sink_table_fragment', sorted_sink)
+    monkeypatch.setattr(tables, '_sink_ordered_table_fragment', ordered)
+    records = tables._spill_product_outputs(native, residuals.lazy(), output)
+    assert ordered_names == [RESIDUALS]
+    assert sorted_names == ['eligibility_diagnostics']
+    result = {record.name: record for record in records}
+    assert pl.read_parquet(result[RESIDUALS].path).equals(residuals)
+    assert result[RESIDUALS].rows == 3
+
+
+def test_product_outputs_refuse_unordered_residuals_and_remove_owned_output(tmp_path):
+    from acs_target_fixtures import projection_case
+
+    from embedding_data.acs_target_estimation import _aggregate_native_spilled
+
+    assert getattr(tables, '_sink_ordered_table_fragment', None) is not None, (
+        'ordered residual fragments must be written without a sort')
+    work, output = tmp_path / 'work', tmp_path / 'output'
+    work.mkdir()
+    output.mkdir()
+    native = _aggregate_native_spilled(projection_case()['rows'], work)
+    sentinel = output / 'sentinel'
+    sentinel.write_bytes(b'caller')
+    with pytest.raises(ValueError, match='^allocation_residuals: fragment is not ordered$'):
+        tables._spill_product_outputs(native, residual_frame(['b', 'a']).lazy(), output)
+    assert list(output.iterdir()) == [sentinel]
+    assert sentinel.read_bytes() == b'caller'
