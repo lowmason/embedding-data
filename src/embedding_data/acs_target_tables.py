@@ -56,7 +56,10 @@ FOOTER_BYTES = 64 * 1024**2
 INPUT_GROUPS = 32768
 CHUNK_BYTES = 32 * 1024**2
 GROUP_BYTES = 64 * 1024**2
-GROUP_ROWS = 16384
+# Rows wider than 16 MiB / 65536 = 256 Arrow bytes reach the byte target first, so each
+# group's fixed footer reservation covers more rows. The cap still bounds narrower rows and
+# the INT32 storage of UInt8 list columns below CHUNK_BYTES.
+GROUP_ROWS = 65536
 # Earlier private flushing leaves room below the mandatory decoded/chunk maxima.
 # This target is not an encoded-size proof: witness preflight remains authoritative.
 GROUP_TARGET_BYTES = 16 * 1024**2

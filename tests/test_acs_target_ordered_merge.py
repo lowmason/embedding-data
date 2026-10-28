@@ -700,3 +700,116 @@ def test_fast_path_stages_reader_batches_without_python_rows(tmp_path, monkeypat
     assert len(batches) > 1
     assert all(event['bytes'] <= module.BATCH_BYTES for event in batches)
     assert all(event['rows'] <= module.BATCH_ROWS for event in batches)
+
+
+def replicate_frame(module, start, rows):
+    '''Production-shaped replicate_estimates rows in strictly increasing key order.
+
+    Identifiers follow the SOC and county node formats; exact sums are 31-character decimal
+    strings. The rows average about 415 Parquet bytes, as probe 3's industry county file did.
+    '''
+    schema, _ = module._table_layout('replicate_estimates')
+    index = pl.int_range(start, start + rows, eager=True)
+    cell = index // 81
+    occupation, county = cell // 3000, cell % 3000
+
+    def exact(offset):
+        return ((index + offset).cast(pl.String).str.zfill(16) + '.'
+                + (index * 7919 % 10**14).cast(pl.String).str.zfill(14))
+
+    frame = pl.DataFrame({'index': index}).select(
+        view=pl.lit('allocated_county'), source=pl.lit('acs'),
+        family=pl.lit('area_mix_occupation'), unit_a_type=pl.lit('soc_detailed_occupation'),
+        unit_a=pl.concat_str(pl.lit('soc:2018:detailed:'),
+                             (11 + occupation // 9000).cast(pl.String).str.zfill(2),
+                             pl.lit('-'), (occupation % 9000).cast(pl.String).str.zfill(4)),
+        unit_b_type=pl.lit('county_2025'),
+        unit_b=pl.concat_str(pl.lit('geography:2025:county:'),
+                             (1001 + county).cast(pl.String).str.zfill(5)),
+        measure=pl.lit('workplace_area_share'), sample_set=pl.lit('acs_2023_2024_pooled'),
+        vintage=pl.lit('2023-2024'), universe=pl.lit('civilian_employed'),
+        product_id=pl.lit('9' * 64), replicate=(index % 81).cast(pl.UInt8),
+        numerator_sum_exact=exact(123456), denominator_sum_exact=exact(98765432),
+        pool_divisor=pl.lit(2, pl.UInt8), numerator=index.cast(pl.Float64),
+        denominator=(index + 1).cast(pl.Float64),
+        estimate=index.cast(pl.Float64) / (index + 1).cast(pl.Float64),
+        status=pl.lit('estimated'), reason=pl.lit(None, pl.String))
+    return frame.select([pl.col(name).cast(dtype) for name, dtype in schema.items()])
+
+
+def replicate_manifest(module, root, frames, row_group_size=16384):
+    schema, keys = module._table_layout('replicate_estimates')
+    manifest = root / 'replicates.jsonl'
+    with manifest.open('x') as out:
+        for index, frame in enumerate(frames):
+            path = root / f'replicates-{index:05d}.parquet'
+            frame.write_parquet(path, row_group_size=row_group_size)
+            module.append_fragment(out, path, schema, keys, frame.height,
+                                   frame.select(keys).row(0), frame.select(keys).row(-1))
+    return manifest, schema, keys
+
+
+def replicate_merge(module, root, rows=200_000, fragment_rows=25_000):
+    frames = [replicate_frame(module, start, min(fragment_rows, rows - start))
+              for start in range(0, rows, fragment_rows)]
+    manifest, schema, keys = replicate_manifest(module, root, frames)
+    events = []
+    result = module.merge_fragments(manifest, root / 'result.parquet', schema, keys,
+                                    telemetry=events.append)
+    groups = [event for event in events if event['event'] == 'writer-group']
+    return frames, result, events, groups
+
+
+def test_replicate_groups_are_bound_by_the_byte_target_not_the_row_cap(tmp_path):
+    module = merger()
+    frames, result, events, groups = replicate_merge(module, tmp_path)
+    assert paths_taken(events) == ['concatenate']
+    assert pl.read_parquet(result.path).equals(pl.concat(frames))
+    staged = max(event['bytes'] for event in events if event['event'] == 'output-batch')
+    full = groups[:-1]
+    assert full and all(module.BATCH_ROWS * 4 < group['rows'] < module.GROUP_ROWS
+                        for group in full)
+    # Each full group stopped because one more batch would pass the byte target.
+    assert all(module.GROUP_TARGET_BYTES - staged < group['bytes'] <= module.GROUP_TARGET_BYTES
+               for group in full)
+    finished = [event for event in events if event['event'] == 'writer-finished']
+    assert finished and finished[0]['footer'] <= finished[0]['footer_bound']
+
+
+def test_replicate_footer_capacity_covers_the_occupation_county_scale(tmp_path):
+    module = merger()
+    _, result, _, groups = replicate_merge(module, tmp_path)
+    reservations = {groups[0]['footer_bound'] - module.FILE_LAYOUT_BYTES} | {
+        later['footer_bound'] - earlier['footer_bound']
+        for earlier, later in zip(groups, groups[1:])}
+    rows_per_group = min(group['rows'] for group in groups[:-1])
+    capacity = ((module.FOOTER_BYTES - module.FILE_LAYOUT_BYTES) // max(reservations)
+                * rows_per_group)
+    # Probe 4 refused at 7,413 groups (about 112 million rows); the estimate is up to 150
+    # million. Owner threshold: 1.5 times that case (about 246 million at probe 3's row width).
+    assert capacity >= 225_000_000
+    assert result.row_count == 200_000
+
+
+def test_heap_merge_reads_and_writes_large_groups_within_batch_bounds(tmp_path):
+    module = merger()
+    frame = replicate_frame(module, 0, 60_000)
+    cell = pl.int_range(0, frame.height, eager=True) // 81
+    frames = [frame.filter(cell % 2 == 0), frame.filter(cell % 2 == 1)]
+    manifest, schema, keys = replicate_manifest(module, tmp_path, frames,
+                                                row_group_size=65536)
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', schema, keys,
+                                    telemetry=events.append)
+    assert paths_taken(events) == ['heap']
+    assert pl.read_parquet(result.path).equals(frame)
+    # The level-0 run is written with the new group size and read back by _Reader.
+    assert any('-run-' in event['path'] for event in events if event['event'] == 'reader-open')
+    read = [event for event in events if event['event'] == 'input-batch']
+    assert read and all(event['rows'] <= module.BATCH_ROWS for event in read)
+    assert all(event['bytes'] <= module.BATCH_BYTES for event in read)
+    staged = [event for event in events if event['event'] == 'output-batch']
+    assert all(event['rows'] <= module.BATCH_ROWS for event in staged)
+    assert all(event['bytes'] <= module.BATCH_BYTES for event in staged)
+    groups = [event for event in events if event['event'] == 'writer-group']
+    assert max(group['rows'] for group in groups) > 16384
