@@ -635,6 +635,7 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
 
 TABLES = (*TARGET_TABLES, *AUXILIARY_SCHEMAS)
 _ASSEMBLY_ROW_GROUP_SIZE = 16384
+_CONSOLIDATION_FAN_IN = 1000
 _ASSEMBLY_PREFIXES = {
     **{name: ['source', 'family', 'unit_a_type', 'unit_a'] for name in TARGET_TABLES},
     'target_units': ['unit_type', 'unit'],
@@ -743,13 +744,42 @@ def _fragment_runs(record, prefix, name):
     return runs
 
 
+def _consolidate(name, ranges, directory):
+    '''Ordered disjoint range records to one ordered file, at most _CONSOLIDATION_FAN_IN a sink.'''
+    if _CONSOLIDATION_FAN_IN < 2:
+        raise ValueError(name + ': consolidation fan-in must be at least 2')
+    current, level = list(ranges), 0
+    while True:
+        final = len(current) <= _CONSOLIDATION_FAN_IN
+        written = []
+        for start in range(0, len(current), _CONSOLIDATION_FAN_IN):
+            chunk = current[start:start + _CONSOLIDATION_FAN_IN]
+            path = directory / ('table.parquet' if final else
+                                f'level-{level:02d}-{len(written):08d}.parquet')
+            record = _sink_ordered_table_fragment(
+                name, pl.concat([pl.scan_parquet(item.path) for item in chunk]), path)
+            if record.rows != sum(item.rows for item in chunk):
+                raise ValueError(name + ': consolidated rows differ')
+            written.append(record)
+        if level:
+            for record in current:  # Only this call's chunks; the range files stay.
+                record.path.unlink()
+        if final:
+            return written[0].path
+        current, level = written, level + 1
+
+
 def _assemble_table_spilled(name, fragments, workspace):
     schema, keys = _table_layout(name)
     safe_path(workspace)
     directory = workspace / name
     safe_path(directory)
     directory.mkdir()
+    consolidated, created = workspace / ('consolidated-' + name), False
     try:
+        safe_path(consolidated)
+        consolidated.mkdir()
+        created = True
         for record in fragments:
             safe_path(record.path)
             if record.name != name or record.schema != tuple(schema.items()):
@@ -786,17 +816,22 @@ def _assemble_table_spilled(name, fragments, workspace):
                 written = _sink_table_fragment(name, sliced.filter(predicate), path)
                 if written.rows != sum(length for *_, length in ranges[values]):
                     raise ValueError(name + ': prefix range rows differ from its runs')
-                paths.append(path)
+                paths.append(written)
         if next(expected, missing) is not missing:
             raise ValueError(name + ': prefix registry differs from fragment runs')
         if not paths:
-            path = directory / 'empty.parquet'
-            _sink_table_fragment(name, pl.LazyFrame(schema=schema), path)
-            paths.append(path)
-        # Disjoint leading prefixes make explicit range concatenation globally ordered.
-        return pl.concat([pl.scan_parquet(path) for path in paths])
+            paths.append(_sink_table_fragment(name, pl.LazyFrame(schema=schema),
+                                              directory / 'empty.parquet'))
+        # Disjoint leading prefixes make the range concatenation globally ordered; one file keeps
+        # every later prefix filter and key pass from rescanning every range file's footer.
+        return pl.scan_parquet(_consolidate(name, paths, consolidated))
     except BaseException:
-        shutil.rmtree(directory)
+        # Minor 3: a failed range removal still removes the owned consolidated directory.
+        try:
+            shutil.rmtree(directory)
+        finally:
+            if created:
+                shutil.rmtree(consolidated)
         raise
 
 

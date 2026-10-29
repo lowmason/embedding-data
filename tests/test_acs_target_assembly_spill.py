@@ -932,5 +932,238 @@ def test_prefix_run_pass_reads_bounded_batches_of_prefix_columns_only(tmp_path, 
                                         variant=v), tmp_path, f'input-{v}') for v in range(2)]
     assemble(name, records, tmp_path)
     prefix = tables._ASSEMBLY_PREFIXES[name]
-    assert seen and all(columns == prefix and height <= 3 for columns, height in seen)
-    assert sum(height for _, height in seen) == sum(record.rows for record in records)
+    _, keys = tables._table_layout(name)
+    runs = [height for columns, height in seen if columns == prefix]
+    # The only other bounded pass is the consolidation order proof over the full keys.
+    assert all(columns == list(keys) and height <= 3
+               for columns, height in seen if columns != prefix)
+    assert runs and all(height <= 3 for height in runs)
+    assert sum(runs) == sum(record.rows for record in records)
+
+
+# C1: each assembled table is consolidated, in bounded chunks, into one ordered file.
+
+
+def scan_sources(frame):
+    '''The parquet files that one lazy plan scans, in plan order.'''
+    import re
+
+    return re.findall(r'Parquet SCAN \[([^\]]+)\]', frame.explain())
+
+
+def range_concatenation(directory):
+    '''The pre-C1 return value: the explicit concatenation of the range files.'''
+    paths = sorted(directory.glob('range-*.parquet')) or [directory / 'empty.parquet']
+    return pl.concat([pl.scan_parquet(path) for path in paths])
+
+
+@pytest.mark.parametrize('duplicates', [False, True])
+@pytest.mark.parametrize('order', ['forward', 'reverse'])
+@pytest.mark.parametrize(('name', 'writer'), [
+    *[(name, 'sorted') for name in ASSEMBLED], *[(name, 'merged') for name in MERGED]])
+def test_consolidated_table_equals_the_range_concatenation_row_for_row(
+    tmp_path, monkeypatch, name, writer, order, duplicates
+):
+    records = equivalence_cases(name, tmp_path, monkeypatch, writer, duplicates=duplicates)
+    if order == 'reverse':
+        records = records[::-1]
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    actual = assemble(name, records, workspace).collect()
+    # Duplicate key rows keep their range-file order, because consolidation never sorts.
+    assert actual.equals(range_concatenation(workspace / name).collect())
+    assert actual.height == sum(record.rows for record in records)
+    for records in ([], [fragment(name, synthetic(name, [], 0), tmp_path, 'empty')]):
+        empty = tmp_path / f'empty-{len(records)}'
+        empty.mkdir()
+        result = assemble(name, records, empty)
+        assert result.collect().equals(range_concatenation(empty / name).collect())
+        assert scan_sources(result) == [str(empty / ('consolidated-' + name) / 'table.parquet')]
+
+
+@pytest.mark.parametrize('name', ASSEMBLED)
+def test_assembled_table_scans_one_file_in_the_consolidated_directory(tmp_path, name):
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(5)], 2),
+                      tmp_path, 'input')
+    result = assemble(name, [record], tmp_path)
+    final = tmp_path / ('consolidated-' + name) / 'table.parquet'
+    assert scan_sources(result) == [str(final)]
+    assert [path.name for path in final.parent.iterdir()] == ['table.parquet']
+    assert len(list((tmp_path / name).glob('range-*.parquet'))) == 5
+
+
+@pytest.mark.parametrize('name', ASSEMBLED)
+def test_consolidated_file_keeps_small_row_groups_and_prefix_statistics(
+    tmp_path, monkeypatch, name
+):
+    import pyarrow.parquet as pq
+
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(6)], 5),
+                      tmp_path, 'input')
+    monkeypatch.setattr(tables, '_ASSEMBLY_ROW_GROUP_SIZE', 4)
+    assemble(name, [record], tmp_path)
+    metadata = pq.ParquetFile(tmp_path / ('consolidated-' + name) / 'table.parquet').metadata
+    assert metadata.num_rows == 30
+    assert metadata.num_row_groups >= 30 // 4
+    columns = [metadata.schema.column(i).name for i in range(metadata.num_columns)]
+    for group in range(metadata.num_row_groups):
+        row_group = metadata.row_group(group)
+        assert row_group.num_rows <= 4
+        for key in tables._ASSEMBLY_PREFIXES[name]:
+            statistics = row_group.column(columns.index(key)).statistics
+            assert statistics is not None and statistics.has_min_max, (group, key)
+
+
+def test_consolidation_fan_in_bounds_every_sink_and_removes_intermediates(
+    tmp_path, monkeypatch
+):
+    name = 'targets_observed'
+    monkeypatch.setattr(tables, '_CONSOLIDATION_FAN_IN', 2)
+    original = tables._sink_ordered_table_fragment
+    sinks = []
+
+    def spy(table, frame, destination):
+        sinks.append((len(scan_sources(frame)), Path(destination)))
+        return original(table, frame, destination)
+
+    monkeypatch.setattr(tables, '_sink_ordered_table_fragment', spy)
+    records = equivalence_cases(name, tmp_path, monkeypatch, 'sorted')
+    reference, workspace = tmp_path / 'reference', tmp_path / 'workspace'
+    reference.mkdir()
+    workspace.mkdir()
+    expected = reference_assembly(name, records, reference).collect()
+    ranges = len(list((reference / name).glob('range-*.parquet')))
+    sinks.clear()
+    result = assemble(name, records, workspace)
+    assert result.collect().equals(expected)
+    consolidated = workspace / ('consolidated-' + name)
+    # Each level writes ceil(n / 2) files from n inputs until one final file is left.
+    widths, count = [], ranges
+    while count > 1:
+        widths.append(count)
+        count = (count + 1) // 2
+    assert len(widths) >= 3
+    assert len(sinks) == sum((n + 1) // 2 for n in widths)
+    assert all(1 <= inputs <= 2 for inputs, _ in sinks)
+    assert all(path.parent == consolidated for _, path in sinks)
+    assert sinks[-1][1] == consolidated / 'table.parquet'
+    assert [path.name for path in consolidated.iterdir()] == ['table.parquet']
+    assert directory_bytes(workspace / name) == directory_bytes(reference / name)
+
+
+def drop_a_row(table, frame, destination, original):
+    return original(table, frame.slice(1), destination)
+
+
+@pytest.mark.parametrize('defect', ['rows', 'order', 'late', 'fan_in'])
+def test_consolidation_refuses_defects_and_leaves_neither_directory(
+    tmp_path, monkeypatch, defect
+):
+    name = 'targets_observed'
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(5)], 2),
+                      tmp_path, 'input')
+    old_bytes = record.path.read_bytes()
+    monkeypatch.setattr(tables, '_CONSOLIDATION_FAN_IN', 2)
+    original = tables._sink_ordered_table_fragment
+    if defect == 'rows':
+        message, error = '^targets_observed: consolidated rows differ$', ValueError
+        monkeypatch.setattr(tables, '_sink_ordered_table_fragment',
+            lambda table, frame, destination: drop_a_row(table, frame, destination, original))
+    elif defect == 'order':
+        message, error = '^targets_observed: fragment is not ordered$', ValueError
+        consolidate = getattr(tables, '_consolidate', None)
+        assert consolidate is not None, 'bounded consolidation is required'
+        monkeypatch.setattr(tables, '_consolidate',
+            lambda table, paths, *args: consolidate(table, paths[::-1], *args))
+    elif defect == 'late':
+        message, error = 'synthetic ENOSPC', OSError
+
+        def late(table, frame, destination):
+            if Path(destination).name == 'table.parquet':
+                raise OSError('synthetic ENOSPC')
+            return original(table, frame, destination)
+
+        monkeypatch.setattr(tables, '_sink_ordered_table_fragment', late)
+    else:
+        message, error = '^targets_observed: consolidation fan-in must be at least 2$', ValueError
+        monkeypatch.setattr(tables, '_CONSOLIDATION_FAN_IN', 1)
+    with pytest.raises(error, match=message):
+        assemble(name, [record], tmp_path)
+    assert not (tmp_path / name).exists()
+    assert not (tmp_path / ('consolidated-' + name)).exists()
+    assert record.path.read_bytes() == old_bytes
+
+
+@pytest.mark.parametrize('kind', ['occupied', 'symlink'])
+def test_consolidation_refuses_an_unowned_directory_and_keeps_it(tmp_path, kind):
+    name = 'targets_observed'
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(3)], 2),
+                      tmp_path, 'input')
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    directory = tmp_path / ('consolidated-' + name)
+    if kind == 'occupied':
+        directory.mkdir()
+        (directory / 'existing').write_bytes(b'existing')
+    else:
+        directory.symlink_to(elsewhere, target_is_directory=True)
+    error = FileExistsError if kind == 'occupied' else ValueError
+    with pytest.raises(error):
+        assemble(name, [record], tmp_path)
+    assert not (tmp_path / name).exists()
+    if kind == 'occupied':
+        assert [path.name for path in directory.iterdir()] == ['existing']
+        assert (directory / 'existing').read_bytes() == b'existing'
+    else:
+        assert directory.is_symlink() and list(elsewhere.iterdir()) == []
+
+
+def test_complete_write_validates_assembled_tables_from_single_files(
+    tmp_path, monkeypatch, genuine_selection
+):
+    from embedding_data import acs_target_contract as contract
+
+    scratch, destination = tmp_path / 'spill', tmp_path / 'bundle'
+    scratch.mkdir()
+    destination.mkdir()
+    actual = tables.derive_tables(genuine_selection, scratch)
+    ranges = {path.name: len(list(path.glob('range-*.parquet'))) for path in scratch.rglob('*')
+              if path.is_dir() and path.name in ASSEMBLED}
+    assert set(ranges) == set(ASSEMBLED)
+    assert max(ranges.values()) > 4, ranges  # The pre-C1 concatenations are wider than 4.
+    sources = []
+
+    def spy(original):
+        def partitions(frames, *args, **kwargs):
+            sources.extend(scan_sources(contract._lazy(frame)) for frame in frames)
+            return original(frames, *args, **kwargs)
+        return partitions
+
+    monkeypatch.setattr(contract, '_validation_partitions',
+                        spy(contract._validation_partitions))
+    monkeypatch.setattr(tables, '_validation_partitions', spy(tables._validation_partitions))
+    tables.write_tables(destination, actual)
+    # One file per table: the allocated targets join the unit registry, so four at most.
+    assert sources and all(len(set(scans)) == len(scans) <= 4 for scans in sources), sources
+    assert not [scan for scans in sources for scan in scans if 'range-' in Path(scan).name]
+    assert max(len(scans) for scans in sources) == 4
+
+
+def test_consolidation_refuses_a_short_chunk_before_the_next_sink(tmp_path, monkeypatch):
+    name = 'targets_observed'
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(5)], 2),
+                      tmp_path, 'input')
+    monkeypatch.setattr(tables, '_CONSOLIDATION_FAN_IN', 2)
+    original, sinks = tables._sink_ordered_table_fragment, []
+
+    def first_short(table, frame, destination):
+        sinks.append(Path(destination).name)
+        return original(table, frame.slice(1) if len(sinks) == 1 else frame, destination)
+
+    monkeypatch.setattr(tables, '_sink_ordered_table_fragment', first_short)
+    with pytest.raises(ValueError, match='^targets_observed: consolidated rows differ$'):
+        assemble(name, [record], tmp_path)
+    # A level-total check would write the whole level (three chunks) before refusing.
+    assert sinks == ['level-00-00000000.parquet']
+    assert not (tmp_path / name).exists()
+    assert not (tmp_path / ('consolidated-' + name)).exists()
