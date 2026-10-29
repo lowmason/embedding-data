@@ -253,7 +253,7 @@ def test_prefix_predicates_skip_unrelated_sorted_row_groups(tmp_path, monkeypatc
         actual = assemble('targets_observed', [record], tmp_path).collect()
     logs = capfd.readouterr().err
     groups = [(int(read), int(total)) for read, total in re.findall(
-        r'Predicate pushdown: reading (\d+) / (\d+) row groups', logs)]
+        r'Slice pushdown: reading (\d+) / (\d+) row groups', logs)]
     assert len(groups) == 8, logs
     assert all(read == 1 and total == 8 for read, total in groups), logs
     assert actual.equals(frame.sort(TARGET_KEY_COLUMNS))
@@ -625,3 +625,312 @@ def test_product_outputs_refuse_unordered_residuals_and_remove_owned_output(tmp_
         tables._spill_product_outputs(native, residual_frame(['b', 'a']).lazy(), output)
     assert list(output.iterdir()) == [sentinel]
     assert sentinel.read_bytes() == b'caller'
+
+
+# A1: assembly slices each prefix by its proven row range in only the fragments that hold it.
+
+ASSEMBLED = tuple(name for name in tables.TABLES if name != 'target_units')
+MERGED = (*tables.TARGET_TABLES, 'target_support', 'replicate_estimates')
+
+
+def filler(dtype, i):
+    '''A deterministic value of one published column type.'''
+    if dtype == pl.String:
+        return f's{i:03d}'
+    if dtype == pl.Boolean:
+        return i % 2 == 0
+    if dtype == pl.Float64:
+        return i + 0.25
+    if dtype.is_integer():
+        return i % 200
+    if isinstance(dtype, pl.List):
+        return [filler(dtype.inner, i)]
+    raise AssertionError(dtype)
+
+
+def prefix_values(name, j, null=None):
+    schema, _ = tables._table_layout(name)
+    prefix = tables._ASSEMBLY_PREFIXES[name]
+    return tuple(None if c == null else filler(schema[k], j) for c, k in enumerate(prefix))
+
+
+def synthetic(name, prefixes, per_prefix, *, variant=0, key_offset=0):
+    '''Sorted rows: per prefix, distinct first non-prefix keys; values differ by variant.'''
+    schema, keys = tables._table_layout(name)
+    prefix = tables._ASSEMBLY_PREFIXES[name]
+    rest = [key for key in keys if key not in prefix]
+    rows = []
+    for values in prefixes:
+        for i in range(per_prefix):
+            row = {column: filler(dtype, 0 if column in keys else i + variant)
+                   for column, dtype in schema.items()}
+            row.update(zip(prefix, values, strict=True))
+            row[rest[0]] = filler(schema[rest[0]], i + key_offset)
+            rows.append(row)
+    return pl.DataFrame(rows, schema=schema).sort(keys, nulls_last=False)
+
+
+def merged(name, frame, root, label, monkeypatch, rows=4):
+    '''A durable fragment from the production merged writer (no statistics), in small groups.'''
+    schema, keys = tables._table_layout(name)
+    monkeypatch.setattr(tables, 'GROUP_ROWS', rows)
+    monkeypatch.setattr(tables, 'BATCH_ROWS', rows)
+    work = root / (label + '-input')
+    work.mkdir()
+    manifest = work / 'fragments.jsonl'
+    with manifest.open('x') as out:
+        path = work / 'input.parquet'
+        frame.write_parquet(path)
+        tables.append_fragment(out, path, schema, keys, frame.height,
+            frame.select(keys).row(0) if frame.height else None,
+            frame.select(keys).row(-1) if frame.height else None)
+    result = tables.merge_fragments(manifest, root / (label + '.parquet'), schema, keys)
+    return tables._TableFragment(name, result.path, result.schema, result.row_count)
+
+
+def reference_assembly(name, fragments, workspace):
+    '''Verbatim pre-A1 _assemble_table_spilled: every prefix filters every fragment.'''
+    schema, keys = tables._table_layout(name)
+    directory = workspace / name
+    directory.mkdir()
+    frames = [pl.scan_parquet(record.path, use_statistics=True) for record in fragments]
+    source = pl.concat(frames) if frames else pl.LazyFrame(schema=schema)
+    prefix = tables._ASSEMBLY_PREFIXES[name]
+    registry = directory / 'prefixes.parquet'
+    with registry.open('xb') as output:
+        source.select(prefix).unique().sort(prefix, nulls_last=False).sink_parquet(
+            output, maintain_order=True, engine='streaming')
+    paths = []
+    for batch in pl.scan_parquet(registry).collect_batches(
+        chunk_size=1024, maintain_order=True, lazy=True, engine='streaming'
+    ):
+        for values in batch.iter_rows():
+            predicate = pl.all_horizontal([
+                pl.col(key).eq_missing(pl.lit(value, dtype=schema[key]))
+                for key, value in zip(prefix, values, strict=True)])
+            path = directory / f'range-{len(paths):08d}.parquet'
+            tables._sink_table_fragment(name, source.filter(predicate), path)
+            paths.append(path)
+    if not paths:
+        path = directory / 'empty.parquet'
+        tables._sink_table_fragment(name, pl.LazyFrame(schema=schema), path)
+        paths.append(path)
+    return pl.concat([pl.scan_parquet(path) for path in paths])
+
+
+def directory_bytes(directory):
+    return {path.name: path.read_bytes() for path in sorted(directory.iterdir())}
+
+
+def test_merged_fragments_read_only_the_row_groups_each_prefix_spans(
+    tmp_path, monkeypatch, capfd
+):
+    import re
+
+    import pyarrow.parquet as pq
+
+    name = 'targets_observed'
+    # Three rows per prefix in four-row groups: runs start mid-group and span one or two groups.
+    first = merged(name, synthetic(name, [prefix_values(name, j) for j in range(6)], 3),
+                   tmp_path, 'first', monkeypatch)
+    second = merged(name, synthetic(name, [prefix_values(name, j) for j in range(3, 9)], 3,
+                                    variant=1, key_offset=3), tmp_path, 'second', monkeypatch)
+    totals = {pq.ParquetFile(record.path).metadata.num_row_groups for record in (first, second)}
+    assert totals == {5}
+    capfd.readouterr()
+    with pl.Config(verbose=True):
+        actual = assemble(name, [first, second], tmp_path).collect()
+    logs = capfd.readouterr().err
+    sliced = [(int(read), int(total)) for read, total in re.findall(
+        r'Slice pushdown: reading (\d+) / (\d+) row groups', logs)]
+    filtered = [(int(read), int(total)) for read, total in re.findall(
+        r'Predicate pushdown: reading (\d+) / (\d+) row groups', logs)]
+    spans = []
+    for record in (first, second):
+        metadata = pq.ParquetFile(record.path).metadata
+        starts = [0]
+        for i in range(metadata.num_row_groups):
+            starts.append(starts[-1] + metadata.row_group(i).num_rows)
+        for _, offset, length in tables._fragment_runs(
+            record, tables._ASSEMBLY_PREFIXES[name], name
+        ):
+            spans.append(sum(start < offset + length and offset < end
+                             for start, end in zip(starts, starts[1:])))
+    # Prefixes 3-5 are in both fragments: 6 + 6 sliced scans, never a whole-fragment filter.
+    # Each scan reads exactly the groups its run spans (line order within a sink is not fixed).
+    assert sorted(spans) == [1] * 6 + [2] * 6
+    assert sorted(read for read, _ in sliced) == sorted(spans), logs
+    assert all(total == 5 for _, total in sliced), logs
+    assert all(total <= 2 for _, total in filtered), logs
+    expected = pl.concat([pl.read_parquet(first.path), pl.read_parquet(second.path)])
+    assert actual.equals(expected.sort(TARGET_KEY_COLUMNS, nulls_last=False))
+
+
+def equivalence_cases(name, root, monkeypatch, writer, *, duplicates=False):
+    '''Fragments sharing prefixes, nulls, an empty and a one-fragment prefix.'''
+    nulls = [prefix_values(name, 50, null=c) for c in range(len(tables._ASSEMBLY_PREFIXES[name]))]
+    shared = [prefix_values(name, j) for j in range(4)] + nulls + [(None,) * len(nulls)]
+    # Prefix 90 is only in the first fragment; prefix 60 is only in the second and sorts between.
+    frames = [synthetic(name, shared + [prefix_values(name, 90)], 3),
+              synthetic(name, shared + [prefix_values(name, 60)], 3, variant=7,
+                        key_offset=0 if duplicates else 3),
+              synthetic(name, [], 0)]
+    if writer == 'merged':
+        return [merged(name, frame, root, f'case-{i}', monkeypatch)
+                for i, frame in enumerate(frames)]
+    return [fragment(name, frame, root, f'case-{i}') for i, frame in enumerate(frames)]
+
+
+@pytest.mark.parametrize('order', ['forward', 'reverse'])
+@pytest.mark.parametrize(('name', 'writer'), [
+    *[(name, 'sorted') for name in ASSEMBLED], *[(name, 'merged') for name in MERGED]])
+def test_sliced_assembly_equals_the_pre_a1_method_byte_for_byte(
+    tmp_path, monkeypatch, name, writer, order
+):
+    heights = spy_batches(monkeypatch, 2)  # Runs of three rows cross every batch boundary.
+    records = equivalence_cases(name, tmp_path, monkeypatch, writer)
+    if order == 'reverse':
+        records = records[::-1]
+    reference, actual = tmp_path / 'reference', tmp_path / 'actual'
+    reference.mkdir()
+    actual.mkdir()
+    expected = reference_assembly(name, records, reference).collect()
+    assert assemble(name, records, actual).collect().equals(expected)
+    assert expected.height == sum(record.rows for record in records)
+    assert directory_bytes(actual / name) == directory_bytes(reference / name)
+    assert heights and max(heights) == 2
+
+
+@pytest.mark.parametrize('order', ['forward', 'reverse'])
+@pytest.mark.parametrize(('name', 'writer'), [
+    *[(name, 'sorted') for name in ASSEMBLED], *[(name, 'merged') for name in MERGED]])
+def test_sliced_assembly_keeps_duplicate_key_rows_in_key_order(
+    tmp_path, monkeypatch, name, writer, order
+):
+    # The range sort is not stable, so tied rows have no fixed order in either method (validation
+    # refuses duplicate keys); both must keep every row and the same key order.
+    _, keys = tables._table_layout(name)
+    records = equivalence_cases(name, tmp_path, monkeypatch, writer, duplicates=True)
+    if order == 'reverse':
+        records = records[::-1]
+    reference, actual = tmp_path / 'reference', tmp_path / 'actual'
+    reference.mkdir()
+    actual.mkdir()
+    expected = reference_assembly(name, records, reference).collect()
+    result = assemble(name, records, actual).collect()
+    assert result.select(keys).equals(expected.select(keys))
+    everything = list(result.columns)
+    assert result.sort(everything, nulls_last=False).equals(
+        expected.sort(everything, nulls_last=False))
+    assert result.select(keys).is_duplicated().any()
+    assert sorted(path.name for path in (actual / name).iterdir()) == sorted(
+        path.name for path in (reference / name).iterdir())
+
+
+@pytest.mark.parametrize('name', ASSEMBLED)
+def test_sliced_assembly_of_empty_inputs_equals_the_pre_a1_method(tmp_path, name):
+    empty = fragment(name, synthetic(name, [], 0), tmp_path, 'empty')
+    for records in ([], [empty]):
+        reference = tmp_path / f'reference-{len(records)}'
+        actual = tmp_path / f'actual-{len(records)}'
+        reference.mkdir()
+        actual.mkdir()
+        expected = reference_assembly(name, records, reference).collect()
+        assert assemble(name, records, actual).collect().equals(expected)
+        assert directory_bytes(actual / name) == directory_bytes(reference / name)
+
+
+def unsorted_fragment(name, frame, root, label):
+    '''A descriptor for rows written in exactly the given order (no sort).'''
+    path = root / (label + '.parquet')
+    frame.write_parquet(path)
+    schema, _ = tables._table_layout(name)
+    return tables._TableFragment(name, path, tuple(schema.items()), frame.height)
+
+
+@pytest.mark.parametrize('order', [[0, 1, 0], [1, 0]])
+def test_assembly_refuses_split_or_descending_prefix_runs(tmp_path, order):
+    name = 'targets_observed'
+    frame = pl.concat([synthetic(name, [prefix_values(name, j)], 2) for j in order])
+    record = unsorted_fragment(name, frame, tmp_path, 'unordered')
+    message = '^targets_observed: fragment prefixes are not contiguous and ordered$'
+    with pytest.raises(ValueError, match=message):
+        assemble(name, [record], tmp_path)
+    assert not (tmp_path / name).exists()
+
+
+def corrupt_runs(monkeypatch, change):
+    original = tables._prefix_runs
+
+    def corrupted(path, prefix):
+        return change(list(original(path, prefix)))
+
+    monkeypatch.setattr(tables, '_prefix_runs', corrupted)
+
+
+@pytest.mark.parametrize(('change', 'message'), [
+    (lambda runs: [*runs[:-1], (runs[-1][0], runs[-1][1], runs[-1][2] - 1)],
+     'fragment prefix runs do not partition its rows'),
+    (lambda runs: [*runs[:-1], (runs[-1][0], runs[-1][1] + 1, runs[-1][2])],
+     'fragment prefix runs do not partition its rows'),
+    (lambda runs: [(('zzz',) + runs[-1][0][1:], *runs[-1][1:]) if run is runs[-1] else run
+                   for run in runs],
+     'prefix registry differs from fragment runs'),
+    # Splitting the last run into an extra unregistered prefix keeps the partition.
+    (lambda runs: [*runs[:-1], (runs[-1][0], runs[-1][1], runs[-1][2] - 1),
+                   (('zzz',) + runs[-1][0][1:], runs[-1][1] + runs[-1][2] - 1, 1)],
+     'prefix registry differs from fragment runs'),
+    # A shifted boundary keeps the partition; only the predicate keeps foreign rows out.
+    (lambda runs: [(runs[0][0], 0, runs[0][2] + 1), (runs[1][0], runs[1][1] + 1, runs[1][2] - 1),
+                   *runs[2:]],
+     'prefix range rows differ from its runs'),
+])
+def test_assembly_refuses_runs_that_do_not_partition_or_match_the_registry(
+    tmp_path, monkeypatch, change, message
+):
+    name = 'targets_observed'
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(3)], 2),
+                      tmp_path, 'input')
+    corrupt_runs(monkeypatch, change)
+    with pytest.raises(ValueError, match=f'^targets_observed: {message}$'):
+        assemble(name, [record], tmp_path)
+    assert not (tmp_path / name).exists()
+
+
+def test_assembly_refuses_a_range_whose_rows_differ_from_its_runs(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    name = 'targets_observed'
+    record = fragment(name, synthetic(name, [prefix_values(name, j) for j in range(3)], 2),
+                      tmp_path, 'input')
+    original = tables._sink_table_fragment
+
+    def short(name, frame, destination):
+        written = original(name, frame, destination)
+        return replace(written, rows=written.rows - 1) if 'range-' in destination.name else written
+
+    monkeypatch.setattr(tables, '_sink_table_fragment', short)
+    with pytest.raises(ValueError,
+                       match='^targets_observed: prefix range rows differ from its runs$'):
+        assemble(name, [record], tmp_path)
+    assert not (tmp_path / name).exists()
+
+
+def test_prefix_run_pass_reads_bounded_batches_of_prefix_columns_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(tables, '_VALIDATION_PASS_ROWS', 3)
+    seen = []
+    original = tables._validation_batches
+
+    def spy(frame):
+        for batch in original(frame):
+            seen.append((batch.columns, batch.height))
+            yield batch
+
+    monkeypatch.setattr(tables, '_validation_batches', spy)
+    name = 'target_support'
+    records = [fragment(name, synthetic(name, [prefix_values(name, j) for j in range(4)], 2,
+                                        variant=v), tmp_path, f'input-{v}') for v in range(2)]
+    assemble(name, records, tmp_path)
+    prefix = tables._ASSEMBLY_PREFIXES[name]
+    assert seen and all(columns == prefix and height <= 3 for columns, height in seen)
+    assert sum(height for _, height in seen) == sum(record.rows for record in records)

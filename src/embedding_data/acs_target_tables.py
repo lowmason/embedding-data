@@ -705,6 +705,44 @@ def _require_ordered(scan, keys, name):
         previous = _key(batch.row(-1))
 
 
+def _prefix_runs(path, prefix):
+    '''One bounded pass over the prefix columns: (values, offset, length) per maximal run.'''
+    offset, current = 0, None
+    changed = pl.any_horizontal(
+        [pl.int_range(pl.len()).eq(0)]
+        + [pl.col(key).eq_missing(pl.col(key).shift(1)).not_() for key in prefix])
+    for batch in _validation_batches(pl.scan_parquet(path).select(prefix)):
+        if not batch.height:
+            continue
+        starts = batch.with_row_index('row').filter(changed)
+        bounds = [*starts['row'].to_list(), batch.height]
+        for values, start, end in zip(starts.drop('row').iter_rows(), bounds, bounds[1:]):
+            if start == 0 and current is not None and current[0] == values:
+                current = (values, current[1], current[2] + end)  # The run crosses a batch.
+                continue
+            if current is not None:
+                yield current
+            current = (values, offset + start, end - start)
+        offset += batch.height
+    if current is not None:
+        yield current
+
+
+def _fragment_runs(record, prefix, name):
+    '''Prove that strictly increasing prefix runs partition one sorted fragment's rows.'''
+    runs, previous, covered = [], None, 0
+    for values, offset, length in _prefix_runs(record.path, prefix):
+        if previous is not None and not previous < _key(values):
+            raise ValueError(name + ': fragment prefixes are not contiguous and ordered')
+        if offset != covered or length < 1:
+            raise ValueError(name + ': fragment prefix runs do not partition its rows')
+        previous, covered = _key(values), covered + length
+        runs.append((values, offset, length))
+    if covered != record.rows:
+        raise ValueError(name + ': fragment prefix runs do not partition its rows')
+    return runs
+
+
 def _assemble_table_spilled(name, fragments, workspace):
     schema, keys = _table_layout(name)
     safe_path(workspace)
@@ -719,22 +757,38 @@ def _assemble_table_spilled(name, fragments, workspace):
         frames = [pl.scan_parquet(record.path, use_statistics=True) for record in fragments]
         source = pl.concat(frames) if frames else pl.LazyFrame(schema=schema)
         prefix = _ASSEMBLY_PREFIXES[name]
+        # Each prefix is one row range per fragment, kept in fragment order.
+        ranges = {}
+        for record in fragments:
+            for values, offset, length in _fragment_runs(record, prefix, name):
+                ranges.setdefault(values, []).append((record.path, offset, length))
+        expected = iter(sorted(ranges, key=_key))
         registry = directory / 'prefixes.parquet'
         # Only actual aggregate prefixes are deduplicated; source rows stay untouched.
         with registry.open('xb') as output:
             source.select(prefix).unique().sort(prefix, nulls_last=False).sink_parquet(
                 output, maintain_order=True, engine='streaming')
-        paths = []
+        paths, missing = [], object()
         for batch in pl.scan_parquet(registry).collect_batches(
             chunk_size=1024, maintain_order=True, lazy=True, engine='streaming'
         ):
             for values in batch.iter_rows():
+                if next(expected, missing) != values:
+                    raise ValueError(name + ': prefix registry differs from fragment runs')
                 predicate = pl.all_horizontal([
                     pl.col(key).eq_missing(pl.lit(value, dtype=schema[key]))
                     for key, value in zip(prefix, values, strict=True)])
+                # The slice only narrows decoding; the unchanged predicate still selects rows.
+                sliced = pl.concat([
+                    pl.scan_parquet(path, use_statistics=True).slice(offset, length)
+                    for path, offset, length in ranges[values]])
                 path = directory / f'range-{len(paths):08d}.parquet'
-                _sink_table_fragment(name, source.filter(predicate), path)
+                written = _sink_table_fragment(name, sliced.filter(predicate), path)
+                if written.rows != sum(length for *_, length in ranges[values]):
+                    raise ValueError(name + ': prefix range rows differ from its runs')
                 paths.append(path)
+        if next(expected, missing) is not missing:
+            raise ValueError(name + ': prefix registry differs from fragment runs')
         if not paths:
             path = directory / 'empty.parquet'
             _sink_table_fragment(name, pl.LazyFrame(schema=schema), path)
