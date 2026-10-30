@@ -70,9 +70,11 @@ WRITER_GROUPS = 32768
 COLUMN_LAYOUT_BYTES = 256
 GROUP_LAYOUT_BYTES = 256
 FILE_LAYOUT_BYTES = 256
+# ZSTD keeps merged outputs compact (synthetic: 417 -> 11.5 B per replicate row). The witness
+# writes with these same options, so the footer reservation measures the codec it names.
 _WRITER_OPTIONS = dict(use_dictionary=False, write_statistics=False, write_page_index=False,
-    compression='NONE', column_encoding='PLAIN', data_page_version='1.0', store_schema=True,
-    write_page_checksum=False)
+    compression='ZSTD', compression_level=1, column_encoding='PLAIN', data_page_version='1.0',
+    store_schema=True, write_page_checksum=False)
 
 
 @dataclass(frozen=True)
@@ -377,7 +379,8 @@ class _Writer:
                     column = metadata.row_group(0).column(index)
                     if (column.is_stats_set or column.has_dictionary_page
                             or column.has_column_index or column.has_offset_index
-                            or column.is_geo_stats_set or column.metadata):
+                            or column.is_geo_stats_set or column.metadata
+                            or column.compression != 'ZSTD'):
                         raise ValueError('ordered-merge unexpected writer metadata')
             reservation = footer + COLUMN_LAYOUT_BYTES * leaves + GROUP_LAYOUT_BYTES
             if self.footer_bound + reservation > FOOTER_BYTES:

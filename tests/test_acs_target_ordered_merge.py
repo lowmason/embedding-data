@@ -813,3 +813,114 @@ def test_heap_merge_reads_and_writes_large_groups_within_batch_bounds(tmp_path):
     assert all(event['bytes'] <= module.BATCH_BYTES for event in staged)
     groups = [event for event in events if event['event'] == 'writer-group']
     assert max(group['rows'] for group in groups) > 16384
+
+
+def layout_frame(module, name, start, rows):
+    '''Small rows for any merged table layout; every key column strictly increases.'''
+    schema, keys = module._table_layout(name)
+    index = list(range(start, start + rows))
+    values = {}
+    for column, dtype in schema.items():
+        if dtype == pl.String:
+            values[column] = ([f'{i:09d}' for i in index] if column in keys
+                              else [f'value-{i % 7}' for i in index])
+        elif dtype == pl.List(pl.String):
+            values[column] = [['flag', str(i % 3)] for i in index]
+        elif dtype == pl.List(pl.UInt8):
+            values[column] = [[i % 81] for i in index]
+        elif dtype == pl.Float64:
+            values[column] = [i / 3 for i in index]
+        else:
+            values[column] = [i % 200 for i in index]
+    return pl.DataFrame(values).select([pl.col(c).cast(d) for c, d in schema.items()])
+
+
+def layout_merge(module, root, name, frames, label):
+    schema, keys = module._table_layout(name)
+    manifest = root / f'{label}.jsonl'
+    with manifest.open('x') as out:
+        for index, frame in enumerate(frames):
+            path = root / f'{label}-{index:05d}.parquet'
+            frame.write_parquet(path, row_group_size=16384)
+            module.append_fragment(out, path, schema, keys, frame.height,
+                                   frame.select(keys).row(0), frame.select(keys).row(-1))
+    events = []
+    result = module.merge_fragments(manifest, root / f'{label}-result.parquet', schema, keys,
+                                    telemetry=events.append)
+    return result, events
+
+
+def column_chunks(path):
+    import pyarrow.parquet as pq
+    metadata = pq.read_metadata(path)
+    return [metadata.row_group(group).column(column)
+            for group in range(metadata.num_row_groups)
+            for column in range(metadata.num_columns)]
+
+
+@pytest.mark.parametrize('name', ['targets_observed', 'target_support', 'replicate_estimates'])
+def test_merged_tables_are_zstd_plain_without_dictionary_or_statistics(tmp_path, name):
+    module = merger()
+    frames = [layout_frame(module, name, start, 2_000) for start in range(0, 6_000, 2_000)]
+    result, events = layout_merge(module, tmp_path, name, frames, name)
+    assert paths_taken(events) == ['concatenate']
+    assert pl.read_parquet(result.path).equals(pl.concat(frames))
+    chunks = column_chunks(result.path)
+    assert chunks and {chunk.compression for chunk in chunks} == {'ZSTD'}
+    assert not any(chunk.has_dictionary_page or chunk.is_stats_set or chunk.has_column_index
+                   or chunk.has_offset_index for chunk in chunks)
+    assert not any(encoding.endswith('DICTIONARY')
+                   for chunk in chunks for encoding in chunk.encodings)
+
+
+def test_production_shaped_replicate_merge_is_compact(tmp_path):
+    module = merger()
+    _, result, _, _ = replicate_merge(module, tmp_path)
+    # Synthetic measurement: 11.47 B per row with ZSTD level 1, 417 B uncompressed.
+    assert result.path.stat().st_size <= 40 * result.row_count
+
+
+def test_witness_refuses_an_unmeasured_codec_and_leaves_no_output(tmp_path, monkeypatch):
+    module = merger()
+    options = {key: value for key, value in module._WRITER_OPTIONS.items()
+               if key != 'compression_level'}
+    monkeypatch.setattr(module, '_WRITER_OPTIONS', {**options, 'compression': 'NONE'})
+    frames = [layout_frame(module, 'replicate_estimates', 0, 100)]
+    with pytest.raises(ValueError, match='ordered-merge unexpected writer metadata'):
+        layout_merge(module, tmp_path, 'replicate_estimates', frames, 'codec')
+    assert not (tmp_path / 'codec-result.parquet').exists()
+    # The witness lives inside the owned .merge workspace, which the failure removes.
+    assert not (tmp_path / 'codec-result.parquet.merge').exists()
+    assert len(list(tmp_path.glob('codec-0*.parquet'))) == 1
+
+
+def test_compressed_merged_files_are_heap_merged_within_batch_bounds(tmp_path):
+    module = merger()
+    frame = replicate_frame(module, 0, 60_000)
+    cell = pl.int_range(0, frame.height, eager=True) // 81
+    halves = []
+    for parity in (0, 1):
+        part = frame.filter(cell % 2 == parity)
+        root = tmp_path / f'half-{parity}'
+        root.mkdir()
+        manifest, schema, keys = replicate_manifest(module, root, [part])
+        # Descriptors name files beside their manifest, so both halves land in tmp_path.
+        destination = tmp_path / f'merged-{parity}.parquet'
+        halves.append((module.merge_fragments(manifest, destination, schema, keys), part))
+    assert all({chunk.compression for chunk in column_chunks(merged.path)} == {'ZSTD'}
+               for merged, _ in halves)
+    manifest = tmp_path / 'compressed.jsonl'
+    with manifest.open('x') as out:
+        for merged, part in halves:
+            module.append_fragment(out, merged.path, schema, keys, merged.row_count,
+                                   part.select(keys).row(0), part.select(keys).row(-1))
+    events = []
+    result = module.merge_fragments(manifest, tmp_path / 'result.parquet', schema, keys,
+                                    telemetry=events.append)
+    assert paths_taken(events) == ['heap']
+    assert pl.read_parquet(result.path).equals(frame)
+    opened = {event['path'] for event in events if event['event'] == 'reader-open'}
+    assert {str(merged.path) for merged, _ in halves} <= opened
+    read = [event for event in events if event['event'] == 'input-batch']
+    assert read and all(event['rows'] <= module.BATCH_ROWS for event in read)
+    assert all(event['bytes'] <= module.BATCH_BYTES for event in read)
