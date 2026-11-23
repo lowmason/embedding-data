@@ -99,6 +99,32 @@ def test_a_numeric_string_cell_is_its_number_and_other_text_is_unknown(tmp_path)
         bea_io_reader.read_use(tmp_path / 'use.xlsx', USE)
 
 
+def test_a_number_that_is_not_finite_is_unknown_text(tmp_path):
+    huge = '1' + '0' * 400
+    sheet = use_sheet({'C1': 'One'}, {'I1': 'A', 'I2': 'B'},
+                      {('C1', 'I1'): huge, ('C1', 'I2'): Stored('1E+300')}, {}, USE)
+    scan = scan_file(write_use(tmp_path, sheet))
+    assert block_cell(scan, 'C1', 'I1')['value'] is None
+    assert scan.unknown_texts == {huge: 1}
+    assert block_cell(scan, 'C1', 'I2')['value'] == 1e300
+
+
+def test_an_empty_code_column_cell_ends_the_rows(tmp_path):
+    sheet = use_sheet(COMMODITIES, INDUSTRIES, CELLS, {}, USE)
+    sheet[USE.first_row + 4] = ['']
+    scan = scan_file(write_use(tmp_path, sheet))
+    assert scan.rows['code'].to_list() == ['1111A0', '2122A0', 'T005', 'V00100']
+    assert scan.problems == USE_PROBLEMS
+
+
+def test_a_row_right_after_the_block_with_block_cells_counts(tmp_path):
+    sheet = use_sheet(COMMODITIES, INDUSTRIES, CELLS, {}, USE)
+    sheet[USE.first_row + 4] = [None, None, None, 9]
+    scan = scan_file(write_use(tmp_path, sheet))
+    assert scan.problems == {**USE_PROBLEMS, 'blank_code_inside_block': 1,
+                             'footer_differs': 2}
+
+
 def test_scan_use_assigns_roles_and_reads_every_block_cell(tmp_path):
     # cells.height == len(rows) * len(columns); roles of T005, V00100, T001, F01000
     scan = bea_io_reader.read_use(
