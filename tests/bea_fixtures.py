@@ -5,9 +5,12 @@ are never benchmarks.
 '''
 
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from embedding_data import bea_io_layout
 
 NAMESPACE = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships'
@@ -109,3 +112,116 @@ def write_zip(file: Path, members: dict[str, bytes]) -> None:
     with ZipFile(file, 'w', ZIP_DEFLATED) as archive:
         for name, body in members.items():
             archive.writestr(name, body)
+
+
+# A small synthetic layout. Its header row 0 and its code column 0 hold text, so fastexcel's
+# used range starts at A1 and every index is a sheet position.
+TEST_LAYOUT = bea_io_layout.Layout(
+    use=bea_io_layout.UseLayout(
+        member=None,
+        sheet='Use',
+        header_rows=(('The use of commodities by industries, synthetic',),
+                     ('Millions of dollars, not BEA data',), ()),
+        code_row=3,
+        title_row=4,
+        code_column=0,
+        title_column=1,
+        first_row=5,
+        first_column=2,
+        row_roles={'T005': 'total', 'V00100': 'value_added'},
+        column_roles={'T001': 'total', 'F01000': 'final_demand'},
+        intermediate_total_row='T005',
+        intermediate_total_column='T001',
+        footer=(('Note. Synthetic cells for the Stage 15 tests.',),),
+        zero_marker='',
+    ),
+    concordance=bea_io_layout.ConcordanceLayout(
+        member=None,
+        sheet='NAICS Codes',
+        header_rows=(('BEA codes and the NAICS concordance, synthetic',), (),
+                     ('Sector', 'Summary', 'U.Summary', 'Detail', 'Title', 'Notes',
+                      'Related 2017 NAICS Codes')),
+        code_column=3,
+        naics_column=6,
+        first_row=3,
+        separators=(', ',),
+        partial_marker='*',
+        no_member=('n.a.',),
+        continuation=False,
+    ),
+)
+
+
+def _exact(value: Cell) -> Decimal | None:
+    '''The number that a cell holds, or None for text.'''
+    if isinstance(value, bool):
+        raise TypeError('a boolean is not a workbook cell')
+    if isinstance(value, int):
+        return Decimal(value)
+    if isinstance(value, float):
+        return Decimal(repr(value))
+    if isinstance(value, Stored):
+        return Decimal(repr(float(value.text)))
+    return None
+
+
+def _total(values: list[Cell]) -> Stored:
+    numbers = [number for number in map(_exact, values) if number is not None]
+    return Stored(format(sum(numbers, Decimal(0)), 'f'))
+
+
+def use_sheet(commodities: dict[str, str], industries: dict[str, str],
+              cells: dict[tuple[str, str], Cell], extra: dict[tuple[str, str], Cell],
+              layout: bea_io_layout.UseLayout) -> list[list[Cell]]:
+    '''Lay a synthetic Use table out in layout: header rows, the block, a blank row, the footer.
+
+    The block has the commodity rows, then every registered row, and the industry columns,
+    then every registered column, each in its given order. An interior cell is `cells`, or
+    the zero form (an empty cell for the zero marker `''`, else the marker). The
+    intermediate totals are the sums of the numeric interior cells of their line, and the
+    corner is the sum of every one. `extra` sets any cell, a total included. Every other
+    registered cell is the zero form.
+    '''
+    row_codes = [*commodities, *layout.row_roles]
+    column_codes = [*industries, *layout.column_roles]
+    if any(row not in commodities or column not in industries for row, column in cells):
+        raise ValueError('cells hold interior cells only')
+    if len(layout.header_rows) != layout.first_row - 2:
+        raise ValueError('the layout does not place every header row')
+    zero = None if layout.zero_marker == '' else layout.zero_marker
+    total_row, total_column = layout.intermediate_total_row, layout.intermediate_total_column
+
+    def value(row: str, column: str) -> Cell:
+        if (row, column) in extra:
+            return extra[row, column]
+        if row in commodities and column in industries:
+            return cells.get((row, column), zero)
+        if row in commodities and column == total_column:
+            return _total([cells[key] for key in cells if key[0] == row])
+        if row == total_row and column in industries:
+            return _total([cells[key] for key in cells if key[1] == column])
+        if row == total_row and column == total_column:
+            return _total(list(cells.values()))
+        return zero
+
+    width = layout.first_column + len(column_codes)
+    headers = iter(layout.header_rows)
+    sheet: list[list[Cell]] = []
+    for index in range(layout.first_row):
+        if index == layout.code_row:
+            sheet.append([None] * layout.first_column + column_codes)
+        elif index == layout.title_row:
+            sheet.append([None] * layout.first_column
+                         + [industries.get(code, f'Line {code}') for code in column_codes])
+        else:
+            sheet.append(list(next(headers)))
+    for code in row_codes:
+        row: list[Cell] = [None] * width
+        row[layout.code_column] = code
+        row[layout.title_column] = commodities.get(code, f'Line {code}')
+        for offset, column in enumerate(column_codes):
+            row[layout.first_column + offset] = value(code, column)
+        sheet.append(row)
+    sheet.append([])
+    sheet.extend(list(row) for row in layout.footer)
+    return sheet
