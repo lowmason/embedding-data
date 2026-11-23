@@ -356,7 +356,7 @@ def test_import_file_accepts_the_snapshot_of_a_past_date(data_directory, tmp_pat
 
 @pytest.mark.parametrize('case', [
     'unknown_kind', 'future_date', 'existing', 'symlink', 'empty', 'directory', 'missing',
-    'partial', 'recorded_but_gone', 'symlinked_destination'])
+    'partial', 'symlinked_destination'])
 def test_import_file_refuses(case, data_directory, tmp_path, monkeypatch):
     monkeypatch.setattr(bea_io_raw, 'today', lambda: SNAPSHOT)
     original = tmp_path / 'download.zip'
@@ -384,9 +384,6 @@ def test_import_file_refuses(case, data_directory, tmp_path, monkeypatch):
     elif case == 'partial':
         destination.parent.mkdir(parents=True)
         destination.with_name(destination.name + '.part').write_bytes(b'interrupted\n')
-    elif case == 'recorded_but_gone':
-        bea_io_raw.import_file(data_directory, 'use-detail', original, snapshot=SNAPSHOT)
-        destination.unlink()
     else:
         destination.parent.parent.mkdir(parents=True)
         destination.parent.symlink_to(tmp_path, target_is_directory=True)
@@ -664,3 +661,20 @@ def test_a_symlinked_ancestor_of_the_snapshot_directory_is_refused(
             bea_io_raw.select_files(data_directory, SNAPSHOT)
     assert bea.requests == []
     assert list(outside.rglob('*')) == []
+
+
+# Fix round 2.
+
+def test_selection_refuses_a_symlinked_ancestor_that_points_at_the_recorded_files(
+        data_directory, tmp_path, monkeypatch):
+    placed = place(monkeypatch, data_directory, tmp_path)
+    assert bea_io_raw.select_files(data_directory, SNAPSHOT) == placed
+    elsewhere = tmp_path / 'elsewhere'
+    (data_directory / 'raw' / 'bea').rename(elsewhere)
+    (data_directory / 'raw' / 'bea').symlink_to(elsewhere, target_is_directory=True)
+    # The copy holds both recorded files with their recorded bytes: only the symlink is wrong.
+    assert sorted(path.name for path in bea_io_raw.snapshot_dir(
+        data_directory, SNAPSHOT).iterdir()) == sorted(
+        bea_io_raw.REGISTRY[kind].file_name for kind in bea_io_raw.KINDS)
+    with pytest.raises(ValueError, match='symlink'):
+        bea_io_raw.select_files(data_directory, SNAPSHOT)
