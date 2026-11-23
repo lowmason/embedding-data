@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import shutil
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -174,6 +175,11 @@ def test_selection_keeps_only_naics_2017_nodes_and_2022_national_industries(code
         node('naics', 2022, 'industry', '99999'),
         node('naics', 2017, 'national_industry', '999995'),
     ], schema))
+    pin = edit_table(directory, CONCORDANCE, appended([
+        relation(2017, 2012, '999991', '999992', '1:1'),
+        relation(2012, 2022, '999993', '999994', '1:1'),
+        relation(2022, 2017, '999995', '999996', '1:1'),
+    ], bea_io_selection.RELATION_SCHEMA))
     selected = bea_io_selection.select_codes(root, run, codes_outputs_sha256=pin)
     expected = select(codes)
     assert selected.nodes_2017.equals(expected.nodes_2017)
@@ -200,6 +206,17 @@ def test_select_codes_reads_nothing_outside_the_bundle(codes, tmp_path):
     assert [path.name for path in (root / 'derived').iterdir()] == ['codes']
     selected = bea_io_selection.select_codes(root, run, codes_outputs_sha256=pin)
     assert selected.nodes_2022 == select(codes).nodes_2022
+
+
+def test_selection_is_sorted_whatever_the_order_of_the_tables(codes, tmp_path):
+    data_dir, run, pin = codes
+    root, directory = copy_bundle(data_dir, run, tmp_path)
+    for name in (NATIVE, CONCORDANCE):
+        pin = edit_table(directory, name, lambda frame: frame.reverse())
+    selected = bea_io_selection.select_codes(root, run, codes_outputs_sha256=pin)
+    expected = select(codes)
+    assert selected.nodes_2017.equals(expected.nodes_2017)
+    assert selected.crosswalk.equals(expected.crosswalk)
 
 
 # A case changes a private copy of the bundle, then returns the run and pin to select with.
@@ -489,12 +506,24 @@ def test_select_codes_is_repeatable(codes):
     assert first.crosswalk.equals(second.crosswalk)
 
 
-def test_selected_codes_differ_when_a_field_differs(codes):
+@pytest.mark.parametrize('field', ['data_dir', 'codes_run', 'codes_outputs_sha256',
+                                   'outputs', 'nodes_2017', 'crosswalk', 'nodes_2022'])
+def test_selected_codes_differ_when_a_field_differs(codes, field):
     selected = select(codes)
-    shorter = dataclasses.replace(selected, nodes_2017=selected.nodes_2017.head(1))
-    assert shorter != selected
-    assert selected != 'selection'
-    assert dataclasses.replace(selected, codes_run='another') != selected
+    other = {
+        'data_dir': Path('another'),
+        'codes_run': 'another',
+        'codes_outputs_sha256': '0' * 64,
+        'outputs': {},
+        'nodes_2017': selected.nodes_2017.head(1),
+        'crosswalk': selected.crosswalk.head(1),
+        'nodes_2022': frozenset(),
+    }[field]
+    assert dataclasses.replace(selected, **{field: other}) != selected
+
+
+def test_selected_codes_do_not_equal_another_type(codes):
+    assert select(codes) != 'selection'
 
 
 def test_selected_codes_are_frozen(codes):
