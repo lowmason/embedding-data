@@ -513,3 +513,154 @@ def test_write_workbook_round_trips_through_fastexcel(tmp_path):
     assert second[0][0] == 'z'
     assert second[1][27] == 'far'
     assert fastexcel.read_excel(file.read_bytes()).sheet_names == ['First', 'Second']
+
+
+# Fix round 1 (task review findings 1, 2 and 3).
+
+def test_acquire_on_a_later_date_downloads_beside_the_earlier_one(data_directory, monkeypatch):
+    bea = Bea(monkeypatch)
+    first = bea_io_raw.acquire(data_directory, snapshot=SNAPSHOT)['downloaded']
+    ledger = paths.manifest_path(data_directory)
+    recorded = ledger.read_bytes()
+    bea.requests.clear()
+    monkeypatch.setattr(bea_io_raw, 'today', lambda: LATER)
+    later = bea_io_raw.acquire(data_directory, snapshot=LATER)
+    assert later == {
+        'downloaded': [bea_io_raw.raw_path(data_directory, k, LATER) for k in bea_io_raw.KINDS],
+        'kept': [],
+        'import_required': [],
+    }
+    assert bea.requests == list(URLS.values())
+    assert [file.read_bytes() for file in first] == [BODIES[k] for k in bea_io_raw.KINDS]
+    assert ledger.read_bytes().startswith(recorded)
+    assert len(manifest.read_manifest(ledger)) == 4
+    assert bea_io_raw.select_files(data_directory, SNAPSHOT) == dict(
+        zip(bea_io_raw.KINDS, first, strict=True))
+    assert bea_io_raw.select_files(data_directory, LATER) == dict(
+        zip(bea_io_raw.KINDS, later['downloaded'], strict=True))
+
+
+@pytest.mark.parametrize('state', ['extra_file', 'missing_kind', 'changed', 'unrecorded'])
+def test_selection_refuses_a_bad_state_under_its_date_while_another_date_is_present(
+        state, data_directory, tmp_path, monkeypatch):
+    place(monkeypatch, data_directory, tmp_path)
+    later = place(monkeypatch, data_directory, tmp_path, LATER)
+    directory = bea_io_raw.snapshot_dir(data_directory, SNAPSHOT)
+    use = bea_io_raw.raw_path(data_directory, 'use-detail', SNAPSHOT)
+    message = 'missing or extra raw file'
+    if state == 'extra_file':
+        (directory / 'notes.txt').write_bytes(b'extra\n')
+    elif state == 'missing_kind':
+        bea_io_raw.raw_path(data_directory, 'concordance', SNAPSHOT).unlink()
+    elif state == 'changed':
+        use.write_bytes(b'changed\n')
+        message = 'raw file changed'
+    else:
+        ledger = paths.manifest_path(data_directory)
+        ledger.write_text(''.join(
+            line + '\n' for line in ledger.read_text().splitlines()
+            if '2026-11-24/AllTablesIO.zip' not in line))
+        message = 'raw file is not recorded'
+    with pytest.raises(ValueError, match=message):
+        bea_io_raw.select_files(data_directory, SNAPSHOT)
+    assert bea_io_raw.select_files(data_directory, LATER) == later
+
+
+@pytest.mark.parametrize('case', ['recorded_but_gone', 'future_date', 'empty', 'unknown_kind',
+                                  'copy_differs'])
+def test_a_refused_import_leaves_no_destination(case, data_directory, tmp_path, monkeypatch):
+    monkeypatch.setattr(bea_io_raw, 'today', lambda: SNAPSHOT)
+    destination = bea_io_raw.raw_path(data_directory, 'use-detail', SNAPSHOT)
+    original = tmp_path / 'download.zip'
+    original.write_bytes(BODIES['use-detail'])
+    kind, snapshot = 'use-detail', SNAPSHOT
+    if case == 'recorded_but_gone':
+        bea_io_raw.import_file(data_directory, kind, original, snapshot=SNAPSHOT)
+        destination.unlink()
+        original.write_bytes(b'different bytes\n')
+    elif case == 'future_date':
+        snapshot = date(2026, 11, 25)
+    elif case == 'empty':
+        original.write_bytes(b'')
+    elif case == 'unknown_kind':
+        kind = 'make-table'
+    else:
+        def corrupt(source, output):
+            output.write(b'not the original\n')
+
+        monkeypatch.setattr(bea_io_raw.shutil, 'copyfileobj', corrupt)
+    ledger = paths.manifest_path(data_directory)
+    before = ledger.read_bytes() if ledger.exists() else None
+    with pytest.raises(ValueError):
+        bea_io_raw.import_file(data_directory, kind, original, snapshot=snapshot)
+    assert not destination.exists()
+    assert not destination.is_symlink()
+    assert files_under(data_directory) == (
+        [] if before is None else ['raw/manifest.jsonl'])
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
+@pytest.mark.parametrize('case,message', [
+    ('unknown_kind', 'unknown raw file kind'),
+    ('future_date', 'snapshot date is after today'),
+    ('symlink', 'import source is not a regular file'),
+    ('directory', 'import source is not a regular file'),
+    ('missing', 'import source is not a regular file'),
+    ('empty', 'import source is empty'),
+    ('existing', 'raw destination already exists'),
+    ('partial', 'raw destination already exists'),
+    ('symlinked_destination', 'symlink'),
+])
+def test_import_file_names_each_refusal(case, message, data_directory, tmp_path, monkeypatch):
+    monkeypatch.setattr(bea_io_raw, 'today', lambda: SNAPSHOT)
+    original = tmp_path / 'download.zip'
+    original.write_bytes(BODIES['use-detail'])
+    destination = bea_io_raw.raw_path(data_directory, 'use-detail', SNAPSHOT)
+    kind, snapshot = 'use-detail', SNAPSHOT
+    if case == 'unknown_kind':
+        kind = 'make-table'
+    elif case == 'future_date':
+        snapshot = date(2026, 11, 25)
+    elif case == 'symlink':
+        link = tmp_path / 'link.zip'
+        link.symlink_to(original)
+        original = link
+    elif case == 'directory':
+        original.unlink()
+        original.mkdir()
+    elif case == 'missing':
+        original.unlink()
+    elif case == 'empty':
+        original.write_bytes(b'')
+    elif case == 'existing':
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(b'left by hand\n')
+    elif case == 'partial':
+        destination.parent.mkdir(parents=True)
+        destination.with_name(destination.name + '.part').write_bytes(b'interrupted\n')
+    else:
+        destination.parent.parent.mkdir(parents=True)
+        destination.parent.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match=message):
+        bea_io_raw.import_file(data_directory, kind, original, snapshot=snapshot)
+
+
+@pytest.mark.parametrize('command', ['acquire', 'import_file', 'select_files'])
+def test_a_symlinked_ancestor_of_the_snapshot_directory_is_refused(
+        command, data_directory, tmp_path, monkeypatch):
+    bea = Bea(monkeypatch)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (data_directory / 'raw').mkdir(parents=True)
+    (data_directory / 'raw' / 'bea').symlink_to(outside, target_is_directory=True)
+    original = tmp_path / 'download.zip'
+    original.write_bytes(BODIES['use-detail'])
+    with pytest.raises(ValueError, match='symlink'):
+        if command == 'acquire':
+            bea_io_raw.acquire(data_directory, snapshot=SNAPSHOT)
+        elif command == 'import_file':
+            bea_io_raw.import_file(data_directory, 'use-detail', original, snapshot=SNAPSHOT)
+        else:
+            bea_io_raw.select_files(data_directory, SNAPSHOT)
+    assert bea.requests == []
+    assert list(outside.rglob('*')) == []
