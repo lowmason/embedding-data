@@ -426,7 +426,8 @@ def test_snapshot_selection_ignores_other_dates(data_directory, tmp_path, monkey
 
 @pytest.mark.parametrize('state', [
     'extra_file', 'extra_part', 'missing_kind', 'no_directory', 'unrecorded', 'changed',
-    'symlinked_file', 'file_instead_of_directory', 'unregistered_name'])
+    'symlinked_file', 'file_instead_of_directory', 'unregistered_name', 'directory_as_file',
+    'symlinked_directory'])
 def test_selection_refuses_a_missing_extra_unrecorded_or_changed_file(
         state, data_directory, tmp_path, monkeypatch):
     place(monkeypatch, data_directory, tmp_path)
@@ -462,6 +463,14 @@ def test_selection_refuses_a_missing_extra_unrecorded_or_changed_file(
             file.unlink()
         directory.rmdir()
         directory.write_bytes(b'not a directory\n')
+    elif state == 'directory_as_file':
+        concordance.unlink()
+        concordance.mkdir()
+    elif state == 'symlinked_directory':
+        moved = tmp_path / 'moved'
+        directory.rename(moved)
+        directory.symlink_to(moved, target_is_directory=True)
+        message = 'symlink'
     else:
         use.rename(directory / 'renamed.zip')
     snapshot = date(2030, 1, 1) if state == 'no_directory' else SNAPSHOT
@@ -478,6 +487,8 @@ def test_citations_are_verified_entries_sorted_by_path(data_directory, tmp_path,
     assert cited == json.loads(json.dumps(sorted(
         [{**entry.__dict__, 'samples': list(entry.samples), 'proxies': list(entry.proxies)}
          for entry in ledger], key=lambda entry: entry['path'])))
+    # Path order, not the order of the dict that the caller passes.
+    assert bea_io_raw.citations(data_directory, dict(reversed(files.items()))) == cited
     files['use-detail'].write_bytes(b'changed\n')
     with pytest.raises(ValueError):
         bea_io_raw.citations(data_directory, files)
