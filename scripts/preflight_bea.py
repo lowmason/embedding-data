@@ -446,7 +446,7 @@ def cross_report(use: bea_io_reader.UseScan, concordance: bea_io_reader.Concorda
 
 
 def judge(use: dict, concordance: dict, cross: dict) -> tuple[list[dict], list[dict]]:
-    '''The stops and the asks, sorted by reason.'''
+    '''The stops, sorted by reason, and the asks, share ask first.'''
     stops = [{'reason': f'{scope}_{name}', 'count': count}
              for scope, report in (('use', use), ('concordance', concordance))
              for name, count in report['problems'].items() if count]
@@ -465,8 +465,7 @@ def judge(use: dict, concordance: dict, cross: dict) -> tuple[list[dict], list[d
                      'use_codes': cross['use_code_count']})
     if len(use['zero_forms']) > 1:
         asks.append({'reason': 'several_zero_forms', 'forms': use['zero_forms']})
-    return (sorted(stops, key=lambda item: item['reason']),
-            sorted(asks, key=lambda item: item['reason']))
+    return sorted(stops, key=lambda item: item['reason']), asks
 
 
 def measure(options: argparse.Namespace) -> dict:
