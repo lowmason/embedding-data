@@ -24,7 +24,19 @@ class Stored:
     text: str
 
 
-Cell = str | int | float | Stored | None
+@dataclass(frozen=True)
+class RawCell:
+    '''A cell written as raw XML: `<c r="..."` + attributes + `>` + body + `</c>`.
+
+    It writes the cells that the other forms cannot: errors (`' t="e"'`, `'<v>#N/A</v>'`),
+    Booleans (`' t="b"'`, `'<v>1</v>'`) and formulas with or without a cached `<v>`.
+    '''
+
+    attributes: str
+    body: str
+
+
+Cell = str | int | float | Stored | RawCell | None
 
 
 def column_letters(index: int) -> str:
@@ -40,6 +52,8 @@ def column_letters(index: int) -> str:
 def _cell(reference: str, value: Cell) -> str:
     if value is None:
         return ''
+    if isinstance(value, RawCell):
+        return f'<c r="{reference}"{value.attributes}>{value.body}</c>'
     if isinstance(value, str):
         return (f'<c r="{reference}" t="inlineStr"><is>'
                 f'<t xml:space="preserve">{escape(value)}</t></is></c>')
@@ -68,7 +82,7 @@ def write_workbook(file: Path, sheets: dict[str, list[list[Cell]]]) -> None:
     '''Write an XLSX with one worksheet per entry of `sheets`, in order.
 
     A `str` is an inline string, an `int`, a `float` (its `repr`) and a `Stored` are numeric
-    cells, and `None` is an empty cell.
+    cells, a `RawCell` is its own XML, and `None` is an empty cell.
     '''
     names = list(sheets)
     overrides = ''.join(

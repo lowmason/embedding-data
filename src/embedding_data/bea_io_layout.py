@@ -14,10 +14,17 @@ integer of its double (`12345678901234567890` reads as `12345678901234567168`). 
 probe of 2026-11-23 measured this. So `workbook_floats` reads the same sheet again with
 `dtypes='float'`, which returns the exact double of every numeric cell, and the Use reader
 takes the value of each number from that read (owner decision on Task 3, option A).
+
+Neither read can see an error cell (`t="e"`, such as `#N/A`) or a formula cell with no cached
+value: both give None, the empty cell (Task 3 review, 2026-11-23). So `unreadable_cells`
+counts them in the sheet's own XML, and the strict readers refuse a sheet that holds any.
 '''
 
+import io
 import json
+import posixpath
 import re
+import xml.etree.ElementTree as ElementTree
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -269,3 +276,60 @@ def workbook_floats(file: Path, member: str | None,
     numbers. Every other cell is None.
     '''
     return _sheet(file, member, sheet, 'float')
+
+
+def _local(name: str) -> str:
+    '''An XML tag or attribute name without its namespace.'''
+    return name.rsplit('}', 1)[-1]
+
+
+def _part(archive: ZipFile, name: str) -> ElementTree.Element:
+    try:
+        return ElementTree.fromstring(archive.read(name))
+    except (KeyError, ElementTree.ParseError):
+        raise ValueError('workbook part is missing or unreadable') from None
+
+
+def _one(items: list, what: str):
+    if len(items) != 1:
+        raise ValueError(f'workbook {what} is missing or repeated')
+    return items[0]
+
+
+def _worksheet_part(archive: ZipFile, sheet: str) -> str:
+    '''The archive name of the worksheet part that the workbook names sheet.'''
+    entry = _one([element for element in _part(archive, 'xl/workbook.xml').iter()
+                  if _local(element.tag) == 'sheet' and element.get('name') == sheet], 'sheet')
+    relation = _one([value for key, value in entry.attrib.items()
+                     if key.startswith('{') and _local(key) == 'id'], 'sheet relationship id')
+    target = _one([element.get('Target')
+                   for element in _part(archive, 'xl/_rels/workbook.xml.rels').iter()
+                   if _local(element.tag) == 'Relationship' and element.get('Id') == relation],
+                  'sheet relationship')
+    if target is None:
+        raise ValueError('workbook sheet relationship has no target')
+    if target.startswith('/'):
+        return target[1:]
+    return posixpath.normpath(posixpath.join('xl', target))
+
+
+def unreadable_cells(file: Path, member: str | None, sheet: str) -> int:
+    '''The number of cells in the sheet that fastexcel reads as empty but that are not empty.
+
+    Those are the error cells (`t="e"`) and the formula cells (an `<f>`) with no cached `<v>`,
+    anywhere in the sheet part. The sheet is found through `xl/workbook.xml` and its
+    relationships. No cell value is read. A missing or unreadable part is a ValueError.
+    '''
+    try:
+        with ZipFile(io.BytesIO(workbook_bytes(file, member))) as archive:
+            worksheet = _part(archive, _worksheet_part(archive, sheet))
+    except BadZipFile:
+        raise ValueError('workbook is not a readable XLSX archive') from None
+    count = 0
+    for cell in worksheet.iter():
+        if _local(cell.tag) != 'c':
+            continue
+        children = {_local(child.tag) for child in cell}
+        if cell.get('t') == 'e' or ('f' in children and 'v' not in children):
+            count += 1
+    return count

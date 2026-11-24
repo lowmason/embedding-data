@@ -8,7 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from bea_fixtures import TEST_LAYOUT, Stored, write_workbook, write_zip
+from bea_fixtures import TEST_LAYOUT, RawCell, Stored, write_workbook, write_zip
 
 from embedding_data import bea_io_layout
 
@@ -215,3 +215,112 @@ def test_workbook_floats_read_the_exact_double_of_each_numeric_cell(tmp_path):
     assert floats == [(None, None, None, None), (None, 12.0, None, 1234.5678901234567),
                       (12.0, 12345678901234567890.0, 0.001, None)]
     assert floats == bea_io_layout.workbook_floats(workbook, None, 'Use')
+
+
+ERROR = RawCell(' t="e"', '<v>#N/A</v>')
+UNCACHED = RawCell('', '<f>SUM(1,2)</f>')
+
+
+def test_unreadable_cells_counts_error_and_uncached_formula_cells(tmp_path):
+    workbook = tmp_path / 'cells.xlsx'
+    write_workbook(workbook, {'Other': [[ERROR, UNCACHED, ERROR]], 'Use': [
+        ['Code', ERROR, RawCell(' t="b"', '<v>1</v>'), 5],
+        ['x', RawCell(' t="e"', '<v>#DIV/0!</v>'), RawCell(' t="b"', '<v>0</v>'),
+         RawCell(' t="str"', '<v>7.5</v>')],
+        [UNCACHED, RawCell('', '<f>SUM(1,2)</f><v>3</v>'),
+         RawCell(' t="e"', '<f>1/0</f><v>#DIV/0!</v>'), RawCell(' t="e"', '<f>1/0</f>')]]})
+    # fastexcel shows none of the five: each reads None in both modes.
+    assert bea_io_layout.workbook_rows(workbook, None, 'Use') == [
+        ('Code', None, 'true', '5'), ('x', None, 'false', '7.5'), (None, '3', None, None)]
+    assert bea_io_layout.unreadable_cells(workbook, None, 'Use') == 5
+    assert bea_io_layout.unreadable_cells(workbook, None, 'Other') == 3
+    archive = tmp_path / 'AllTablesIO.zip'
+    write_zip(archive, {'Readme.txt': b'synthetic', 'IOUse.xlsx': workbook.read_bytes()})
+    assert bea_io_layout.unreadable_cells(archive, 'IOUse.xlsx', 'Use') == 5
+    clean = tmp_path / 'clean.xlsx'
+    write_workbook(clean, {'Use': SHEET})
+    assert bea_io_layout.unreadable_cells(clean, None, 'Use') == 0
+
+
+TRANSITIONAL = ('http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+                'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+STRICT = ('http://purl.oclc.org/ooxml/spreadsheetml/main',
+          'http://purl.oclc.org/ooxml/officeDocument/relationships')
+PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships'
+SHEET_XML = ('<x:worksheet xmlns:x="{main}"><x:sheetData><x:row r="1">'
+             '<x:c r="A1" t="e"><x:v>#N/A</x:v></x:c><x:c r="B1"><x:f>1</x:f></x:c>'
+             '<x:c r="C1"><x:v>2</x:v></x:c></x:row></x:sheetData></x:worksheet>')
+
+
+def raw_workbook(file: Path, *, names=(TRANSITIONAL[0], TRANSITIONAL[1]), sheets=None,
+                 relationships=None, parts=None) -> Path:
+    '''An XLSX written part by part, with prefixed namespaces, for unreadable_cells.'''
+    main, relationship = names
+    sheets = sheets if sheets is not None else '<x:sheet name="Use" sheetId="1" r:id="rId7"/>'
+    relationships = relationships if relationships is not None else (
+        '<Relationship Id="rId7" Type="t" Target="worksheets/sheet1.xml"/>')
+    members = {
+        'xl/workbook.xml': (f'<x:workbook xmlns:x="{main}" xmlns:r="{relationship}">'
+                            f'<x:sheets>{sheets}</x:sheets></x:workbook>').encode(),
+        'xl/_rels/workbook.xml.rels': (f'<Relationships xmlns="{PACKAGE}">{relationships}'
+                                       '</Relationships>').encode(),
+        'xl/worksheets/sheet1.xml': SHEET_XML.format(main=main).encode(),
+    }
+    members.update(parts or {})
+    write_zip(file, {name: body for name, body in members.items() if body is not None})
+    return file
+
+
+def test_unreadable_cells_resolve_targets_and_namespaces(tmp_path):
+    assert bea_io_layout.unreadable_cells(raw_workbook(tmp_path / 'a.xlsx'), None, 'Use') == 2
+    absolute = raw_workbook(tmp_path / 'b.xlsx', relationships=(
+        '<Relationship Id="rId7" Type="t" Target="/xl/worksheets/sheet1.xml"/>'))
+    assert bea_io_layout.unreadable_cells(absolute, None, 'Use') == 2
+    strict = raw_workbook(tmp_path / 'c.xlsx', names=STRICT)
+    assert bea_io_layout.unreadable_cells(strict, None, 'Use') == 2
+    other = raw_workbook(tmp_path / 'd.xlsx', sheets=(
+        '<x:sheet name="First" sheetId="1" r:id="rId1"/>'
+        '<x:sheet name="Use" sheetId="2" r:id="rId7"/>'), relationships=(
+        '<Relationship Id="rId1" Type="t" Target="worksheets/empty.xml"/>'
+        '<Relationship Id="rId7" Type="t" Target="worksheets/sheet1.xml"/>'), parts={
+        'xl/worksheets/empty.xml': f'<worksheet xmlns="{TRANSITIONAL[0]}"/>'.encode()})
+    assert bea_io_layout.unreadable_cells(other, None, 'Use') == 2
+    assert bea_io_layout.unreadable_cells(other, None, 'First') == 0
+
+
+STRUCTURE_DEFECTS = {
+    'missing_sheet': {'sheets': '<x:sheet name="Other" sheetId="1" r:id="rId7"/>'},
+    'repeated_sheet': {'sheets': '<x:sheet name="Use" sheetId="1" r:id="rId7"/>' * 2},
+    'sheet_without_relationship_id': {'sheets': '<x:sheet name="Use" sheetId="1" id="rId7"/>'},
+    'missing_relationship': {'relationships': (
+        '<Relationship Id="rId8" Type="t" Target="worksheets/sheet1.xml"/>')},
+    'repeated_relationship': {'relationships': (
+        '<Relationship Id="rId7" Type="t" Target="worksheets/sheet1.xml"/>' * 2)},
+    'relationship_without_target': {'relationships': '<Relationship Id="rId7" Type="t"/>'},
+    'missing_part': {'relationships': (
+        '<Relationship Id="rId7" Type="t" Target="worksheets/sheet9.xml"/>')},
+    'missing_workbook': {'parts': {'xl/workbook.xml': None}},
+    'missing_relationships_part': {'parts': {'xl/_rels/workbook.xml.rels': None}},
+    'broken_worksheet': {'parts': {'xl/worksheets/sheet1.xml': b'<x:worksheet'}},
+    'broken_workbook': {'parts': {'xl/workbook.xml': b'<workbook><sheets>'}},
+}
+
+
+@pytest.mark.parametrize('defect', sorted(STRUCTURE_DEFECTS))
+def test_unreadable_cells_refuses_an_unexpected_workbook_structure(defect, tmp_path):
+    file = raw_workbook(tmp_path / 'w.xlsx', **STRUCTURE_DEFECTS[defect])
+    with pytest.raises(ValueError, match='workbook'):
+        bea_io_layout.unreadable_cells(file, None, 'Use')
+
+
+def test_unreadable_cells_refuses_a_file_that_is_not_an_xlsx(tmp_path):
+    text = tmp_path / 'plain.xlsx'
+    text.write_bytes(b'not a workbook')
+    with pytest.raises(ValueError, match='XLSX'):
+        bea_io_layout.unreadable_cells(text, None, 'Use')
+    archive = tmp_path / 'AllTablesIO.zip'
+    write_zip(archive, {'IOUse.xlsx': b'not a workbook'})
+    with pytest.raises(ValueError, match='XLSX'):
+        bea_io_layout.unreadable_cells(archive, 'IOUse.xlsx', 'Use')
+    with pytest.raises(ValueError, match='member'):
+        bea_io_layout.unreadable_cells(archive, 'Other.xlsx', 'Use')

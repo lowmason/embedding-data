@@ -9,7 +9,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from bea_fixtures import TEST_LAYOUT, Stored, use_sheet, write_workbook, write_zip
+from bea_fixtures import TEST_LAYOUT, RawCell, Stored, use_sheet, write_workbook, write_zip
 
 from embedding_data import bea_io_layout, bea_io_reader
 
@@ -17,14 +17,22 @@ USE = TEST_LAYOUT.use
 CONCORDANCE = TEST_LAYOUT.concordance
 USE_PROBLEMS = {'header_rows_differ': 0, 'footer_differs': 0, 'cells_right_of_block': 0,
                 'duplicate_codes': 0, 'missing_registered_codes': 0,
-                'blank_code_inside_block': 0}
+                'blank_code_inside_block': 0, 'unreadable_cells': 0}
 CONCORDANCE_PROBLEMS = {'header_rows_differ': 0, 'repeated_codes': 0, 'unexplained_rows': 0,
-                        'blank_naics_cells': 0}
+                        'blank_naics_cells': 0, 'unreadable_cells': 0}
 COMMODITIES = {'1111A0': 'Oilseed farming', '2122A0': 'Iron ore'}
 INDUSTRIES = {'1111A0': 'Oilseed farms', '211000': 'Oil and gas extraction',
               'S00102': 'Scrap'}
 CELLS = {('1111A0', '1111A0'): 30, ('1111A0', '211000'): -2.5, ('2122A0', '211000'): 7,
          ('2122A0', 'S00102'): Stored('1234.5678901234567')}
+# Cells that fastexcel cannot show: both of its reads give None for an error cell and for a
+# formula with no cached value.
+ERROR = RawCell(' t="e"', '<v>#N/A</v>')
+UNCACHED = RawCell('', '<f>SUM(1,2)</f>')
+CACHED = RawCell('', '<f>SUM(1,2)</f><v>3</v>')
+CACHED_TEXT = RawCell(' t="str"', '<f>TEXT(111110,"0")</f><v>111110</v>')
+TRUE, FALSE = RawCell(' t="b"', '<v>1</v>'), RawCell(' t="b"', '<v>0</v>')
+UNREADABLE = {'error': ERROR, 'uncached': UNCACHED}
 
 
 def write_use(tmp_path: Path, sheet: list[list], name: str = 'use.xlsx') -> Path:
@@ -36,7 +44,8 @@ def write_use(tmp_path: Path, sheet: list[list], name: str = 'use.xlsx') -> Path
 def scan_file(file: Path, layout: bea_io_layout.UseLayout = USE) -> bea_io_reader.UseScan:
     return bea_io_reader.scan_use(
         bea_io_layout.workbook_rows(file, layout.member, layout.sheet), layout,
-        bea_io_layout.workbook_floats(file, layout.member, layout.sheet))
+        bea_io_layout.workbook_floats(file, layout.member, layout.sheet),
+        unreadable=bea_io_layout.unreadable_cells(file, layout.member, layout.sheet))
 
 
 def block_cell(scan: bea_io_reader.UseScan, row: str, column: str) -> dict:
@@ -313,11 +322,13 @@ def test_scan_use_refuses_reads_that_differ_in_shape(tmp_path):
     file = write_use(tmp_path, use_sheet(COMMODITIES, INDUSTRIES, CELLS, {}, USE))
     rows = bea_io_layout.workbook_rows(file, None, USE.sheet)
     floats = bea_io_layout.workbook_floats(file, None, USE.sheet)
-    assert bea_io_reader.scan_use(rows, USE, floats).problems == USE_PROBLEMS
+    assert bea_io_reader.scan_use(rows, USE, floats, unreadable=0).problems == USE_PROBLEMS
+    assert bea_io_reader.scan_use(rows, USE, floats, unreadable=2).problems == {
+        **USE_PROBLEMS, 'unreadable_cells': 2}
     for changed in (floats[:-1], [*floats, ()], [row[:-1] for row in floats],
                     [*floats[:6], (*floats[6], None), *floats[7:]]):
         with pytest.raises(ValueError, match='differ in shape'):
-            bea_io_reader.scan_use(rows, USE, changed)
+            bea_io_reader.scan_use(rows, USE, changed, unreadable=0)
 
 
 def concordance_sheet(entries: list[tuple], layout=CONCORDANCE) -> list[list]:
@@ -339,7 +350,8 @@ def write_concordance(tmp_path: Path, entries: list[tuple], name: str = 'c.xlsx'
 
 def scan_concordance_file(file: Path, layout=CONCORDANCE) -> bea_io_reader.ConcordanceScan:
     return bea_io_reader.scan_concordance(
-        bea_io_layout.workbook_rows(file, layout.member, layout.sheet), layout)
+        bea_io_layout.workbook_rows(file, layout.member, layout.sheet), layout,
+        unreadable=bea_io_layout.unreadable_cells(file, layout.member, layout.sheet))
 
 
 def test_concordance_collects_every_listed_code_and_refuses_unexplained_rows(tmp_path):
@@ -549,3 +561,75 @@ def test_line_gaps_mark_unreadable_lines_and_never_raise(tmp_path):
     assert missing.rows() == [
         ('commodity', 'U3', 2, None, None, False), ('industry', 'I2', 1, '2.0', '0', True),
         ('industry', 'T001X', 1, '2.0', '0', True)]
+
+
+@pytest.mark.parametrize('kind', sorted(UNREADABLE))
+def test_read_use_refuses_an_error_or_uncached_formula_block_cell(kind, tmp_path):
+    cells = {**CELLS, ('1111A0', 'S00102'): UNREADABLE[kind]}
+    file = write_use(tmp_path, use_sheet(COMMODITIES, INDUSTRIES, cells, {}, USE))
+    scan = scan_file(file)
+    # Both fastexcel reads see an empty cell, which is zero under the marker ''.
+    assert block_cell(scan, '1111A0', 'S00102') == {
+        'row_code': '1111A0', 'column_code': 'S00102', 'text': '', 'value': 0.0}
+    assert scan.problems == {**USE_PROBLEMS, 'unreadable_cells': 1}
+    assert scan.unknown_texts == {}
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_use(file, USE)
+
+
+def test_read_use_refuses_unreadable_cells_outside_the_block(tmp_path):
+    sheet = use_sheet(COMMODITIES, INDUSTRIES, CELLS, {}, USE)
+    sheet[0].append(UNCACHED)
+    sheet[-1].append(ERROR)
+    file = write_use(tmp_path, sheet)
+    scan = scan_file(file)
+    assert scan.problems == {**USE_PROBLEMS, 'unreadable_cells': 2}
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_use(file, USE)
+
+
+def test_read_use_accepts_a_cached_formula_cell(tmp_path):
+    cells = {**CELLS, ('1111A0', 'S00102'): CACHED}
+    file = write_use(tmp_path, use_sheet(COMMODITIES, INDUSTRIES, cells, {}, USE))
+    scan = bea_io_reader.read_use(file, USE)
+    assert block_cell(scan, '1111A0', 'S00102') == {
+        'row_code': '1111A0', 'column_code': 'S00102', 'text': '3.0', 'value': 3.0}
+
+
+def test_a_boolean_block_cell_is_unknown_text_not_one(tmp_path):
+    cells = {**CELLS, ('1111A0', 'S00102'): TRUE, ('2122A0', '1111A0'): FALSE}
+    file = write_use(tmp_path, use_sheet(COMMODITIES, INDUSTRIES, cells, {}, USE))
+    floats = bea_io_layout.workbook_floats(file, None, USE.sheet)
+    assert floats[USE.first_row][USE.first_column + 2] == 1.0
+    scan = scan_file(file)
+    assert block_cell(scan, '1111A0', 'S00102') == {
+        'row_code': '1111A0', 'column_code': 'S00102', 'text': 'true', 'value': None}
+    assert block_cell(scan, '2122A0', '1111A0')['value'] is None
+    assert scan.unknown_texts == {'false': 1, 'true': 1}
+    assert scan.problems == USE_PROBLEMS
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_use(file, USE)
+
+
+@pytest.mark.parametrize('kind', sorted(UNREADABLE))
+@pytest.mark.parametrize('place', ['code', 'naics'])
+def test_read_concordance_refuses_unreadable_cells(place, kind, tmp_path):
+    # Under these settings an empty code cell continues a row and an empty NAICS cell means
+    # no member, so only the count of unreadable cells shows the defect.
+    layout = replace(CONCORDANCE, continuation=True, no_member=('n.a.', ''))
+    second = (UNREADABLE[kind], '111120') if place == 'code' else ('1111B0', UNREADABLE[kind])
+    file = write_concordance(tmp_path, [('1111A0', '111110'), second])
+    scan = scan_concordance_file(file, layout)
+    assert scan.codes.rows() == (
+        [('1111A0', ['111110', '111120'])] if place == 'code'
+        else [('1111A0', ['111110']), ('1111B0', [])])
+    assert scan.problems == {**CONCORDANCE_PROBLEMS, 'unreadable_cells': 1}
+    assert scan.unknown_tokens == {}
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_concordance(file, layout)
+
+
+def test_read_concordance_accepts_cached_formula_cells(tmp_path):
+    file = write_concordance(tmp_path, [('1111A0', CACHED_TEXT), (CACHED_TEXT, '111120')])
+    scan = bea_io_reader.read_concordance(file, CONCORDANCE)
+    assert scan.codes.rows() == [('111110', ['111120']), ('1111A0', ['111110'])]

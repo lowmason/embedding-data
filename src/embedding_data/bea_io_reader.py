@@ -1,8 +1,10 @@
 '''Strict scans of the BEA Use table and the BEA-NAICS concordance, and the Use line gaps.
 
 A scan never raises on data. It counts each departure from the layout as a problem, and it
-lists each cell text or NAICS token that it cannot read. `read_use` and `read_concordance`
-read a file and refuse a scan with any problem, unknown text or unknown token.
+lists each cell text or NAICS token that it cannot read. Its `unreadable_cells` problem is the
+`bea_io_layout.unreadable_cells` count of the sheet: error cells and formula cells with no
+cached value, which fastexcel reads as empty. `read_use` and `read_concordance` read a file
+and refuse a scan with any problem, unknown text or unknown token.
 
 Use table. Column codes are the code-row cells from `first_column` to the first empty cell
 (None or `''`), and row codes are the code-column cells from `first_row` to the first empty
@@ -36,15 +38,17 @@ from embedding_data.bea_io_layout import (
     ConcordanceLayout,
     UseLayout,
     trim,
+    unreadable_cells,
     workbook_floats,
     workbook_rows,
 )
 
 NUMBER = re.compile(r'-?[0-9]+(\.[0-9]+)?')
 USE_PROBLEMS = ('header_rows_differ', 'footer_differs', 'cells_right_of_block',
-                'duplicate_codes', 'missing_registered_codes', 'blank_code_inside_block')
+                'duplicate_codes', 'missing_registered_codes', 'blank_code_inside_block',
+                'unreadable_cells')
 CONCORDANCE_PROBLEMS = ('header_rows_differ', 'repeated_codes', 'unexplained_rows',
-                        'blank_naics_cells')
+                        'blank_naics_cells', 'unreadable_cells')
 LINE_SCHEMA = {'code': pl.String, 'title': pl.String, 'role': pl.String, 'position': pl.Int64}
 CELL_SCHEMA = {'row_code': pl.String, 'column_code': pl.String, 'text': pl.String,
                'value': pl.Float64}
@@ -115,12 +119,17 @@ def _lines(records: list[tuple]) -> pl.DataFrame:
     return pl.DataFrame(records, schema=LINE_SCHEMA, orient='row')
 
 
-def scan_use(rows: list[tuple], layout: UseLayout,
-             floats: list[tuple[float | None, ...]]) -> UseScan:
-    '''Read the Use block of rows. floats is the `workbook_floats` read of the same sheet.'''
+def scan_use(rows: list[tuple], layout: UseLayout, floats: list[tuple[float | None, ...]], *,
+             unreadable: int) -> UseScan:
+    '''Read the Use block of rows.
+
+    floats is the `workbook_floats` read and unreadable the `unreadable_cells` count of the
+    same sheet.
+    '''
     if [len(row) for row in rows] != [len(row) for row in floats]:
         raise ValueError('the string and float reads of the sheet differ in shape')
     problems = dict.fromkeys(USE_PROBLEMS, 0)
+    problems['unreadable_cells'] = unreadable
     headers = [trim(_row(rows, index)) for index in range(layout.first_row)
                if index not in (layout.code_row, layout.title_row)]
     problems['header_rows_differ'] = _differences(headers, list(layout.header_rows))
@@ -167,15 +176,21 @@ def scan_use(rows: list[tuple], layout: UseLayout,
 def read_use(file: Path, layout: UseLayout) -> UseScan:
     '''Read and scan the Use sheet of file. Any problem or unknown text is a ValueError.'''
     scan = scan_use(workbook_rows(file, layout.member, layout.sheet), layout,
-                    workbook_floats(file, layout.member, layout.sheet))
+                    workbook_floats(file, layout.member, layout.sheet),
+                    unreadable=unreadable_cells(file, layout.member, layout.sheet))
     if any(scan.problems.values()) or scan.unknown_texts:
         raise ValueError('BEA Use table does not match its layout')
     return scan
 
 
-def scan_concordance(rows: list[tuple], layout: ConcordanceLayout) -> ConcordanceScan:
-    '''Read the NAICS codes that each detail code of rows lists.'''
+def scan_concordance(rows: list[tuple], layout: ConcordanceLayout, *,
+                     unreadable: int) -> ConcordanceScan:
+    '''Read the NAICS codes that each detail code of rows lists.
+
+    unreadable is the `unreadable_cells` count of the same sheet.
+    '''
     problems = dict.fromkeys(CONCORDANCE_PROBLEMS, 0)
+    problems['unreadable_cells'] = unreadable
     headers = [trim(_row(rows, index)) for index in range(layout.first_row)]
     problems['header_rows_differ'] = _differences(headers, list(layout.header_rows))
     separator = re.compile('|'.join(re.escape(item) for item in layout.separators))
@@ -218,7 +233,8 @@ def scan_concordance(rows: list[tuple], layout: ConcordanceLayout) -> Concordanc
 
 def read_concordance(file: Path, layout: ConcordanceLayout) -> ConcordanceScan:
     '''Read and scan the concordance sheet of file. A problem or unknown token is a ValueError.'''
-    scan = scan_concordance(workbook_rows(file, layout.member, layout.sheet), layout)
+    scan = scan_concordance(workbook_rows(file, layout.member, layout.sheet), layout,
+                            unreadable=unreadable_cells(file, layout.member, layout.sheet))
     if any(scan.problems.values()) or scan.unknown_tokens:
         raise ValueError('BEA concordance does not match its layout')
     return scan
