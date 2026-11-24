@@ -337,7 +337,7 @@ def axis_gaps(lines: list[dict]) -> dict:
     outside = [line for line in lines if not line['within_bound']]
     return {
         'largest': None if largest is None else line_entry(largest),
-        'by_ceiling': dict(sorted(ceilings.items(), key=lambda item: int(item[0]))),
+        'by_ceiling': dict(ceilings),
         'unknown': len(lines) - len(known),
         'outside_bound': {'count': len(outside),
                           'first': [line_entry(line) for line in outside[:OUTSIDE_LISTED]]},
@@ -372,7 +372,7 @@ def use_report(layout: bea_io_layout.UseLayout, rows: list[tuple],
         'total_column_codes': codes_with_role(scan.columns, 'total'),
         'cell_forms': {form: forms[form] for form in
                        ('number', 'zero_marker', 'empty', 'unknown')},
-        'zero_forms': dict(sorted(zero_forms.items())),
+        'zero_forms': dict(zero_forms),
         'unknown_texts': scan.unknown_texts,
         'negative_cells': negative_interior,
         'negative_cells_outside_interior': negative_other,
@@ -414,11 +414,11 @@ def concordance_report(layout: bea_io_layout.ConcordanceLayout, rows: list[tuple
         'naics_column_header': [row[layout.naics_column] for row in header_rows
                                 if cell(row, layout.naics_column) not in (None, '')],
         'detail_codes': list(published),
-        'naics_codes_by_digits': {str(count): digits[count] for count in sorted(digits)},
+        'naics_codes_by_digits': {str(count): number for count, number in digits.items()},
         'partial_marker_codes': partial,
         'no_member_codes': [[code, titles.get(code)]
                             for code, tokens in published.items() if not tokens],
-        'shared_naics': {code: sorted(bea_codes) for code, bea_codes in sorted(owners.items())
+        'shared_naics': {code: sorted(bea_codes) for code, bea_codes in owners.items()
                          if len(bea_codes) > 1},
         'unknown_tokens': scan.unknown_tokens,
         'not_in_nodes_2017': sorted(code for code in owners if code not in nodes),

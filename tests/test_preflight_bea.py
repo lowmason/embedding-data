@@ -208,7 +208,7 @@ def test_inspect_lists_zip_members_and_sheets(script, capsys, home):
     book = book_bytes(home.scratch, {USE.sheet: known_rows(), 'Other': [['a', 'b'], ['c']]})
     second = book_bytes(home.scratch, {'Only': [['x']]}, 'second.xlsx')
     members = {'notes.txt': b'hello', 'folder/': b'', 'folder/Second.xlsx': second,
-               'bad.xlsx': b'not a workbook'}
+               'bad.xlsx': b'not a workbook', 'UPPER.XLSX': second}
     stage(home, use_book=book, members=members)
     report = invoke(script, capsys, home, 'inspect')
     assert sorted(report) == ['files', 'snapshot']
@@ -227,6 +227,8 @@ def test_inspect_lists_zip_members_and_sheets(script, capsys, home):
         {'name': 'folder/Second.xlsx', 'size': len(second),
          'sheets': [{'name': 'Only', 'rows': 1, 'columns': 1}]},
         {'name': 'bad.xlsx', 'size': 14, 'sheets': None},
+        {'name': 'UPPER.XLSX', 'size': len(second),
+         'sheets': [{'name': 'Only', 'rows': 1, 'columns': 1}]},
     ]
     assert 'sheets' not in entry
     assert str(home.data_dir) not in report.text
@@ -242,6 +244,18 @@ def test_inspect_lists_the_sheets_of_a_plain_workbook_and_no_members(script, cap
         'path': file.relative_to(home.data_dir).as_posix(), 'size': file.stat().st_size,
         'sha256': manifest.sha256_file(file),
         'sheets': [{'name': 'NAICS Codes', 'rows': 9, 'columns': 7}]}
+
+
+def test_inspect_refuses_a_use_archive_that_is_not_a_zip(script, capsys, home):
+    home.scratch.mkdir(parents=True)
+    garbage = home.scratch / 'garbage.zip'
+    garbage.write_bytes(b'this is not a ZIP archive')
+    bea_io_raw.import_file(home.data_dir, 'use-detail', garbage, snapshot=SNAPSHOT)
+    original = home.scratch / 'original.xlsx'
+    write_workbook(original, {'S': [['x']]})
+    bea_io_raw.import_file(home.data_dir, 'concordance', original, snapshot=SNAPSHOT)
+    report = invoke(script, capsys, home, 'inspect', expect=2)
+    assert report == {'ok': False, 'reason': 'raw file is not a readable ZIP archive'}
 
 
 def test_inspect_refuses_a_raw_file_that_changed_after_it_was_recorded(script, capsys, home):
@@ -270,6 +284,14 @@ def test_rows_prints_the_requested_rows_as_strings_and_nulls(script, capsys, hom
             ['111CA', 'Farms', '30', '-2.5', None, '27.5', None]]}
 
 
+def test_rows_starts_at_row_zero(script, capsys, home):
+    stage(home)
+    report = invoke(script, capsys, home, 'rows', '--kind', 'use-detail', '--member', MEMBER,
+                    '--sheet', 'Use', '--start', 0, '--stop', 1)
+    assert report['start'] == 0 and report['stop'] == 1
+    assert report['rows'] == [['The use of commodities by industries, synthetic'] + [None] * 6]
+
+
 def test_rows_stops_at_the_end_of_the_sheet(script, capsys, home):
     stage(home)
     report = invoke(script, capsys, home, 'rows', '--kind', 'concordance', '--sheet',
@@ -279,27 +301,34 @@ def test_rows_stops_at_the_end_of_the_sheet(script, capsys, home):
     assert report['member'] is None
 
 
-@pytest.mark.parametrize('arguments', [
-    ['--kind', 'use-detail', '--sheet', 'Use', '--start', 0, '--stop', 2],
-    ['--kind', 'use-detail', '--member', 'Missing.xlsx', '--sheet', 'Use', '--start', 0,
-     '--stop', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Nope', '--start', 0, '--stop', 2],
-    ['--kind', 'concordance', '--member', MEMBER, '--sheet', 'NAICS Codes', '--start', 0,
-     '--stop', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', -1, '--stop', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 4, '--stop', 4],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 5, '--stop', 4],
-    ['--kind', 'other', '--sheet', 'Use', '--start', 0, '--stop', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 'one',
-     '--stop', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 0],
+BAD = 'bad arguments'
+UNREADABLE = 'sheet cannot be read'
+
+
+@pytest.mark.parametrize('arguments, reason', [
+    (['--kind', 'use-detail', '--sheet', 'Use', '--start', 0, '--stop', 2], BAD),
+    (['--kind', 'use-detail', '--member', 'Missing.xlsx', '--sheet', 'Use', '--start', 0,
+      '--stop', 2], UNREADABLE),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Nope', '--start', 0,
+      '--stop', 2], UNREADABLE),
+    (['--kind', 'concordance', '--member', MEMBER, '--sheet', 'NAICS Codes', '--start', 0,
+      '--stop', 2], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', -1,
+      '--stop', 2], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 4,
+      '--stop', 4], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 5,
+      '--stop', 4], BAD),
+    (['--kind', 'other', '--sheet', 'Use', '--start', 0, '--stop', 2], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 'one',
+      '--stop', 2], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--start', 0], BAD),
 ])
-def test_rows_refuses_bad_arguments_and_unreadable_sheets(arguments, script, capsys, home):
+def test_rows_refuses_bad_arguments_and_unreadable_sheets(
+        arguments, reason, script, capsys, home):
     stage(home)
     report = invoke(script, capsys, home, 'rows', *arguments, expect=2)
-    assert report['ok'] is False
-    assert set(report) == {'ok', 'reason'}
-    assert str(home.data_dir) not in report.text
+    assert report == {'ok': False, 'reason': reason}
 
 
 # draft
@@ -418,17 +447,18 @@ def test_draft_trims_header_rows_and_drops_empty_footer_rows(script, capsys, env
     assert report['use']['problems']['footer_differs'] == 0
 
 
+@pytest.mark.parametrize('empty', [None, ''])
 def test_draft_ends_the_block_at_the_first_empty_code_and_copies_the_rest_to_the_footer(
-        script, capsys, home):
+        empty, script, capsys, home):
     rows = known_rows()
-    rows[USE.first_row + 2][USE.code_column] = None
-    rows[USE.code_row][USE.first_column + 3] = None
+    rows[USE.first_row + 2][USE.code_column] = empty
+    rows[USE.code_row][USE.first_column + 3] = empty
     stage(home, rows)
     report = invoke(script, capsys, home, 'draft', *draft_use_arguments())
     assert [code for code, _ in report['row_codes']] == ['111CA', '2122A0']
     assert [code for code, _ in report['column_codes']] == ['111CA', '2122A0', 'S00102']
     assert report['use']['footer'][:3] == [
-        [None, 'Copper ore', None, None, '12.5', '12.5'],
+        [empty, 'Copper ore', None, None, '12.5', '12.5'],
         ['T005', 'Line T005', '30', '4.5', '12.5', '47'],
         ['V00100', 'Line V00100']]
     assert report['use']['footer'][-1] == ['Note. Synthetic cells for the Stage 15 tests.']
@@ -444,49 +474,56 @@ def test_draft_gives_a_null_for_an_empty_title_cell(script, capsys, home):
     assert report['column_codes'][1] == ['2122A0', None]
 
 
-@pytest.mark.parametrize('change', [
-    {'code-row': 4},
-    {'title-row': 3},
-    {'first-row': 4},
-    {'first-row': 3},
-    {'code-column': 1},
-    {'title-column': 2},
-    {'first-column': 1},
-    {'first-row': 12},
-    {'first-row': 40},
-    {'code-row': None},
-    {'first-column': None},
-    {'code-row': -1},
+POSITIONS = 'positions cannot form a layout'
+
+
+@pytest.mark.parametrize('change, reason', [
+    ({'code-row': 4}, POSITIONS),
+    ({'title-row': 3}, POSITIONS),
+    ({'first-row': 4}, POSITIONS),
+    ({'first-row': 3}, POSITIONS),
+    ({'code-column': 1}, POSITIONS),
+    ({'title-column': 2}, POSITIONS),
+    ({'first-column': 1}, POSITIONS),
+    ({'first-row': 12}, 'first row is below the sheet'),
+    ({'first-row': 40}, 'first row is below the sheet'),
+    ({'code-row': None}, BAD),
+    ({'first-column': None}, BAD),
+    ({'code-row': -1}, POSITIONS),
 ])
-def test_draft_refuses_unusable_positions(change, script, capsys, home):
+def test_draft_refuses_unusable_positions(change, reason, script, capsys, home):
     stage(home)
     report = invoke(script, capsys, home, 'draft', *draft_use_arguments(**change), expect=2)
-    assert set(report) == {'ok', 'reason'} and report['ok'] is False
+    assert report == {'ok': False, 'reason': reason}
 
 
-@pytest.mark.parametrize('arguments', [
-    ['--kind', 'use-detail', '--sheet', 'Use', '--code-row', 3, '--title-row', 4,
-     '--code-column', 0, '--title-column', 1, '--first-row', 5, '--first-column', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Nope', '--code-row', 3,
-     '--title-row', 4, '--code-column', 0, '--title-column', 1, '--first-row', 5,
-     '--first-column', 2],
-    ['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--code-row', 3,
-     '--title-row', 4, '--code-column', 0, '--title-column', 1, '--first-row', 5,
-     '--first-column', 2, '--naics-column', 6],
-    ['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3, '--first-row', 3],
-    ['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
-     '--naics-column', 6, '--first-row', 3, '--code-row', 1],
-    ['--kind', 'concordance', '--member', MEMBER, '--sheet', 'NAICS Codes',
-     '--code-column', 3, '--naics-column', 6, '--first-row', 3],
-    ['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
-     '--naics-column', 3, '--first-row', 3],
-    ['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
-     '--naics-column', 6, '--first-row', 9],
+@pytest.mark.parametrize('arguments, reason', [
+    (['--kind', 'use-detail', '--sheet', 'Use', '--code-row', 3, '--title-row', 4,
+      '--code-column', 0, '--title-column', 1, '--first-row', 5, '--first-column', 2], BAD),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Nope', '--code-row', 3,
+      '--title-row', 4, '--code-column', 0, '--title-column', 1, '--first-row', 5,
+      '--first-column', 2], UNREADABLE),
+    (['--kind', 'use-detail', '--member', '', '--sheet', 'Use', '--code-row', 3,
+      '--title-row', 4, '--code-column', 0, '--title-column', 1, '--first-row', 5,
+      '--first-column', 2], POSITIONS),
+    (['--kind', 'use-detail', '--member', MEMBER, '--sheet', 'Use', '--code-row', 3,
+      '--title-row', 4, '--code-column', 0, '--title-column', 1, '--first-row', 5,
+      '--first-column', 2, '--naics-column', 6], BAD),
+    (['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
+      '--first-row', 3], BAD),
+    (['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
+      '--naics-column', 6, '--first-row', 3, '--code-row', 1], BAD),
+    (['--kind', 'concordance', '--member', MEMBER, '--sheet', 'NAICS Codes',
+      '--code-column', 3, '--naics-column', 6, '--first-row', 3], BAD),
+    (['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
+      '--naics-column', 3, '--first-row', 3], POSITIONS),
+    (['--kind', 'concordance', '--sheet', 'NAICS Codes', '--code-column', 3,
+      '--naics-column', 6, '--first-row', 9], 'first row is below the sheet'),
 ])
-def test_draft_refuses_other_bad_arguments(arguments, script, capsys, home):
+def test_draft_refuses_other_bad_arguments(arguments, reason, script, capsys, home):
     stage(home)
     report = invoke(script, capsys, home, 'draft', *arguments, expect=2)
-    assert set(report) == {'ok', 'reason'} and report['ok'] is False
+    assert report == {'ok': False, 'reason': reason}
 
 
 # measure
@@ -587,6 +624,15 @@ def test_measure_counts_unknown_totals_as_unknown_gaps(script, capsys, env):
     assert [stop['count'] for stop in report['stops']] == [2, 1]
 
 
+def test_measure_counts_each_occurrence_of_an_unknown_cell_text(script, capsys, env):
+    rows = known_rows(cells={**CELLS, ('111CA', '2122A0'): '(D)', ('2122A0', '2122A0'): '(D)',
+                             ('2122B0', 'S00102'): '(X)'})
+    report = staged_measure(script, capsys, env, rows, expect=1)
+    assert report['use']['unknown_texts'] == {'(D)': 2, '(X)': 1}
+    stop = [item for item in report['stops'] if item['reason'] == 'unknown_cell_text']
+    assert stop == [{'reason': 'unknown_cell_text', 'count': 3}]
+
+
 def test_measure_reads_the_concordance(script, capsys, env):
     report = staged_measure(script, capsys, env)
     concordance = report['concordance']
@@ -606,6 +652,16 @@ def test_measure_reads_the_concordance(script, capsys, env):
     assert concordance['problems'] == {
         'header_rows_differ': 0, 'repeated_codes': 0, 'unexplained_rows': 0,
         'blank_naics_cells': 0, 'unreadable_cells': 0}
+
+
+def test_measure_lists_only_the_nonempty_cells_of_the_naics_column_header(script, capsys, env):
+    sheet = concordance_sheet(ENTRIES)
+    sheet[0] = [None] * 6 + ['', 'Next column']
+    sheet[1] = [None] * 6 + ['Second heading']
+    report = staged_measure(script, capsys, env, concordance_rows=sheet, expect=1)
+    assert report['concordance']['naics_column_header'] == [
+        'Second heading', 'Related 2017 NAICS Codes']
+    assert report['concordance']['header_rows'][0] == [None] * 6 + ['', 'Next column']
 
 
 def test_measure_counts_the_naics_digits_of_distinct_codes_without_the_marker(
@@ -937,6 +993,39 @@ def test_measure_refuses_codes_that_cannot_be_selected(script, capsys, env):
     for options in ({'pin': wrong}, {'run': 'missing_run'}, {'pin': 'abc'}):
         report = run_measure(script, capsys, env, expect=2, **options)
         assert report == {'ok': False, 'reason': 'codes cannot be selected'}
+
+
+def test_measure_refuses_a_codes_table_that_polars_cannot_read(script, capsys, env):
+    stage(env)
+    directory = env.data_dir / 'derived/codes' / env.run
+    (directory / 'naics_native_nodes.parquet').write_bytes(b'not a parquet file')
+    outputs_file = directory / 'outputs.json'
+    outputs = json.loads(outputs_file.read_text())
+    record = outputs['naics_native_nodes.parquet']
+    record.update(sha256=manifest.sha256_file(directory / 'naics_native_nodes.parquet'),
+                  size=18)
+    outputs_file.write_text(json.dumps(outputs))
+    pin = manifest.sha256_file(outputs_file)
+    report = run_measure(script, capsys, env, pin=pin, expect=2)
+    assert report == {'ok': False, 'reason': 'codes cannot be selected'}
+
+
+def tree_state(root: Path) -> dict:
+    return {path.relative_to(root).as_posix(): (path.stat().st_size, path.stat().st_mtime_ns)
+            for path in root.rglob('*')}
+
+
+def test_no_command_writes_under_the_data_root(script, capsys, env):
+    stage(env)
+    layout_file = write_layout(env)
+    before = tree_state(env.data_dir)
+    invoke(script, capsys, env, 'inspect')
+    invoke(script, capsys, env, 'rows', '--kind', 'concordance', '--sheet', 'NAICS Codes',
+           '--start', 0, '--stop', 3)
+    invoke(script, capsys, env, 'draft', *draft_concordance_arguments())
+    invoke(script, capsys, env, 'draft', *draft_use_arguments())
+    run_measure(script, capsys, env, layout_file=layout_file)
+    assert tree_state(env.data_dir) == before
 
 
 def test_main_refuses_bad_arguments_with_one_json_line(script, capsys):
