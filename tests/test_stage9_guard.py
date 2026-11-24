@@ -446,6 +446,13 @@ def test_bundle_size_counts_nested_files_and_no_directories(tmp_path):
     assert guard.bundle_size(d) == {'files': 2, 'bytes': 8 + 4099}
 
 
+def test_bundle_size_skips_symbolic_links(tmp_path):
+    d = tmp_path / NEW_RUN
+    write_tree(d, {'outputs.json': b'{"a": 1}'})
+    (d / 'report.json').symlink_to(d / 'outputs.json')
+    assert guard.bundle_size(d) == {'files': 1, 'bytes': 8}
+
+
 def test_bundle_size_of_an_empty_directory_is_zero(tmp_path):
     (tmp_path / NEW_RUN).mkdir()
     assert guard.bundle_size(tmp_path / NEW_RUN) == {'files': 0, 'bytes': 0}
