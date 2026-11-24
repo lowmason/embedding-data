@@ -464,6 +464,26 @@ def test_draft_ends_the_block_at_the_first_empty_code_and_copies_the_rest_to_the
     assert report['use']['footer'][-1] == ['Note. Synthetic cells for the Stage 15 tests.']
 
 
+def test_draft_finds_no_rows_when_the_first_row_code_is_empty(script, capsys, home):
+    rows = known_rows()
+    rows[USE.first_row][USE.code_column] = None
+    stage(home, rows)
+    report = invoke(script, capsys, home, 'draft', *draft_use_arguments())
+    assert report['row_codes'] == []
+    assert len(report['column_codes']) == 5
+    assert report['use']['footer'][0] == [None, 'Farms', '30', '-2.5', None, '27.5']
+    assert len(report['use']['footer']) == 6
+
+
+def test_draft_finds_no_columns_when_the_first_column_code_is_empty(script, capsys, home):
+    rows = known_rows()
+    rows[USE.code_row][USE.first_column] = None
+    stage(home, rows)
+    report = invoke(script, capsys, home, 'draft', *draft_use_arguments())
+    assert report['column_codes'] == []
+    assert len(report['row_codes']) == 5
+
+
 def test_draft_gives_a_null_for_an_empty_title_cell(script, capsys, home):
     rows = known_rows()
     rows[USE.first_row][USE.title_column] = None
@@ -941,6 +961,17 @@ def test_preflight_refuses_an_unrecorded_file(script, capsys, env):
     extra.unlink()
     (raw / 'AllTablesIO.zip').write_bytes(b'changed')
     report = run_measure(script, capsys, env, expect=2)
+    assert report == {'ok': False, 'reason': 'raw files cannot be selected'}
+
+
+def test_preflight_refuses_a_snapshot_directory_that_cannot_be_read(script, capsys, env):
+    stage(env)
+    directory = env.data_dir / 'raw/bea/input-output/2025-06-01'
+    directory.chmod(0o000)
+    try:
+        report = run_measure(script, capsys, env, expect=2)
+    finally:
+        directory.chmod(0o755)
     assert report == {'ok': False, 'reason': 'raw files cannot be selected'}
 
 
