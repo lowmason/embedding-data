@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
 from bea_fixtures import TEST_LAYOUT, RawCell, Stored, use_sheet, write_workbook, write_zip
 from target_fixtures import forbid_external_access
@@ -51,7 +52,14 @@ class Env:
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
+    '''No socket, no `.env` read, no credential and no HTTP client for any command.'''
     forbid_external_access(monkeypatch)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError('an offline command constructed an HTTP client')
+
+    monkeypatch.setattr(bea_io_raw, 'make_client', forbidden)
+    monkeypatch.setattr(httpx, 'Client', forbidden)
 
 
 @pytest.fixture(scope='module')
