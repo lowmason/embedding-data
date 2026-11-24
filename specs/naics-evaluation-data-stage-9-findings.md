@@ -69,8 +69,9 @@ the whole file at the time of reading (`shasum -a 256`).
 | `assembly-design` | `10-acs-targets/assembly-cost-proposal.md` | `42cd4ec09620a3c064a0eb8b8df144dc3ef223003b5b3a425220e6705e26fae9` |
 | `tail-design` | `10-acs-targets/tail-cost-proposal.md` | `947e0f4c259babd82d186d859989f52f15639e39a8dfe8f7e9915596cab40a0f` |
 
-The probe 1 and probe 2 authorizations and `probe-report` hold run profiles and synthetic
-preparation only. Their status lines still say "NOT LAUNCHED", so they record no result.
+The probe 1 and probe 2 authorizations hold run profiles only. Their status lines still say
+"NOT LAUNCHED", so they record no result. `probe-report` is a synthetic preparation report
+(`probe-report:1`) and also records no probe result.
 
 Control files under the data root, read only on 2026-11-24. They are not in git. The root is
 `/Users/lowell/Projects/embedding-data/data/derived/acs/target-controls/`.
@@ -234,7 +235,7 @@ table gives the plain meaning of each. D8 is a plan 10 owner decision.
 | Plan 10 Tasks 1–5: slice conversion, one-pass validator, vectorized reader, checked concatenation, shared native binding | `6a30106`, `7ece5e1`, `4dddb8e`, `2bfbdb2`, `f85d6bd` (2026-10-22) | Task 6 synthetic benchmarks: conversion 60.0 s (bound 180 s), validation 69.6 s (bound 300 s), reader 79.3 s (bound 80 s), merge 21.3 s (bound 240 s) | `ledger10:20`, `ledger9:613` |
 | D8, the owner's Task 6 decision | — | The reader ran 1.47M rows/s against a 1.5M rows/s rate. The owner accepted it on the 80 s bound. D8 does not record the gate as passed | `plan10:34` |
 | Plan 10 Task 7: ordered sink for `allocation_residuals` | `55921b5` (2026-10-27) | Fixes probe 2. Synthetic 20M rows: 9.66 GiB with the old sort, 0.52 GiB with the ordered sink | `ledger10:26`, `ledger10:32` |
-| O1: footer bound, `GROUP_ROWS` 16,384 to 65,536 | `520d49f` (2026-10-28) | Fixes probe 4. Capacity about 245.6M rows at real row width | `ledger10:76`, `ledger10:77` |
+| O1: footer bound, `GROUP_ROWS` 16,384 to 65,536 | `520d49f` (2026-10-28) | Fixes probe 4. Capacity about 245.6M rows at real row width | `ledger10:75`, `ledger10:76`, `ledger10:77` |
 | A1: assembly by fragment row runs (offset slices for each prefix) | `65e7896` (2026-10-28) | Fixes probe 5 | `ledger10:88`, `ledger10:89` |
 | C1: one ordered file for each assembled table | `6a6e14a` (2026-10-29) | Bounds the tail cost | `ledger10:98`, `ledger10:100` |
 | D1: ZSTD level 1 compression of merged outputs | `4fb8868` (2026-10-30) | Synthetic 417.09 to 11.47 bytes per row, 36 times smaller. Real ratio unmeasured | `disk-design:81`, `disk-design:82`, `disk-design:87`, `ledger10:119` |
@@ -254,7 +255,7 @@ Probe 1 ran on 2026-10-23 and probe 7 on 2026-10-30. Each ran once, with no retr
 | 2, `stage9_probe_units_20261023_p2` | `f85d6bd` | Four units | Guard kill in the `allocation_residuals` sink of unit 4's MSA child. A full sort ran there | 5,973 s | 24.54 GiB | `plan10:37`, `residual-fix:8`, `probe3-proposal:10` |
 | 3, `stage9_probe_units_20261027_p3` | `55921b5` | The same four units | Passed rules 1–4 and 6 | 6,324.3 s | Compute 14.57–16.47 GiB. Global 17.27 GiB | `ledger10:46`, `ledger10:47`, `ledger10:50` |
 | 4, `stage9_probe_units_20261027_p4` | `55921b5` | 11 light units and occupation group `ae8af693…` | Child exit 1: the footer-budget refusal at `acs_target_tables.py:381`, in the occupation county `replicate_estimates` merge | 14,019.8 s (spec: 14,020 s) | Compute 16.93 GiB. Global 18.66 GiB | `probe4-result:4`, `probe4-result:9`, `probe4-result:32`, `ledger10:72` |
-| 5, `stage9_probe_units_20261028_p5` | `520d49f` | Occupation group `ae8af693…` and its assembly | Assembly deadline stop. Compute and all 12 merges passed. 3 of 7 tables assembled | 16,766 s | Compute 17.64 GiB | `probe5-result:3`, `probe5-result:6`, `probe5-result:8`, `probe5-result:31`, `probe5-result:51` |
+| 5, `stage9_probe_units_20261028_p5` | `520d49f` | Occupation group `ae8af693…` and its assembly | Assembly deadline stop. Compute and all 12 merges passed. 3 of 7 tables assembled | 16,766 s | Compute 17.64 GiB | `probe5-result:3`, `probe5-result:6`, `probe5-result:8`, `probe5-result:31`, `probe5-result:33`, `probe5-result:51` |
 | 6, `stage9_probe_units_20261029_p6` | `65e7896` | The same group, assembly, kept files | Passed rules 1–7. Assembly 1,460 s | 11,302 s | Compute 17.34 GiB | `probe6-result:3`, `probe6-result:7`, `probe6-result:35` |
 | 7, `stage9_probe_tail_20261030_p7` | `6a6e14a` | Assembly and tail, offline, on probe 6's kept files | Passed all 14 rules. Assembly 2,258.4 s, tail 3,121.0 s | 5,464.8 s (spec: 5,465 s) | 3.18 GiB in `write_targets` | `probe7-result:7`, `probe7-result:17`, `probe7-result:20`, `probe7-result:21`, `probe7-result:22` |
 | 8, `stage9_probe_units_20261101_p8` | `4fb8868` | Four occupation groups, 16 products | Approved 2026-10-31. Not launched | — | — | `probe8-auth:3`, `ledger10:123`, `ledger10:125`, `ledger10:128` |
@@ -283,8 +284,9 @@ Open risks that these probes left, as the ledgers estimate them:
   `private_wage_salary` universe and the `sensitivity` policy `first-launch:66`. Probe 6 inferred
   about 20.8 GiB for a group 1.2 times its size `probe6-result:128`, `probe6-result:129`.
 - **Disk.** Without D1, a full build needs about 725 GiB `first-launch:77`, `disk-design:102`.
-  With 386 GiB free, D1 fits if real data compresses better than about 2 times
-  `disk-design:104`, `disk-design:105`.
+  With 386 GiB free on 2026-10-30, D1 fits if real data compresses better than about 2 times
+  `disk-design:104`, `disk-design:105`. The spec gives 409 GiB free on 2026-11-23
+  `specs/acs-targets-first-build.md:276`, a newer figure that no ledger holds.
 - **Time.** One build is about 20.4–25.1 h, extrapolated from the probes `first-launch:102`.
 
 ## 3. Evidence that is lost
