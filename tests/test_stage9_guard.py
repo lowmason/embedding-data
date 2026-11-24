@@ -236,6 +236,17 @@ def test_git_state_ignores_a_hook_repository_environment(tmp_path, monkeypatch):
     assert guard.git_state(inner) == {'head': inner_head, 'porcelain': ''}
 
 
+def test_git_state_does_not_rewrite_the_index(tmp_path):
+    repository = make_repository(tmp_path / 'repository')
+    tracked = repository / 'tracked.txt'
+    later = tracked.stat().st_mtime + 10
+    os.utime(tracked, (later, later))
+    index = repository / '.git' / 'index'
+    before = index.read_bytes()
+    assert guard.git_state(repository)['porcelain'] == ''
+    assert index.read_bytes() == before
+
+
 # Raw manifest prefix.
 
 def entry(path):
@@ -435,6 +446,11 @@ def test_bundle_size_counts_nested_files_and_no_directories(tmp_path):
     assert guard.bundle_size(d) == {'files': 2, 'bytes': 8 + 4099}
 
 
+def test_bundle_size_of_an_empty_directory_is_zero(tmp_path):
+    (tmp_path / NEW_RUN).mkdir()
+    assert guard.bundle_size(tmp_path / NEW_RUN) == {'files': 0, 'bytes': 0}
+
+
 def test_bundle_size_of_a_missing_directory_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         guard.bundle_size(tmp_path / 'missing')
@@ -514,6 +530,22 @@ Thread 0x000000020cfe9300 (most recent call first):
     assert result == {
         'frames': [{'file': GUARD, 'line': 95, 'function': 'run_child'},
                    {'file': GUARD, 'line': 300, 'function': '<module>'}],
+        'innermost_embedding_data': None,
+    }
+
+
+def test_last_phase_starts_a_block_at_a_named_thread_header(tmp_path):
+    text = f"""Timeout (0:01:00)!
+Thread 0x000000020cfe9300 (most recent call first):
+  File "{TABLES}", line 911 in derive_tables
+
+Thread 0x000000016f9e3000 [Thread-1 (_watch)] (most recent call first):
+  File "{THREADING}", line 373 in wait
+  File "{GUARD}", line 40 in _watch
+"""
+    assert guard.last_phase(write_log(tmp_path, text)) == {
+        'frames': [{'file': THREADING, 'line': 373, 'function': 'wait'},
+                   {'file': GUARD, 'line': 40, 'function': '_watch'}],
         'innermost_embedding_data': None,
     }
 
