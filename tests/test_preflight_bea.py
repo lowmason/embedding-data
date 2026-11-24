@@ -794,9 +794,11 @@ def entries_with(**replaced):
     ('cells_right_of_block', ['use_cells_right_of_block']),
     ('duplicate_code', ['use_duplicate_codes']),
     ('missing_registered', ['use_missing_registered_codes']),
+    ('blank_code_inside_block', ['use_blank_code_inside_block']),
     ('error_cell', ['use_unreadable_cells']),
     ('concordance_header_differs', ['concordance_header_rows_differ']),
     ('concordance_repeated_code', ['concordance_repeated_codes']),
+    ('concordance_unexplained_row', ['concordance_unexplained_rows']),
     ('concordance_error_cell', ['concordance_blank_naics_cells',
                                 'concordance_unreadable_cells']),
     ('short_code_not_a_node', ['naics_not_in_nodes_2017']),
@@ -805,6 +807,7 @@ def entries_with(**replaced):
 def test_measure_reports_each_stop_and_exits_1(case, expected, script, capsys, env):
     rows, entries = known_rows(), list(ENTRIES)
     concordance_rows = None
+    layout = LAYOUT
     if case == 'range_token':
         entries = entries_with(**{'2122B0': '212221-212299'})
     elif case == 'not_a_2017_code':
@@ -823,6 +826,11 @@ def test_measure_reports_each_stop_and_exits_1(case, expected, script, capsys, e
         rows.insert(USE.first_row + 5, list(rows[USE.first_row + 4]))
     elif case == 'missing_registered':
         rows[USE.first_row + 4][USE.code_column] = 'V00101'
+    elif case == 'blank_code_inside_block':
+        memo = [None, 'Memo', '5']
+        rows.insert(USE.first_row + 5, memo)
+        footer = (tuple(memo), *USE.footer)
+        layout = replace(LAYOUT, use=replace(USE, footer=footer))
     elif case == 'error_cell':
         rows = known_rows(extra={('111CA', 'S00102'): ERROR})
     elif case == 'concordance_header_differs':
@@ -830,6 +838,8 @@ def test_measure_reports_each_stop_and_exits_1(case, expected, script, capsys, e
         concordance_rows[0] = ['Another title']
     elif case == 'concordance_repeated_code':
         entries = [*entries, ('2122A0', '212221')]
+    elif case == 'concordance_unexplained_row':
+        entries = [*entries, (None, '339992')]
     elif case == 'concordance_error_cell':
         concordance_rows = concordance_sheet(entries)
         concordance_rows[CONCORDANCE.first_row + 4][CONCORDANCE.naics_column] = ERROR
@@ -837,7 +847,7 @@ def test_measure_reports_each_stop_and_exits_1(case, expected, script, capsys, e
         entries = entries_with(**{'2122B0': '2122*, 21999'})
     elif case == 'sector_prefix':
         entries = entries_with(**{'2122B0': '31'})
-    report = staged_measure(script, capsys, env, rows, entries,
+    report = staged_measure(script, capsys, env, rows, entries, layout,
                             concordance_rows=concordance_rows, expect=1)
     assert stops_of(report) == expected
     assert report['ok'] is False
