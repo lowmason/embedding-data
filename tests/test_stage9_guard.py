@@ -108,6 +108,26 @@ def test_constants_name_the_preserved_runs_and_controls():
     )
 
 
+# Standard library only.
+
+IMPORT_GUARD = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import stage9_guard
+print(json.dumps(sorted(sys.modules)))
+"""
+
+
+def test_importing_the_guard_loads_no_polars_or_embedding_data():
+    output = subprocess.run([sys.executable, '-I', '-c', IMPORT_GUARD, SCRIPTS], check=True,
+                            capture_output=True, text=True, timeout=60).stdout
+    modules = json.loads(output)
+    assert 'stage9_guard' in modules
+    assert not [name for name in modules if name == 'polars' or name.startswith('polars.')]
+    assert not [name for name in modules
+                if name == 'embedding_data' or name.startswith('embedding_data.')]
+
+
 # Physical footprint.
 
 ALLOCATE = """
