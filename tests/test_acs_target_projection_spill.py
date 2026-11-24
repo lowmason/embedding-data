@@ -190,8 +190,8 @@ def test_binding_artifacts_released_and_final_long_shards_bounded(tmp_path, monk
     original = projection._sink_projection
     counts = []
 
-    def tracked(frame, directory, label):
-        result = original(frame, directory, label)
+    def tracked(frame, directory, label, **options):
+        result = original(frame, directory, label, **options)
         if '-long-' in label:
             counts.append((label, result.select(pl.len()).collect().item()))
         return result
@@ -211,7 +211,7 @@ def test_interior_replicate_corruption_fails_before_return(tmp_path, monkeypatch
     case = projection_case()
     original = projection._sink_projection
 
-    def corrupted(frame, directory, label):
+    def corrupted(frame, directory, label, **options):
         if label == phase:
             if phase.startswith('residual'):
                 frame = frame.with_columns(pl.when(pl.col('replicate') == 37)
@@ -219,7 +219,7 @@ def test_interior_replicate_corruption_fails_before_return(tmp_path, monkeypatch
                     .alias('weighted_mass'))
             else:
                 frame = frame.with_columns((pl.col('_mass_37') + 100).alias('_mass_37'))
-        return original(frame, directory, label)
+        return original(frame, directory, label, **options)
 
     monkeypatch.setattr(projection, '_sink_projection', corrupted)
     with pytest.raises(ValueError, match='conservation'):
@@ -367,10 +367,10 @@ def test_late_io_failure_preserves_caller_native_and_sentinels(tmp_path, monkeyp
     before = {p.name: p.read_bytes() for p in root.iterdir()}
     original = projection._sink_projection
 
-    def fail(frame, directory, label):
+    def fail(frame, directory, label, **options):
         if label == 'diagnostics':
             raise OSError('simulated late ENOSPC')
-        return original(frame, directory, label)
+        return original(frame, directory, label, **options)
 
     monkeypatch.setattr(projection, '_sink_projection', fail)
     with pytest.raises(OSError, match='ENOSPC'):
@@ -626,3 +626,109 @@ def test_hand_county_mass_and_observable_three_term_float_order(tmp_path, artifa
             # County-first: quarter county rounds its pooled replica to0;
             # three-quarter county rounds it to2. Origin-first would give0.
             assert full.filter(pl.col('replicate') == 37).collect()['mass'].item() == 2.
+
+
+WIDE_SCHEMA = {
+    'unit_a_type': pl.String, 'unit_a': pl.String, 'unit_b_type': pl.String,
+    'unit_b': pl.String, 'component_year': pl.Int64,
+    **dict.fromkeys(projection._MASS_COLUMNS, pl.Float64),
+    'fractional_support_mass': pl.Float64, 'n_unweighted': pl.UInt64,
+    'flags': pl.List(pl.String),
+}
+
+
+def wide_projection(key_count):
+    '''Wide rows, three components per pair key, in deliberately reversed order.'''
+    rows = []
+    for index in range(key_count):
+        for year in (0, 2023, 2024):
+            rows.append({
+                'unit_a_type': 'county', 'unit_a': f'c{index // 4:02d}',
+                'unit_b_type': 'acs_industry_category', 'unit_b': f'{index:03d}',
+                'component_year': year,
+                **{name: float(index * 1000 + year + r)
+                   for r, name in enumerate(projection._MASS_COLUMNS)},
+                'fractional_support_mass': float(index), 'n_unweighted': index + 1,
+                'flags': ['flag_a']})
+    return pl.DataFrame(rows, schema=WIDE_SCHEMA).reverse()
+
+
+def wide_denominators(wide):
+    keys = [*DENOMINATOR_KEYS, 'component_year']
+    return wide.group_by(keys).agg(
+        *[pl.col(name).sum() for name in projection._MASS_COLUMNS],
+        pl.col('fractional_support_mass').sum(), pl.col('n_unweighted').sum(),
+        pl.col('flags').first())
+
+
+def long_oracle(wide, keys, label):
+    columns = [*keys, 'component_year', 'replicate', 'mass', 'fractional_support_mass',
+               'n_unweighted']
+    columns += ['flags', 'sum_exact'] if label == 'cells' else ['sum_exact', 'flags']
+    return projection._unpivot_projection(wide.lazy(), keys).with_columns(
+        pl.lit(None, dtype=pl.String).alias('sum_exact')).select(columns).collect()
+
+
+@pytest.mark.parametrize('batch_size', [1, 2, 5, 128])
+def test_projected_long_matches_global_unpivot_for_any_batch_size(tmp_path, batch_size):
+    wide = wide_projection(11)
+    cells = projection._spill_projected_long(
+        wide.lazy(), PAIR_KEYS, tmp_path, 'cells', batch_size).collect()
+    assert cells.equals(long_oracle(wide, PAIR_KEYS, 'cells'))
+    denominators = wide_denominators(wide)
+    actual = projection._spill_projected_long(
+        denominators.lazy(), DENOMINATOR_KEYS, tmp_path, 'denominators', batch_size).collect()
+    assert actual.equals(long_oracle(denominators, DENOMINATOR_KEYS, 'denominators'))
+
+
+def test_projected_long_makes_one_fragment_per_slice_and_never_semi_joins(tmp_path, monkeypatch):
+    original = pl.LazyFrame.join
+
+    def guarded(self, other, *args, **kwargs):
+        if kwargs.get('how') == 'semi':
+            pytest.fail('conversion must not rescan the wide file once per batch')
+        return original(self, other, *args, **kwargs)
+
+    monkeypatch.setattr(pl.LazyFrame, 'join', guarded)
+    wide = wide_projection(11)  # 33 wide rows, 6 wide rows per fragment
+    projection._spill_projected_long(wide.lazy(), PAIR_KEYS, tmp_path, 'cells', 2).collect()
+    assert len(list(tmp_path.glob('cells-long-*.parquet'))) == 6
+
+
+def test_projected_long_of_empty_wide_input_is_one_typed_empty_fragment(tmp_path):
+    wide = wide_projection(3).clear()
+    actual = projection._spill_projected_long(
+        wide.lazy(), PAIR_KEYS, tmp_path, 'cells', 2).collect()
+    assert actual.height == 0
+    assert actual.columns == [*PAIR_KEYS, 'component_year', 'replicate', 'mass',
+                              'fractional_support_mass', 'n_unweighted', 'flags', 'sum_exact']
+
+
+def test_prepared_vectors_are_built_once_and_shared_by_both_children(tmp_path, monkeypatch):
+    case = projection_case()
+    case['native'] = _aggregate_native_spilled(case['rows'], tmp_path, batch_size=1)
+    root = tmp_path / ('native-' + case['native'].product.product_id)
+    calls = []
+    original = projection._projection_native_artifacts
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(projection, '_projection_native_artifacts', counted)
+    vectors = projection._prepare_native_vectors(case['native'], root, tmp_path, batch_size=1)
+    for view in ('county', 'msa'):
+        expected, residual = projection.allocate_area_mix(
+            case['native'], case['factors'], case['counties'], case[view + '_product'])
+        actual, actual_residual = projection._allocate_area_mix_spilled(
+            case['native'], case['factors'], case['counties'], case[view + '_product'],
+            tmp_path, native_vectors=vectors, batch_size=1)
+        assert_same(expected, actual)
+        assert residual.sort(AUXILIARY_KEYS['allocation_residuals']).collect().equals(
+            actual_residual.collect())
+    assert calls == [1]  # one binding for two children
+
+
+def test_native_vectors_argument_must_hold_cells_and_denominators(tmp_path):
+    with pytest.raises(ValueError, match='native_vectors'):
+        spill(projection_case(), tmp_path, native_vectors={'cells': None})

@@ -35,6 +35,10 @@ SLOW_TESTS = frozenset({
     'test_exact_weights_keep_positions_duplicates_and_literal_units',
     'tests/test_acs_ct_population.py::'
     'test_v2_national_raw_to_bundle_replay_and_independent_reconciliation',
+    # Stage 9 branch only: 78.7 s (59.0 s call, 19.7 s chain fixture setup) in a 2026-11-14
+    # serial coverage run of the 51 test functions that main does not have.
+    'tests/test_acs_target_assembly_spill.py::'
+    'test_complete_write_validates_assembled_tables_from_single_files',
 })
 
 

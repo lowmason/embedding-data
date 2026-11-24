@@ -293,11 +293,11 @@ def allocate_area_mix(
 _MASS_COLUMNS = [f'_mass_{r}' for r in range(81)]
 
 
-def _sink_projection(frame, directory, label):
+def _sink_projection(frame, directory, label, **options):
     path = directory / (label + '.parquet')
     safe_path(path)
     with path.open('xb') as stream:
-        frame.sink_parquet(stream)
+        frame.sink_parquet(stream, **options)
     return pl.scan_parquet(path)
 
 
@@ -418,6 +418,36 @@ def _validate_native_vectors(cells, denominators, product):
     _exact_native_closure(totals, denominators, grain)
 
 
+def _native_vectors(native, native_wide_root, directory, batch_size):
+    '''Rebuild (when a wide root is given), persist and validate the native vectors.'''
+    sources = ({name: getattr(native, name) for name in ('cells', 'denominators')}
+        if native_wide_root is None else
+        _projection_native_artifacts(native, native_wide_root, directory, batch_size))
+    vectors = {label: _persist_native_vectors(sources[label], keys, native.product,
+                directory, label, batch_size)
+               for label, keys in [('cells', PAIR_KEYS), ('denominators', DENOMINATOR_KEYS)]}
+    if native_wide_root is not None:
+        shutil.rmtree(directory / 'binding')
+    _validate_native_vectors(vectors['cells'], vectors['denominators'], native.product)
+    return vectors
+
+
+def _prepare_native_vectors(native, native_wide_root, workspace, *, batch_size=128):
+    '''Build the vectors once so every projected child of this product can share them.'''
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
+        raise ValueError('batch_size must be a positive integer')
+    workspace = Path(workspace)
+    safe_path(workspace)
+    directory = workspace / ('vectors-' + native.product.product_id)
+    safe_path(directory)
+    directory.mkdir()
+    try:
+        return _native_vectors(native, native_wide_root, directory, batch_size)
+    except BaseException:
+        shutil.rmtree(directory)
+        raise
+
+
 def _exact_native_closure(expected, actual, keys):
     # The pinned engine panics on an empty full join with Decimal comparisons.
     if (expected.select(pl.len()).collect().item() == 0
@@ -485,24 +515,24 @@ def _unpivot_projection(frame, keys):
         .drop('_r').sort([*keys, 'component_year', 'replicate'])
 
 
+_WIDE_ROWS_PER_KEY = 3  # annual years plus pooled; only sizes a fragment, never affects order
+
+
 def _spill_projected_long(wide, keys, directory, label, batch_size):
-    registry = _sink_projection(wide.select(keys).unique().sort(keys), directory, label + '-keys')
+    '''Unpivot ordered wide rows in one sequential pass over bounded slices.'''
+    rows = batch_size * _WIDE_ROWS_PER_KEY
+    # One sort, written in slice-sized row groups, so each slice reads only its own rows.
+    ordered = _sink_projection(wide.sort([*keys, 'component_year']), directory,
+                               label + '-ordered', row_group_size=rows)
+    total = ordered.select(pl.len()).collect().item()
+    columns = [*keys, *COMPONENT_KEYS, 'mass', 'fractional_support_mass', 'n_unweighted']
+    columns += ['flags', 'sum_exact'] if label == 'cells' else ['sum_exact', 'flags']
     paths = []
-    offset = 0
-    while True:
-        batch = registry.slice(offset, batch_size).collect()
-        if batch.is_empty() and paths:
-            break
-        selected = wide.join(batch.lazy(), on=keys, how='semi')
-        long = _unpivot_projection(selected, keys).with_columns(
+    for offset in range(0, max(total, 1), rows):
+        long = _unpivot_projection(ordered.slice(offset, rows), keys).with_columns(
             pl.lit(None, dtype=pl.String).alias('sum_exact'))
-        columns = [*keys, *COMPONENT_KEYS, 'mass', 'fractional_support_mass', 'n_unweighted']
-        columns += ['flags', 'sum_exact'] if label == 'cells' else ['sum_exact', 'flags']
         _append_projection_fragment(paths, long.select(columns), directory,
             f'{label}-long-{len(paths):08d}', [*keys, *COMPONENT_KEYS])
-        if batch.height < batch_size:
-            break
-        offset += batch_size
     return _projection_fragment_scan(paths)
 
 
@@ -542,7 +572,8 @@ def _spill_residual_long(wide, product, directory, batch_size):
 
 def _allocate_area_mix_spilled(
     native: AggregateSet, county_factors: pl.DataFrame, counties: pl.DataFrame, product: Product,
-    workspace: Path, *, native_wide_root: Path | None = None, batch_size: int = 128,
+    workspace: Path, *, native_wide_root: Path | None = None,
+    native_vectors: dict | None = None, batch_size: int = 128,
 ) -> tuple[AggregateSet, pl.LazyFrame]:
     '''Persist wide aggregate stages; final scans live until caller removes workspace.'''
     if (product.family != 'area_mix' or product.view not in {'allocated_county', 'allocated_msa'}
@@ -551,6 +582,10 @@ def _allocate_area_mix_spilled(
         raise ValueError('only corresponding observed workplace area mixes can be allocated')
     if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
         raise ValueError('batch_size must be a positive integer')
+    if native_vectors is not None and (
+            not isinstance(native_vectors, dict)
+            or set(native_vectors) != {'cells', 'denominators'}):
+        raise ValueError('native_vectors must provide cells and denominators')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', product.product_id):
         raise ValueError('unsafe projection product ID')
     workspace = Path(workspace)
@@ -562,15 +597,8 @@ def _allocate_area_mix_spilled(
     directory.mkdir()
     try:
         relations = _allocation_relations(county_factors, counties)
-        sources = ({name: getattr(native, name) for name in ('cells', 'denominators')}
-            if native_wide_root is None else
-            _projection_native_artifacts(native, native_wide_root, directory, batch_size))
-        vectors = {label: _persist_native_vectors(sources[label], keys, native.product,
-                    directory, label, batch_size)
-                   for label, keys in [('cells', PAIR_KEYS), ('denominators', DENOMINATOR_KEYS)]}
-        if native_wide_root is not None:
-            shutil.rmtree(directory / 'binding')
-        _validate_native_vectors(vectors['cells'], vectors['denominators'], native.product)
+        vectors = (native_vectors if native_vectors is not None
+                   else _native_vectors(native, native_wide_root, directory, batch_size))
         if vectors['cells'].select(pl.len()).collect().item() == 0:
             return _empty_projection(native, product, directory)
         source = _sink_projection(_float_native_vectors(vectors['cells']).rename(
