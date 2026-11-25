@@ -746,6 +746,7 @@ def run_child_argv(root, *, token, parent_pid=None, phase_interval=60.0):
 
 RUN_CHILD = """
 import faulthandler
+import inspect
 import json
 import os
 import signal
@@ -799,12 +800,25 @@ def operation():
     raise AssertionError('the operation ran')
 
 
+watches = []
+start_parent_watch = guard.start_parent_watch
+
+
+def recorded_watch(*args, **kwargs):
+    bound = inspect.signature(start_parent_watch).bind(*args, **kwargs)
+    bound.apply_defaults()
+    watches.append([bound.arguments['parent_pid'], bound.arguments['interval']])
+    return start_parent_watch(*args, **kwargs)
+
+
 # faulthandler chains to this handler after its dump, so a signalled SIGSEGV does not crash.
 signal.signal(signal.SIGSEGV, lambda number, frame: fatal.append(number))
+guard.start_parent_watch = recorded_watch
 if step is not None:
     guard.parse_operation = lambda command, options: operation
 code = guard.run_child(spec['argv'], expected_token=spec['expected_token'])
 Path(spec['modules']).write_text(json.dumps(sorted(sys.modules)))
+Path(spec['watches']).write_text(json.dumps(watches))
 if spec['settle']:
     log = guard.parse_child_argv(spec['argv']).control_dir / 'phase.log'
     sizes = [log.stat().st_size]
@@ -821,12 +835,14 @@ def child_driver(root, argv, *, expected_token, operation, settle=0.0):
 
     `operation` replaces `parse_operation`'s closure: `None` keeps the real one. With `settle`,
     the driver records the phase log's size when `run_child` returns and `settle` seconds later
-    in `sizes.json`.
+    in `sizes.json`. Each `start_parent_watch` call's parent pid and effective interval go to
+    `watches.json`.
     '''
     spec = root.tmp / 'driver.json'
     spec.write_text(json.dumps({'argv': argv, 'expected_token': expected_token,
                                 'operation': operation,
                                 'modules': str(root.tmp / 'modules.json'),
+                                'watches': str(root.tmp / 'watches.json'),
                                 'settle': settle, 'sizes': str(root.tmp / 'sizes.json')}))
     with child_process([sys.executable, '-I', '-c', RUN_CHILD, SCRIPTS, str(spec)],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
@@ -1001,6 +1017,21 @@ def test_failure_record_stops_at_a_context_cycle():
     first.__context__ = second
     second.__context__ = first
     assert guard.failure_record(first)['chain'] == ['builtins.KeyError']
+
+
+class Outer:
+    class Inner(Exception):
+        pass
+
+
+def test_failure_record_names_a_nested_class():
+    try:
+        raise Outer.Inner(SENTINEL)
+    except Outer.Inner as error:
+        record = guard.failure_record(error)
+    assert record['class'] == Outer.Inner.__module__ + '.Outer.Inner'
+    assert record['class'].endswith('.Outer.Inner')
+    assert SENTINEL not in json.dumps(record)
 
 
 class Unprintable(Exception):
@@ -1196,6 +1227,15 @@ def test_sigterm_during_the_operation_stops_cleanly(child_root):
     failure = read_failure(child_root.control)
     assert failure['class'] == 'stage9_guard.GuardStop'
     assert 'operation' in [frame['function'] for frame in failure['frames']]
+
+
+def test_run_child_watches_its_parent_every_five_seconds(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'result', 'value': {'a': 1}})
+    assert outcome.code == 0
+    watches = json.loads((child_root.tmp / 'watches.json').read_text())
+    assert watches == [[os.getpid(), 5.0]]
 
 
 def test_run_child_watches_the_named_parent(child_root):
