@@ -1,9 +1,18 @@
-'''The Stage 9 guard (`scripts/stage9_guard.py`): measurement primitives and the guarded child.
+'''The Stage 9 guard (`scripts/stage9_guard.py`): measurement primitives, the guarded child and
+the supervisor.
 
 Every data root, manifest, phase log, control directory and git repository is synthetic and
 lives under `tmp_path`. No test reads the real host's free space: `free_bytes` runs against a
-fake `os.statvfs`. Git helpers drop git's repository-local variables, because the commit hook
-runs these tests with `GIT_INDEX_FILE` set to this worktree's index.
+fake `os.statvfs`, and every supervisor, preflight and CLI test injects a `free_bytes` probe
+that answers only for the data root and the temporary directory. Git helpers drop git's
+repository-local variables, because the commit hook runs these tests with `GIT_INDEX_FILE` set
+to this worktree's index.
+
+The supervisor runs in the test process. Every supervisor call runs under `time_limit`, a
+SIGALRM timer, so a broken stop rule fails the test instead of hanging it, and every stand-in
+whose command line names the run's control directory is killed in a `finally`. Stops that
+would race the stand-in's start (a disk floor, the deadline) fire only once the stand-in's
+`ready` marker exists, through gated probes.
 
 Children: the memory tests start short `python -c` children, the child tests start the stand-ins
 of `tests/stage9_guard_children.py` with `TEST_TOKEN`, and `run_child` runs only in a fresh
@@ -13,12 +22,15 @@ watch thread. Its spec travels in a file, so no token appears on its command lin
 and kills it at once. Every child is killed in a `finally`, and every wait has a time limit.
 '''
 
+import dataclasses
 import errno
 import hashlib
+import itertools
 import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +38,7 @@ import tempfile
 import time
 from collections import namedtuple
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1067,16 +1080,16 @@ def test_failure_record_errno_is_an_int_or_none():
 
 # The guarded child: operation options and the CLI call.
 
-def build_options(data_dir):
-    return ['r4', '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
+def build_options(data_dir, run_id='r4'):
+    return [run_id, '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
             '--mapping-outputs-sha256', '1' * 64, '--codes-run', 'stage4_c',
             '--codes-outputs-sha256', '2' * 64, '--geography-run', 'stage5_g',
             '--geography-outputs-sha256', '3' * 64, '--ipums-run', 'stage7_i',
             '--ipums-outputs-sha256', '4' * 64, '--ipums-references-sha256', '5' * 64]
 
 
-def verify_options(data_dir):
-    return ['r4', '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
+def verify_options(data_dir, run_id='r4'):
+    return [run_id, '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
             '--mapping-outputs-sha256', '1' * 64, '--outputs-sha256', '6' * 64]
 
 
@@ -1671,3 +1684,1089 @@ def test_child_stops_within_its_watch_interval_after_the_supervisor_dies(tmp_pat
             if running(grandchild):
                 os.kill(grandchild, signal.SIGKILL)
     assert no_scratch_left(tmp_path)
+
+
+# The supervisor: shared helpers.
+
+TiB = 1024 ** 4
+GiB = 1024 ** 3
+TIME_LIMIT = 30.0
+TEMP = Path(tempfile.gettempdir())
+QUIET_LIMITS = {'launch_floor_bytes': 0, 'disk_soft_bytes': 0, 'disk_hard_bytes': 0,
+         'footprint_interval': 0.02, 'disk_interval': 0.05}
+QUIET_FLAGS = ['--launch-floor-bytes', '0', '--disk-soft-bytes', '0', '--disk-hard-bytes', '0',
+               '--footprint-interval', '0.02', '--disk-interval', '0.05']
+STARTED = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text('started')"
+VERIFIED = '{"status": "verified"}'
+RESULT_KEYS = {
+    'command', 'run_id', 'data_dir', 'repository', 'launch_git', 'exit_git', 'python', 'profile',
+    'limits', 'volumes', 'started_at', 'ended_at', 'wall_seconds', 'max_rss_bytes',
+    'peak_footprint_bytes', 'disk_low_bytes', 'exit_status', 'signal', 'stop_reason',
+    'kill_reason', 'escalated', 'last_phase', 'failure', 'manifest_prefix',
+    'preserved_inventory_sha256', 'response', 'outputs_sha256', 'bundle', 'verify_status', 'ok',
+}
+
+
+def quiet_limits(**changes):
+    '''Short intervals and no launch floor or disk floor, unless `changes` sets one.'''
+    return guard.Limits(**(QUIET_LIMITS | changes))
+
+
+@contextmanager
+def time_limit(seconds=TIME_LIMIT):
+    '''Raise `TimeoutError` in the main thread once the block has run for `seconds`.'''
+    def expire(number, frame):
+        raise TimeoutError('the supervisor did not return in time')
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def kill_children_of(control):
+    '''SIGKILL every process whose command line names the control directory `control`.'''
+    listing = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True,
+                             timeout=30).stdout
+    for line in listing.splitlines():
+        pid, _, command = line.strip().partition(' ')
+        if str(control) in command and int(pid) != os.getpid():
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def snapshot(root):
+    '''Every path under `root`, `root` included, with its `lstat` size and modification time.'''
+    status = root.lstat()
+    entries = {'.': (status.st_size, status.st_mtime_ns)}
+    for current, directories, files in os.walk(root):
+        for name in directories + files:
+            path = Path(current, name)
+            status = path.lstat()
+            entries[path.relative_to(root).as_posix()] = (status.st_size, status.st_mtime_ns)
+    return entries
+
+
+@pytest.fixture
+def guarded(tmp_path):
+    '''A data root with a raw manifest and, beside it, a clean repository, both under `root/`.
+
+    `marker` lies outside `root/`: the refusal tests' child prefix writes it if a child starts.
+    '''
+    root = tmp_path / 'root'
+    data = root / 'data'
+    write_tree(data, {'raw/manifest.jsonl': BASE_ENTRIES.encode(), 'derived/acs/targets': None,
+                      'scratch': None})
+    return SimpleNamespace(tmp=tmp_path, root=root, data=data,
+                           targets=data / 'derived/acs/targets',
+                           controls=data / 'derived/acs/target-controls',
+                           scratch=data / 'scratch', manifest=data / 'raw/manifest.jsonl',
+                           repository=make_repository(root / 'repository'),
+                           marker=tmp_path / 'started')
+
+
+@pytest.fixture
+def venv_repository(tmp_path):
+    '''A clean repository with this guard script and an ignored `.venv/bin/python`.'''
+    repository = tmp_path / 'root' / 'venv-repository'
+    (repository / 'scripts').mkdir(parents=True)
+    git(repository, 'init', '-q')
+    (repository / '.gitignore').write_text('.venv/\n')
+    shutil.copyfile(GUARD_SCRIPT, repository / 'scripts' / 'stage9_guard.py')
+    git(repository, 'add', '.gitignore', 'scripts/stage9_guard.py')
+    git(repository, 'commit', '-qm', 'Guard')
+    python = repository / '.venv' / 'bin' / 'python'
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    return repository
+
+
+def started_prefix(guarded):
+    '''A child prefix whose only effect is to write `guarded.marker`.'''
+    return [sys.executable, '-c', STARTED, str(guarded.marker)]
+
+
+def ready(control):
+    return (control / 'ready').exists()
+
+
+def gated(condition, before, after):
+    '''A value of `before` until `condition()` holds, then of `after`.'''
+    return lambda: after if condition() else before
+
+
+def jumping_clock(condition, seconds):
+    '''The monotonic clock, `seconds` ahead once `condition()` holds.'''
+    return lambda: time.monotonic() + (seconds if condition() else 0.0)
+
+
+def staged_clock(*stages):
+    '''A frozen clock: 0.0, or the value of the last `(condition, value)` stage that holds.'''
+    def clock():
+        value = 0.0
+        for condition, stage_value in stages:
+            if condition():
+                value = stage_value
+        return value
+    return clock
+
+
+def disk(guarded, data=TiB, temp=TiB):
+    '''A `free_bytes` probe that answers only for the data root and the temporary directory.'''
+    def read(value):
+        return value() if callable(value) else value
+
+    def free(path):
+        if Path(path) == guarded.data:
+            return read(data)
+        if Path(path) == TEMP:
+            return read(temp)
+        raise AssertionError('free space asked for an unwatched path')
+    return free
+
+
+def probes(guarded, *, data=TiB, temp=TiB, footprint=None, clock=None):
+    return guard.Probes(footprint or guard.phys_footprint, disk(guarded, data, temp),
+                        clock or time.monotonic)
+
+
+def command_options(command, data_dir, run_id=NEW_RUN):
+    return (build_options if command == 'build' else verify_options)(data_dir, run_id)
+
+
+def control_of(guarded, command='build', run_id=NEW_RUN):
+    return guard.control_directory(guarded.data, run_id, command)
+
+
+def supervise_standin(guarded, mode, *arguments, command='build', limits=None, data=TiB,
+                      temp=TiB, footprint=None, clock=None, run_id=NEW_RUN):
+    '''Supervise one stand-in under `time_limit`, and kill what is left of it afterwards.'''
+    control = control_of(guarded, command, run_id)
+    try:
+        with time_limit():
+            return guard.supervise(
+                command, command_options(command, guarded.data, run_id), data_dir=guarded.data,
+                repository=guarded.repository, limits=limits or quiet_limits(),
+                probes=probes(guarded, data=data, temp=temp, footprint=footprint, clock=clock),
+                child_prefix=[sys.executable, CHILDREN, mode, *arguments],
+                token=guard.TEST_TOKEN)
+    finally:
+        kill_children_of(control)
+
+
+def run_cli(guarded, argv, *, control, prefix=None, data=TiB):
+    '''Run the guard's CLI in this process with fake free space and the test token.'''
+    try:
+        with time_limit():
+            return guard.main(argv, child_prefix=prefix, token=guard.TEST_TOKEN,
+                              probes=probes(guarded, data=data))
+    finally:
+        kill_children_of(control)
+
+
+def no_part_or_scratch_left(directory):
+    return no_scratch_left(directory)
+
+
+def read_samples(control):
+    return [json.loads(line) for line in (control / 'samples.jsonl').read_text().splitlines()]
+
+
+def sha256_of(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# The supervisor: profile, limits, probes and names.
+
+def test_run_profile_limits_and_probes():
+    assert guard.RUN_PROFILE == {'POLARS_MAX_THREADS': '1', 'POLARS_IDEAL_MORSEL_SIZE': '8192'}
+    assert dataclasses.asdict(guard.Limits()) == {
+        'footprint_bytes': 24 * GiB, 'disk_soft_bytes': 50 * GiB, 'disk_hard_bytes': 20 * GiB,
+        'deadline_seconds': 48 * 3600, 'grace_seconds': 2 * 3600,
+        'launch_floor_bytes': 350 * GiB, 'footprint_interval': 0.25, 'disk_interval': 30.0,
+        'phase_interval': 60.0,
+    }
+    default = guard.Probes.default()
+    assert (default.footprint, default.free_bytes, default.clock) == (
+        guard.phys_footprint, guard.free_bytes, time.monotonic)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        guard.Limits().footprint_bytes = 1
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        default.clock = time.time
+    assert issubclass(guard.GuardRefusal, Exception)
+    assert guard.GuardRefusal('a fixed reason').reason == 'a fixed reason'
+
+
+@pytest.mark.parametrize('change', [
+    {'footprint_bytes': -1}, {'disk_soft_bytes': float('nan')}, {'disk_hard_bytes': -1},
+    {'deadline_seconds': -0.5}, {'grace_seconds': float('inf')}, {'launch_floor_bytes': -1},
+    {'footprint_interval': 0}, {'disk_interval': 0}, {'phase_interval': 0},
+])
+def test_limits_refuse_values_that_cannot_hold(change):
+    with pytest.raises(ValueError):
+        guard.Limits(**change)
+
+
+def test_limits_accept_zero_floors_and_times():
+    limits = guard.Limits(footprint_bytes=0, disk_soft_bytes=0, disk_hard_bytes=0,
+                          deadline_seconds=0, grace_seconds=0, launch_floor_bytes=0)
+    assert (limits.disk_hard_bytes, limits.grace_seconds) == (0, 0)
+
+
+def test_control_directory_names(tmp_path):
+    controls = tmp_path / 'derived' / 'acs' / 'target-controls'
+    assert guard.control_directory(tmp_path, NEW_RUN, 'build') == controls / (NEW_RUN + '-guard')
+    assert guard.control_directory(tmp_path, NEW_RUN, 'verify') == (
+        controls / (NEW_RUN + '-verify-guard'))
+    with pytest.raises(guard.GuardRefusal):
+        guard.control_directory(tmp_path, NEW_RUN, 'compare-runs')
+
+
+def test_default_child_prefix_is_the_venv_python_and_the_repository_script():
+    assert guard.default_child_prefix(Path('/runs/stage-9-run')) == [
+        '/runs/stage-9-run/.venv/bin/python', '/runs/stage-9-run/scripts/stage9_guard.py']
+    assert guard.REPOSITORY_ROOT == PROJECT_ROOT
+
+
+# The supervisor: preflight.
+
+def test_preflight_reports_free_space_volumes_and_git(guarded):
+    before = snapshot(guarded.root)
+    report = guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, quiet_limits(),
+                             probes(guarded, data=7 * GiB, temp=5 * GiB),
+                             child_prefix=started_prefix(guarded))
+    assert report == {
+        'free_bytes': {'data': 7 * GiB, 'temp': 5 * GiB},
+        'volumes': guard.watched_volumes(guarded.data, TEMP),
+        'git': guard.git_state(guarded.repository),
+    }
+    assert report['git']['porcelain'] == ''
+    assert snapshot(guarded.root) == before
+
+
+REFUSALS = {
+    'old_run_id': 'run ID of a preserved run',
+    'occupied_run': 'run directory exists',
+    'occupied_part': 'staging directory exists',
+    'occupied_scratch': 'scratch directory exists',
+    'occupied_control': 'control directory exists',
+    'missing_data_dir': 'the command line does not parse',
+    'unsafe_run_id': 'unsafe run ID',
+    'dirty_repository': 'worktree not clean',
+    'below_launch_floor': 'below the launch floor',
+}
+
+
+@pytest.mark.parametrize('case', ['old_run_id', 'occupied_run', 'occupied_part',
+    'occupied_scratch', 'occupied_control', 'missing_data_dir', 'unsafe_run_id',
+    'dirty_repository', 'below_launch_floor'])
+def test_refusals_write_nothing(guarded, case, capsys):
+    run_id, limits, free = NEW_RUN, quiet_limits(), TiB
+    if case == 'old_run_id':
+        run_id = guard.OLD_RUN_IDS[1]
+    elif case == 'occupied_run':
+        (guarded.targets / NEW_RUN).mkdir()
+    elif case == 'occupied_part':
+        (guarded.targets / (NEW_RUN + '.part')).mkdir()
+    elif case == 'occupied_scratch':
+        (guarded.targets / (NEW_RUN + '-scratch-k2x9')).mkdir()
+    elif case == 'occupied_control':
+        control_of(guarded).mkdir(parents=True)
+    elif case == 'unsafe_run_id':
+        run_id = 'r4/../escape'
+    elif case == 'dirty_repository':
+        (guarded.repository / 'loose.txt').write_text('loose\n')
+    elif case == 'below_launch_floor':
+        limits, free = quiet_limits(launch_floor_bytes=350 * GiB), 349 * GiB
+    before = snapshot(guarded.root)
+    if case == 'missing_data_dir':
+        options = build_options(guarded.data, run_id)
+        argv = ['build', options[0], *options[3:], '--repository', str(guarded.repository)]
+        code = run_cli(guarded, argv, control=control_of(guarded), prefix=started_prefix(guarded))
+        assert (code, *capsys.readouterr()) == (
+            2, '', 'Stage 9 guard refused: ' + REFUSALS[case] + '\n')
+    else:
+        with pytest.raises(guard.GuardRefusal) as refusal, time_limit():
+            guard.supervise('build', build_options(guarded.data, run_id), data_dir=guarded.data,
+                            repository=guarded.repository, limits=limits,
+                            probes=probes(guarded, data=free),
+                            child_prefix=started_prefix(guarded), token=guard.TEST_TOKEN)
+        assert refusal.value.reason == REFUSALS[case]
+    assert snapshot(guarded.root) == before and not guarded.marker.exists()
+
+
+MORE_REFUSALS = {
+    'verify_missing_run': 'run directory missing',
+    'missing_python': 'venv python missing',
+    'absent_data_dir': 'data directory missing',
+    'missing_manifest': 'raw manifest missing',
+    'unknown_command': 'unknown command',
+    'other_data_dir': 'options name another data directory',
+    'bad_options': 'options do not parse',
+    'preserved_prefix': 'run ID of a preserved run',
+    'not_a_repository': 'git state unreadable',
+}
+
+
+@pytest.mark.parametrize('case', sorted(MORE_REFUSALS))
+def test_more_refusals_write_nothing(guarded, case):
+    command, run_id, data_dir, repository = 'build', NEW_RUN, guarded.data, guarded.repository
+    prefix, options_dir = started_prefix(guarded), None
+    if case == 'verify_missing_run':
+        command = 'verify'
+    elif case == 'missing_python':
+        prefix = None
+    elif case == 'absent_data_dir':
+        data_dir = guarded.root / 'absent'
+    elif case == 'missing_manifest':
+        guarded.manifest.unlink()
+    elif case == 'unknown_command':
+        command = 'compare-runs'
+    elif case == 'other_data_dir':
+        options_dir = guarded.root / 'other'
+    elif case == 'preserved_prefix':
+        run_id = guard.OLD_RUN_IDS[0] + '_retry'
+    elif case == 'not_a_repository':
+        repository = guarded.root / 'plain'
+        repository.mkdir()
+    options = (build_options if command == 'build' else verify_options)(
+        options_dir or data_dir, run_id)
+    if case == 'bad_options':
+        index = options.index('--codes-run')
+        del options[index:index + 2]
+    before = snapshot(guarded.root)
+    with pytest.raises(guard.GuardRefusal) as refusal, time_limit():
+        guard.supervise(command, options, data_dir=data_dir, repository=repository,
+                        limits=quiet_limits(), probes=probes(guarded), child_prefix=prefix,
+                        token=guard.TEST_TOKEN)
+    assert refusal.value.reason == MORE_REFUSALS[case]
+    assert snapshot(guarded.root) == before and not guarded.marker.exists()
+
+
+def test_build_preflight_accepts_names_that_only_resemble_the_run(guarded):
+    for name in (NEW_RUN + 'x', NEW_RUN + '-scratchy', NEW_RUN + '_part', 'x' + NEW_RUN + '.part'):
+        (guarded.targets / name).mkdir()
+    control_of(guarded, 'verify').mkdir(parents=True)
+    report = guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, quiet_limits(),
+                             probes(guarded), child_prefix=started_prefix(guarded))
+    assert report['git']['porcelain'] == ''
+
+
+def test_verify_preflight_ignores_staging_scratch_and_the_launch_floor(guarded):
+    for name in (NEW_RUN, NEW_RUN + '.part', NEW_RUN + '-scratch-k2x9'):
+        (guarded.targets / name).mkdir()
+    control_of(guarded, 'build').mkdir(parents=True)
+    report = guard.preflight('verify', NEW_RUN, guarded.data, guarded.repository,
+                             quiet_limits(launch_floor_bytes=350 * GiB),
+                             probes(guarded, data=GiB, temp=GiB),
+                             child_prefix=started_prefix(guarded))
+    assert report['free_bytes'] == {'data': GiB, 'temp': GiB}
+
+
+def test_launch_floor_is_inclusive_and_reads_the_data_volume(guarded):
+    limits = quiet_limits(launch_floor_bytes=350 * GiB)
+    report = guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, limits,
+                             probes(guarded, data=350 * GiB, temp=GiB),
+                             child_prefix=started_prefix(guarded))
+    assert report['free_bytes'] == {'data': 350 * GiB, 'temp': GiB}
+    with pytest.raises(guard.GuardRefusal) as refusal:
+        guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, limits,
+                        probes(guarded, data=350 * GiB - 1, temp=TiB),
+                        child_prefix=started_prefix(guarded))
+    assert refusal.value.reason == 'below the launch floor'
+
+
+def test_preflight_needs_the_venv_python_only_without_a_prefix(guarded, venv_repository):
+    with pytest.raises(guard.GuardRefusal) as refusal:
+        guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, quiet_limits(),
+                        probes(guarded))
+    assert refusal.value.reason == 'venv python missing'
+    guard.preflight('build', NEW_RUN, guarded.data, guarded.repository, quiet_limits(),
+                    probes(guarded), child_prefix=started_prefix(guarded))
+    guard.preflight('build', NEW_RUN, guarded.data, venv_repository, quiet_limits(),
+                    probes(guarded))
+
+
+# The supervisor: stop rules.
+
+def test_footprint_limit_kills_at_once(guarded):
+    result = supervise_standin(guarded, 'alloc', str(512 * 1024 ** 2),
+                               limits=quiet_limits(footprint_bytes=256 * 1024 ** 2))
+    assert result['signal'] == signal.SIGKILL and result['stop_reason'] == 'footprint'
+    assert result['peak_footprint_bytes'] >= 256 * 1024 ** 2 and not result['escalated']
+
+
+def test_soft_disk_floor_sigterms_and_cleans(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'scratch', str(guarded.scratch),
+                               limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                               data=gated(lambda: ready(control), TiB, 40 * GiB))
+    assert result['stop_reason'] == 'disk_soft' and result['signal'] is None
+    assert result['failure']['class'].endswith('GuardStop')
+    assert no_part_or_scratch_left(guarded.scratch)
+
+
+def test_hard_disk_floor_kills(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'scratch', str(guarded.scratch),
+                               limits=quiet_limits(disk_soft_bytes=50 * GiB,
+                                                   disk_hard_bytes=20 * GiB),
+                               data=gated(lambda: ready(control), TiB, 10 * GiB))
+    assert result['signal'] == signal.SIGKILL and result['stop_reason'] == 'disk_hard'
+
+
+def test_a_kill_leaves_the_scratch_in_place(guarded):
+    '''The supervisor never deletes: after a SIGKILL, the stand-in's `.part` and scratch stay.'''
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'scratch', str(guarded.scratch),
+                               limits=quiet_limits(disk_hard_bytes=20 * GiB),
+                               data=gated(lambda: ready(control), TiB, 10 * GiB))
+    assert (result['kill_reason'], result['escalated'], result['failure']) == (
+        'disk_hard', False, None)
+    assert (guarded.scratch / 'x.part').is_dir()
+    assert [path.name for path in guarded.scratch.glob('tmp*/*')] == ['rows.csv']
+
+
+def test_deadline_sigterms(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(deadline_seconds=1),
+                               clock=jumping_clock(lambda: ready(control), 1.0))
+    assert result['stop_reason'] == 'deadline' and result['signal'] is None
+    assert result['exit_status'] == 2 and result['failure']['class'].endswith('GuardStop')
+
+
+def test_grace_expiry_escalates_to_kill(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'stubborn',
+                               limits=quiet_limits(deadline_seconds=1, grace_seconds=1),
+                               clock=jumping_clock(lambda: ready(control), 1.0))
+    assert result['signal'] == signal.SIGKILL and result['stop_reason'] == 'deadline'
+    assert result['escalated'] is True
+
+
+def test_grace_expiry_records_its_kill_after_the_child_caught_the_stop(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'stubborn',
+                               limits=quiet_limits(deadline_seconds=1, grace_seconds=1),
+                               clock=jumping_clock(lambda: ready(control), 1.0))
+    assert (control / 'stopped').exists()
+    assert (result['kill_reason'], result['exit_status'], result['failure']) == (
+        'grace', None, None)
+    assert result['wall_seconds'] >= 2.0
+
+
+def test_disk_floor_watches_the_temp_volume(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                               temp=gated(lambda: ready(control), TiB, 40 * GiB))
+    assert result['stop_reason'] == 'disk_soft'
+    assert result['disk_low_bytes']['temp'] == 40 * GiB
+
+
+def test_disk_low_point_keeps_each_volume(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                               data=gated(lambda: ready(control), 60 * GiB, 70 * GiB),
+                               temp=gated(lambda: ready(control), TiB, 40 * GiB))
+    assert result['disk_low_bytes'] == {'data': 60 * GiB, 'temp': 40 * GiB}
+
+
+def test_hard_disk_floor_watches_the_temp_volume(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_hard_bytes=20 * GiB),
+                               temp=gated(lambda: ready(control), TiB, 10 * GiB))
+    assert (result['stop_reason'], result['signal']) == ('disk_hard', signal.SIGKILL)
+
+
+class Latch:
+    '''Turns on at the first look after the stand-in is ready, and stays on.'''
+
+    def __init__(self, control):
+        self.control, self.on = control, False
+
+    def look(self):
+        self.on = self.on or ready(self.control)
+        return self.on
+
+
+def test_footprint_is_checked_before_the_disk_floors(guarded):
+    control = control_of(guarded)
+    latch = Latch(control)
+    result = supervise_standin(
+        guarded, 'sleep',
+        limits=quiet_limits(footprint_bytes=100 * MiB, disk_hard_bytes=20 * GiB,
+                            disk_interval=1e-6),
+        footprint=lambda pid: 100 * MiB if latch.look() else MiB,
+        data=lambda: 10 * GiB if latch.on else TiB)
+    assert (result['stop_reason'], result['kill_reason']) == ('footprint', 'footprint')
+
+
+def test_soft_disk_floor_is_checked_before_the_deadline(guarded):
+    control = control_of(guarded)
+    latch = Latch(control)
+    result = supervise_standin(
+        guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB, deadline_seconds=1),
+        clock=lambda: time.monotonic() + (1.0 if latch.look() else 0.0),
+        data=lambda: 40 * GiB if latch.on else TiB)
+    assert result['stop_reason'] == 'disk_soft'
+
+
+def test_footprint_at_the_limit_kills(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(
+        guarded, 'sleep', limits=quiet_limits(footprint_bytes=100 * MiB),
+        footprint=lambda pid: 100 * MiB if ready(control) else 100 * MiB - 1)
+    assert (result['stop_reason'], result['signal']) == ('footprint', signal.SIGKILL)
+    assert result['peak_footprint_bytes'] == 100 * MiB
+
+
+def test_free_space_at_the_hard_floor_is_a_soft_stop(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep',
+                               limits=quiet_limits(disk_soft_bytes=50 * GiB,
+                                                   disk_hard_bytes=20 * GiB),
+                               data=gated(lambda: ready(control), TiB, 20 * GiB))
+    assert (result['stop_reason'], result['signal'], result['exit_status']) == (
+        'disk_soft', None, 2)
+
+
+def test_free_space_at_the_soft_floor_does_not_stop(guarded):
+    control = control_of(guarded)
+    latch = Latch(control)
+    result = supervise_standin(
+        guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB, deadline_seconds=1),
+        clock=lambda: time.monotonic() + (1.0 if latch.look() else 0.0),
+        data=lambda: 50 * GiB if latch.on else TiB)
+    assert result['stop_reason'] == 'deadline'
+
+
+def test_the_deadline_is_reached_at_its_exact_value(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(deadline_seconds=1),
+                               clock=staged_clock((lambda: ready(control), 1.0)))
+    assert (result['stop_reason'], result['signal']) == ('deadline', None)
+    assert result['wall_seconds'] == 1.0
+
+
+def test_the_grace_period_ends_at_its_exact_value(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'stubborn',
+                               limits=quiet_limits(deadline_seconds=1, grace_seconds=2),
+                               clock=staged_clock((lambda: ready(control), 1.0),
+                                                  (lambda: (control / 'stopped').exists(), 3.0)))
+    assert (result['stop_reason'], result['kill_reason'], result['escalated']) == (
+        'deadline', 'grace', True)
+
+
+def test_footprint_check_continues_during_the_grace_period(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(
+        guarded, 'stubborn',
+        limits=quiet_limits(deadline_seconds=1, footprint_bytes=100 * MiB),
+        clock=jumping_clock(lambda: ready(control), 1.0),
+        footprint=lambda pid: 100 * MiB if (control / 'stopped').exists() else MiB)
+    assert (result['signal'], result['stop_reason'], result['kill_reason']) == (
+        signal.SIGKILL, 'deadline', 'footprint')
+    assert result['escalated'] is True
+
+
+def test_hard_disk_check_continues_during_the_grace_period(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(
+        guarded, 'stubborn', limits=quiet_limits(deadline_seconds=1, disk_hard_bytes=20 * GiB),
+        clock=jumping_clock(lambda: ready(control), 1.0),
+        data=gated(lambda: (control / 'stopped').exists(), TiB, 10 * GiB))
+    assert (result['signal'], result['stop_reason'], result['kill_reason']) == (
+        signal.SIGKILL, 'deadline', 'disk_hard')
+    assert result['escalated'] is True
+
+
+def test_a_later_soft_stop_keeps_the_first_reason_and_its_grace(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(
+        guarded, 'stubborn',
+        limits=quiet_limits(deadline_seconds=1, grace_seconds=1, disk_soft_bytes=50 * GiB),
+        clock=jumping_clock(lambda: ready(control), 1.0),
+        data=gated(lambda: (control / 'stopped').exists(), TiB, 40 * GiB))
+    assert (result['stop_reason'], result['kill_reason'], result['escalated']) == (
+        'deadline', 'grace', True)
+
+
+# The supervisor: the launch record, samples and the result.
+
+def capture_launch(control, seen):
+    '''A free-space value: once the stand-in is ready, record the control files, then stop.'''
+    def free_space():
+        if not ready(control):
+            return TiB
+        if not seen:
+            seen['launch'] = json.loads((control / 'launch.json').read_text())
+            seen['files'] = sorted(path.name for path in control.iterdir())
+        return 40 * GiB
+    return free_space
+
+
+def test_launch_record_exists_while_the_child_runs(guarded):
+    control = control_of(guarded)
+    manifest_size_before_launch = guarded.manifest.stat().st_size
+    seen = {}
+    supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                      data=capture_launch(control, seen))
+    launch = seen['launch']
+    assert launch['manifest_prefix']['bytes'] == manifest_size_before_launch
+    assert launch['launch_git']['porcelain'] == ''
+
+
+def test_launch_record_names_the_child_its_limits_and_its_volumes(guarded):
+    control = control_of(guarded)
+    limits = quiet_limits(disk_soft_bytes=50 * GiB, phase_interval=7.5)
+    seen = {}
+    result = supervise_standin(guarded, 'sleep', limits=limits, data=capture_launch(control, seen))
+    launch = seen['launch']
+    assert launch == {
+        'manifest_prefix': guard.manifest_prefix(guarded.manifest),
+        'launch_git': guard.git_state(guarded.repository),
+        'limits': dataclasses.asdict(limits),
+        'profile': guard.RUN_PROFILE,
+        'volumes': guard.watched_volumes(guarded.data, TEMP),
+        'argv': guard.child_argv([sys.executable, CHILDREN, 'sleep'], 'build',
+                                 build_options(guarded.data, NEW_RUN), control_dir=control,
+                                 repository=guarded.repository, parent_pid=os.getpid(),
+                                 phase_interval=7.5, token=guard.TEST_TOKEN),
+        'started_at': launch['started_at'],
+    }
+    started = datetime.fromisoformat(launch['started_at'])
+    assert started.utcoffset() == timedelta(0)
+    assert started <= datetime.fromisoformat(result['ended_at'])
+    assert seen['files'] == ['child.stderr', 'child.stdout', 'launch.json', 'phase.log',
+                             'preserved-before.json', 'ready', 'samples.jsonl']
+    assert result['manifest_prefix'] == launch['manifest_prefix']
+
+
+def test_result_records_measurements_and_git(guarded, monkeypatch):
+    monkeypatch.setenv('POLARS_MAX_THREADS', '7')
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    result = supervise_standin(guarded, 'profile', VERIFIED, command='verify')
+    assert result['ok'] is True and result['wall_seconds'] > 0 and result['max_rss_bytes'] > 0
+    assert result['launch_git'] == result['exit_git'] and result['launch_git']['porcelain'] == ''
+    assert result['response']['env'] == guard.RUN_PROFILE
+    assert (control / 'samples.jsonl').exists() and (control / 'child.stderr').exists()
+
+
+def test_result_json_holds_the_whole_result(guarded):
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    limits = quiet_limits()
+    result = supervise_standin(guarded, 'ok', VERIFIED, command='verify', limits=limits)
+    assert set(result) == RESULT_KEYS
+    assert json.loads((control / 'result.json').read_text()) == result
+    assert sorted(path.name for path in control.iterdir()) == [
+        'child.stderr', 'child.stdout', 'launch.json', 'phase.log', 'result.json',
+        'samples.jsonl']
+    assert {key: result[key] for key in (
+        'command', 'run_id', 'data_dir', 'repository', 'python', 'profile', 'limits',
+        'volumes', 'exit_status', 'signal', 'stop_reason', 'kill_reason', 'escalated',
+        'failure', 'response', 'verify_status', 'outputs_sha256', 'bundle',
+        'preserved_inventory_sha256', 'ok', 'last_phase', 'disk_low_bytes')} == {
+        'command': 'verify', 'run_id': NEW_RUN, 'data_dir': str(guarded.data),
+        'repository': str(guarded.repository), 'python': sys.executable,
+        'profile': guard.RUN_PROFILE, 'limits': dataclasses.asdict(limits),
+        'volumes': guard.watched_volumes(guarded.data, TEMP), 'exit_status': 0,
+        'signal': None, 'stop_reason': None, 'kill_reason': None, 'escalated': False,
+        'failure': None, 'response': {'status': 'verified'}, 'verify_status': 'verified',
+        'outputs_sha256': None, 'bundle': None, 'preserved_inventory_sha256': None, 'ok': True,
+        'last_phase': None, 'disk_low_bytes': {'data': TiB, 'temp': TiB},
+    }
+    assert result['manifest_prefix'] == guard.manifest_prefix(guarded.manifest)
+    assert result['exit_git'] == guard.git_state(guarded.repository)
+    assert type(result['peak_footprint_bytes']) is int
+    assert datetime.fromisoformat(result['started_at']) <= datetime.fromisoformat(
+        result['ended_at'])
+
+
+def test_result_reads_the_failure_and_the_last_phase(guarded):
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'fail', limits=quiet_limits(phase_interval=0.05))
+    assert (result['exit_status'], result['signal'], result['stop_reason'], result['ok']) == (
+        2, None, None, False)
+    assert result['failure'] == read_failure(control)
+    assert (result['failure']['class'], result['failure']['errno']) == (
+        'builtins.OSError', errno.ENOSPC)
+    assert (control / 'phase.log').read_text().count('Phase dump after ') >= 2
+    assert result['last_phase'] == guard.last_phase(control / 'phase.log')
+    assert result['last_phase']['frames'] and result['response'] is None
+
+
+def test_samples_record_each_disk_interval(guarded):
+    '''A clock that moves one second a tick makes each line cover exactly five footprint
+    samples. Every five samples after the first hold one of 3 MiB, the rest are 1 MiB.'''
+    control = control_of(guarded)
+    counter, samples, looks = itertools.count(), itertools.count(1), []
+
+    def footprint(pid):
+        index = next(samples)
+        return 5 * MiB if index == 1 else 3 * MiB if (index - 2) % 5 == 1 else MiB
+
+    def free_space():
+        looks.append(1)
+        return 40 * GiB if ready(control) and len(looks) > 4 else TiB
+
+    result = supervise_standin(
+        guarded, 'sleep',
+        limits=quiet_limits(disk_soft_bytes=50 * GiB, disk_interval=5.0,
+                            footprint_interval=0.01),
+        clock=lambda: float(next(counter)), footprint=footprint, data=free_space)
+    lines = read_samples(control)
+    assert len(lines) >= 4
+    assert all(set(line) == {'t', 'footprint_max', 'footprint_last', 'free'} for line in lines)
+    assert (lines[0]['footprint_max'], lines[0]['footprint_last']) == (5 * MiB, 5 * MiB)
+    assert {(line['footprint_max'], line['footprint_last']) for line in lines[1:]} == {
+        (3 * MiB, MiB)}
+    times = [line['t'] for line in lines]
+    assert times[0] >= 0 and all(later - earlier >= 4.0 for earlier, later in zip(times,
+                                                                                 times[1:]))
+    data = [line['free']['data'] for line in lines]
+    first_low = data.index(40 * GiB)
+    assert set(data[:first_low]) == {TiB} and set(data[first_low:]) == {40 * GiB}
+    assert {line['free']['temp'] for line in lines} == {TiB}
+    assert result['peak_footprint_bytes'] == 5 * MiB
+    assert result['disk_low_bytes'] == {'data': 40 * GiB, 'temp': TiB}
+
+
+def test_child_environment_adds_the_run_profile(guarded, monkeypatch):
+    monkeypatch.setenv('POLARS_MAX_THREADS', '7')
+    monkeypatch.setenv('POLARS_IDEAL_MORSEL_SIZE', '99')
+    monkeypatch.setenv('STAGE9_GUARD_TEST_VARIABLE', 'kept')
+    (guarded.targets / NEW_RUN).mkdir()
+    result = supervise_standin(guarded, 'profile', VERIFIED, command='verify')
+    assert result['response']['env'] == {'POLARS_MAX_THREADS': '1',
+                                         'POLARS_IDEAL_MORSEL_SIZE': '8192'}
+    assert os.environ['POLARS_MAX_THREADS'] == '7'
+
+
+def test_supervise_without_a_prefix_runs_the_repository_script(guarded, venv_repository):
+    '''The default prefix starts `<repository>/.venv/bin/python <repository>/scripts/...`. The
+    test token makes the real `child_main` refuse at once, so no `CHILD_TOKEN` child runs.'''
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    try:
+        with time_limit():
+            result = guard.supervise('verify', verify_options(guarded.data, NEW_RUN),
+                                     data_dir=guarded.data, repository=venv_repository,
+                                     limits=quiet_limits(), probes=probes(guarded),
+                                     token=guard.TEST_TOKEN)
+    finally:
+        kill_children_of(control)
+    python = venv_repository / '.venv' / 'bin' / 'python'
+    launch = json.loads((control / 'launch.json').read_text())
+    assert launch['argv'][:4] == [str(python), str(venv_repository / 'scripts/stage9_guard.py'),
+                                  'child', guard.TEST_TOKEN]
+    assert result['python'] == str(python)
+    assert (result['exit_status'], result['failure']['class']) == (2, '__main__.WrongChildToken')
+
+
+# The supervisor: what makes a run ok.
+
+def test_build_pin_is_the_supervisors_own_hash(guarded, capsys):
+    run_dir = guarded.targets / NEW_RUN
+    result = supervise_standin(guarded, 'publish', str(run_dir), '11', 'right', 'ok')
+    outputs = run_dir / 'outputs.json'
+    assert result['outputs_sha256'] == hashlib.sha256(outputs.read_bytes()).hexdigest()
+    assert result['ok'] is True and result['bundle'] == guard.bundle_size(run_dir)
+    # A second case prints a wrong outputs_sha256: result['ok'] is False, exit 1.
+    second = NEW_RUN + 'b'
+    second_dir = guarded.targets / second
+    control = control_of(guarded, run_id=second)
+    capsys.readouterr()
+    argv = ['build', *build_options(guarded.data, second), '--repository',
+            str(guarded.repository), *QUIET_FLAGS]
+    code = run_cli(guarded, argv, control=control,
+                   prefix=[sys.executable, CHILDREN, 'publish', str(second_dir), '11', '0' * 64,
+                           'ok'])
+    printed = capsys.readouterr().out
+    wrong = json.loads(printed)
+    assert code == 1 and wrong['ok'] is False and printed.count('\n') == 1
+    assert wrong['response']['outputs_sha256'] == '0' * 64
+    assert wrong['outputs_sha256'] == sha256_of(second_dir / 'outputs.json')
+    assert wrong == json.loads((control / 'result.json').read_text())
+
+
+@pytest.mark.parametrize('count, exit_mode', [('10', 'ok'), ('12', 'ok'), ('11', 'fail')])
+def test_build_ok_needs_eleven_files_and_a_clean_exit(guarded, count, exit_mode):
+    run_dir = guarded.targets / NEW_RUN
+    result = supervise_standin(guarded, 'publish', str(run_dir), count, 'right', exit_mode)
+    assert result['bundle']['files'] == int(count)
+    assert result['response']['outputs_sha256'] == result['outputs_sha256']
+    assert result['outputs_sha256'] == sha256_of(run_dir / 'outputs.json')
+    assert result['ok'] is False
+
+
+def test_build_without_a_bundle_records_none(guarded):
+    result = supervise_standin(guarded, 'fail')
+    assert (result['outputs_sha256'], result['bundle'], result['verify_status']) == (
+        None, None, None)
+
+
+@pytest.mark.parametrize('mode, answer, status', [
+    ('ok', '{"status": "refused"}', 'refused'),
+    ('print-fail', VERIFIED, 'verified'),
+])
+def test_verify_ok_needs_a_clean_exit_and_the_verified_status(guarded, mode, answer, status):
+    (guarded.targets / NEW_RUN).mkdir()
+    result = supervise_standin(guarded, mode, answer, command='verify')
+    assert (result['verify_status'], result['ok']) == (status, False)
+
+
+def test_build_records_the_preserved_inventory_it_saw_at_launch(guarded):
+    write_tree(guarded.targets, OLD_TARGET_FILES)
+    write_tree(guarded.controls, OLD_CONTROL_FILES)
+    result = supervise_standin(guarded, 'publish', str(guarded.targets / NEW_RUN), '11',
+                               'right', 'ok')
+    preserved = control_of(guarded) / 'preserved-before.json'
+    assert json.loads(preserved.read_text()) == guard.preserved_inventory(guarded.data)
+    assert len(json.loads(preserved.read_text())) == len(OLD_PATHS)
+    assert result['preserved_inventory_sha256'] == sha256_of(preserved)
+
+
+# The supervisor: post-checks.
+
+def built_run(guarded):
+    '''A stand-in build of `NEW_RUN` beside the r1 to r3 paths.'''
+    write_tree(guarded.targets, OLD_TARGET_FILES)
+    write_tree(guarded.controls, OLD_CONTROL_FILES)
+    result = supervise_standin(guarded, 'publish', str(guarded.targets / NEW_RUN), '11',
+                               'right', 'ok')
+    assert result['ok'] is True
+    return result
+
+
+def append_to(manifest, text):
+    with manifest.open('a') as stream:
+        stream.write(text)
+
+
+def test_post_checks_detect_manifest_rewrite_and_preservation_change(guarded):
+    built_run(guarded)
+    assert guard.post_checks(NEW_RUN, guarded.data) == {
+        'prefix_equal': True, 'appended_lines': 0, 'names_written_path': False,
+        'preserved_equal': True}
+    append_to(guarded.manifest, entry('osha/summary/2025/ITA_Summary_2025.csv'))
+    checks = guard.post_checks(NEW_RUN, guarded.data)
+    assert checks['prefix_equal'] is True and checks['preserved_equal'] is True
+    assert checks['appended_lines'] == 1
+    part_file = guarded.targets / 'stage9_acs_targets_20261019_r1.part' / 'inputs.json'
+    part_file.write_bytes(part_file.read_bytes() + b' ')
+    assert guard.post_checks(NEW_RUN, guarded.data)['preserved_equal'] is False
+
+
+def test_post_checks_detect_a_rewritten_manifest(guarded):
+    built_run(guarded)
+    guarded.manifest.write_text('X' + BASE_ENTRIES[1:])
+    assert guard.post_checks(NEW_RUN, guarded.data)['prefix_equal'] is False
+
+
+@pytest.mark.parametrize('path, named', [
+    ('derived/acs/targets/' + NEW_RUN + '/outputs.json', True),
+    ('derived/acs/targets/' + NEW_RUN + '.part/inputs.json', True),
+    ('derived/acs/targets/' + NEW_RUN + '-scratch-k2x9/rows.csv', True),
+    ('derived/acs/target-controls/' + NEW_RUN + '-guard/result.json', True),
+    ('derived/acs/target-controls/' + NEW_RUN + '-verify-guard/result.json', True),
+    ('derived/acs/targets/stage9_acs_targets_20261021_r3.part/x', False),
+    ('raw/derived/acs/targets/' + NEW_RUN + '/x', False),
+    ('osha/summary/2025/ITA_Summary_2025.csv', False),
+])
+def test_post_checks_name_each_path_the_run_wrote(guarded, path, named):
+    built_run(guarded)
+    append_to(guarded.manifest, entry(path))
+    checks = guard.post_checks(NEW_RUN, guarded.data)
+    assert (checks['names_written_path'], checks['appended_lines']) == (named, 1)
+
+
+def test_post_checks_write_nothing(guarded):
+    built_run(guarded)
+    before = snapshot(guarded.root)
+    guard.post_checks(NEW_RUN, guarded.data)
+    assert snapshot(guarded.root) == before
+
+
+def test_post_checks_refuse_a_missing_build_control_and_an_unsafe_id(guarded):
+    (guarded.targets / NEW_RUN).mkdir()
+    supervise_standin(guarded, 'ok', VERIFIED, command='verify')
+    for run_id, reason in ((NEW_RUN, 'build control unreadable'),
+                           ('r4/../escape', 'unsafe run ID')):
+        with pytest.raises(guard.GuardRefusal) as refusal:
+            guard.post_checks(run_id, guarded.data)
+        assert refusal.value.reason == reason
+
+
+# The supervisor: the command line.
+
+LIMIT_FLAGS = {
+    'footprint_bytes': '101', 'disk_soft_bytes': '102', 'disk_hard_bytes': '103',
+    'deadline_seconds': '104.5', 'grace_seconds': '105.5', 'launch_floor_bytes': '106',
+    'footprint_interval': '0.5', 'disk_interval': '1.5', 'phase_interval': '2.5',
+}
+
+
+def recording_supervise(monkeypatch, answer):
+    calls = []
+
+    def record(command, options, **keywords):
+        calls.append((command, options, keywords))
+        return answer
+
+    monkeypatch.setattr(guard, 'supervise', record)
+    return calls
+
+
+def test_cli_passes_the_operation_and_one_flag_per_limit(guarded, monkeypatch, capsys):
+    assert list(LIMIT_FLAGS) == [field.name for field in dataclasses.fields(guard.Limits)]
+    calls = recording_supervise(monkeypatch, {'ok': True, 'b': 2, 'a': 1})
+    fake = probes(guarded)
+    options = build_options(guarded.data, NEW_RUN)
+    pairs = [options[index:index + 2] for index in range(1, len(options), 2)]
+    flags = [part for name, value in LIMIT_FLAGS.items()
+             for part in ('--' + name.replace('_', '-'), value)]
+    argv = ['build', '--repository', str(guarded.repository), *flags[:6], options[0],
+            *[part for pair in reversed(pairs) for part in pair], *flags[6:]]
+    assert guard.main(argv, probes=fake) == 0
+    assert capsys.readouterr() == ('{"a": 1, "b": 2, "ok": true}\n', '')
+    limits = guard.Limits(footprint_bytes=101, disk_soft_bytes=102, disk_hard_bytes=103,
+                          deadline_seconds=104.5, grace_seconds=105.5, launch_floor_bytes=106,
+                          footprint_interval=0.5, disk_interval=1.5, phase_interval=2.5)
+    assert calls == [('build', options, {
+        'data_dir': guarded.data, 'repository': guarded.repository, 'limits': limits,
+        'probes': fake, 'child_prefix': None, 'token': guard.CHILD_TOKEN})]
+    assert type(calls[0][2]['limits'].footprint_bytes) is int
+
+
+def test_cli_defaults_to_the_spec_limits_this_repository_and_real_probes(guarded, monkeypatch,
+                                                                        capsys):
+    calls = recording_supervise(monkeypatch, {'ok': False})
+    sentinel = object()
+    monkeypatch.setattr(guard.Probes, 'default', staticmethod(lambda: sentinel))
+    assert guard.main(['verify', *verify_options(guarded.data, NEW_RUN)]) == 1
+    assert capsys.readouterr() == ('{"ok": false}\n', '')
+    command, options, keywords = calls[0]
+    assert (command, options) == ('verify', verify_options(guarded.data, NEW_RUN))
+    assert keywords == {'data_dir': guarded.data, 'repository': PROJECT_ROOT,
+                        'limits': guard.Limits(), 'probes': sentinel, 'child_prefix': None,
+                        'token': guard.CHILD_TOKEN}
+
+
+def test_cli_preflight_only_prints_and_writes_nothing(guarded, venv_repository, capsys):
+    before = snapshot(guarded.root)
+    fake = probes(guarded, data=400 * GiB, temp=300 * GiB)
+    argv = ['build', *build_options(guarded.data, NEW_RUN), '--repository', str(venv_repository),
+            '--preflight-only']
+    assert guard.main(argv, probes=fake) == 0
+    expected = guard.preflight('build', NEW_RUN, guarded.data, venv_repository, guard.Limits(),
+                               fake)
+    assert capsys.readouterr() == (json.dumps(expected, sort_keys=True) + '\n', '')
+    assert snapshot(guarded.root) == before
+
+
+@pytest.mark.parametrize('case, reason', [
+    ('old_run_id', 'run ID of a preserved run'),
+    ('word_for_a_number', 'the command line does not parse'),
+    ('abbreviated_flag', 'the command line does not parse'),
+    ('zero_interval', 'limits are not valid'),
+    ('preflight_below_floor', 'below the launch floor'),
+    ('post_checks_without_control', 'build control unreadable'),
+])
+def test_cli_refusals_print_one_line_and_exit_2(guarded, capsys, case, reason):
+    run_id, extra = NEW_RUN, []
+    if case == 'old_run_id':
+        run_id = guard.OLD_RUN_IDS[2]
+    elif case == 'word_for_a_number':
+        extra = ['--deadline-seconds', 'soon']
+    elif case == 'abbreviated_flag':
+        extra = ['--footprint', '1']
+    elif case == 'zero_interval':
+        extra = ['--disk-interval', '0']
+    elif case == 'preflight_below_floor':
+        extra = ['--launch-floor-bytes', str(TiB + 1), '--preflight-only']
+    argv = ['build', *build_options(guarded.data, run_id), '--repository',
+            str(guarded.repository), *extra]
+    if case == 'post_checks_without_control':
+        argv = ['post-checks', NEW_RUN, '--data-dir', str(guarded.data)]
+    before = snapshot(guarded.root)
+    code = run_cli(guarded, argv, control=control_of(guarded, run_id=run_id),
+                   prefix=started_prefix(guarded))
+    assert (code, *capsys.readouterr()) == (2, '', 'Stage 9 guard refused: ' + reason + '\n')
+    assert snapshot(guarded.root) == before and not guarded.marker.exists()
+
+
+def test_cli_post_checks_print_one_line_and_exit_by_the_checks(guarded, capsys):
+    built_run(guarded)
+    argv = ['post-checks', NEW_RUN, '--data-dir', str(guarded.data)]
+    capsys.readouterr()
+    assert guard.main(argv) == 0
+    printed = capsys.readouterr().out
+    assert printed.count('\n') == 1
+    assert json.loads(printed) == guard.post_checks(NEW_RUN, guarded.data)
+    append_to(guarded.manifest, entry('osha/summary/2025/ITA_Summary_2025.csv'))
+    assert guard.main(argv) == 0
+    append_to(guarded.manifest, entry('derived/acs/targets/' + NEW_RUN + '/outputs.json'))
+    assert guard.main(argv) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])['names_written_path'] is True
+
+
+def test_cli_post_checks_exit_1_on_a_preservation_change(guarded, capsys):
+    built_run(guarded)
+    (guarded.controls / 'stage9_acceptance_20261021_r2' / 'new.json').write_text('{}')
+    assert guard.main(['post-checks', NEW_RUN, '--data-dir', str(guarded.data)]) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])['preserved_equal'] is False
+
+
+def test_cli_without_a_known_command_prints_usage(capsys):
+    assert guard.main(['compare-runs', NEW_RUN]) == 2
+    out, err = capsys.readouterr()
+    assert out == '' and err.startswith('usage: ')
+
+
+SUPERVISOR_WRAPPER = """
+import atexit
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import stage9_guard as guard
+
+spec = json.loads(Path(sys.argv[2]).read_text())
+atexit.register(lambda: Path(spec['modules']).write_text(json.dumps(sorted(sys.modules))))
+probes = guard.Probes(guard.phys_footprint, lambda path: spec['free'], time.monotonic)
+sys.exit(guard.main(spec['argv'], child_prefix=spec['prefix'], token=guard.TEST_TOKEN,
+                    probes=probes))
+"""
+
+
+def test_supervisor_never_imports_polars(guarded):
+    '''The supervisor CLI, run in a subprocess on an `ok` stand-in, loads neither package.'''
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    spec, modules = guarded.tmp / 'wrapper.json', guarded.tmp / 'modules.json'
+    spec.write_text(json.dumps({
+        'argv': ['verify', *verify_options(guarded.data, NEW_RUN), '--repository',
+                 str(guarded.repository), *QUIET_FLAGS],
+        'prefix': [sys.executable, CHILDREN, 'ok', VERIFIED], 'free': TiB,
+        'modules': str(modules)}))
+    try:
+        completed = subprocess.run([sys.executable, '-c', SUPERVISOR_WRAPPER, SCRIPTS, str(spec)],
+                                   capture_output=True, text=True, timeout=60)
+    finally:
+        kill_children_of(control)
+    assert (completed.returncode, completed.stderr) == (0, '')
+    assert completed.stdout.count('\n') == 1
+    assert json.loads(completed.stdout) == json.loads((control / 'result.json').read_text())
+    top_level_modules = {name.partition('.')[0] for name in json.loads(modules.read_text())}
+    assert 'stage9_guard' in top_level_modules
+    assert not {'polars', 'embedding_data'} & top_level_modules

@@ -18,6 +18,14 @@ Modes, each bounded by `LIFETIME` so that no stand-in outlives a failed test for
 - `stubborn`: catches `GuardStop` and keeps sleeping.
 - `alloc BYTES`: allocates and touches `BYTES` bytes, then sleeps.
 - `ok JSON`: prints `JSON` and exits 0.
+- `profile JSON`: prints `JSON` with an `env` object added, which holds the values this process
+  sees for `POLARS_MAX_THREADS` and `POLARS_IDEAL_MORSEL_SIZE`, and exits 0.
+- `publish RUN_DIR COUNT PIN EXIT`: writes `COUNT - 1` table files and `outputs.json` into a new
+  `RUN_DIR`, then answers like `acs_target_bundle.build`. `PIN` is `right` for the SHA-256 of
+  the written `outputs.json`, or a literal pin. `EXIT` is `ok` to exit 0, or `fail` to print the
+  answer itself and then raise.
+- `fail`: sleeps `FAIL_AFTER` seconds, then raises `OSError(ENOSPC)`.
+- `print-fail JSON`: prints `JSON` itself, then raises.
 
 Markers in the control directory tell a test where a stand-in is: `ready` once the handlers are
 installed and the mode is set up, `cleaning` when `scratch` starts its cleanup, and `stopped`
@@ -29,6 +37,8 @@ thread, triggers an unraisable `__del__` error and then raises in the main threa
 sentinel in the message, and calls the real `run_child` with `TEST_TOKEN`.
 '''
 
+import errno
+import hashlib
 import json
 import os
 import shutil
@@ -106,12 +116,56 @@ def ok_mode(arguments, text):
     return text
 
 
+PROFILE_NAMES = ('POLARS_MAX_THREADS', 'POLARS_IDEAL_MORSEL_SIZE')
+
+
+def profile_mode(arguments, text):
+    answer = json.loads(text)
+    answer['env'] = {name: os.environ.get(name) for name in PROFILE_NAMES}
+    return json.dumps(answer, sort_keys=True)
+
+
+def publish_mode(arguments, run_dir, count, pin, exit_mode):
+    run_dir = Path(run_dir)
+    run_dir.mkdir()
+    for index in range(int(count) - 1):
+        (run_dir / f'table_{index}.parquet').write_bytes(b'PAR1' * (index + 1))
+    outputs = run_dir / 'outputs.json'
+    outputs.write_text(json.dumps({'files': int(count) - 1}) + '\n')
+    if pin == 'right':
+        pin = hashlib.sha256(outputs.read_bytes()).hexdigest()
+    answer = json.dumps({'directory': str(run_dir), 'outputs_sha256': pin,
+                         'run_id': run_dir.name}, sort_keys=True)
+    if exit_mode == 'ok':
+        return answer
+    print(answer, flush=True)
+    raise RuntimeError('failed after publishing')
+
+
+FAIL_AFTER = 0.5
+
+
+def fail_mode(arguments):
+    mark(arguments, 'ready')
+    tick(FAIL_AFTER)
+    raise OSError(errno.ENOSPC, 'no space left')
+
+
+def print_fail_mode(arguments, text):
+    print(json.dumps(json.loads(text), sort_keys=True), flush=True)
+    raise RuntimeError('failed after answering')
+
+
 MODES = {
     'sleep': sleep_mode,
     'scratch': scratch_mode,
     'stubborn': stubborn_mode,
     'alloc': alloc_mode,
     'ok': ok_mode,
+    'profile': profile_mode,
+    'publish': publish_mode,
+    'fail': fail_mode,
+    'print-fail': print_fail_mode,
 }
 
 

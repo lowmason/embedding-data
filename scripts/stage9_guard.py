@@ -35,6 +35,23 @@ The child part runs one operation as `stage9_guard.py child TOKEN COMMAND RUN_ID
 
 `embedding_data`, and with it Polars, is imported only inside `run_child`, after the worktree
 check.
+
+The supervisor part runs `stage9_guard.py build RUN_ID OPTIONS...` and `verify RUN_ID
+OPTIONS...`, with the `acs_targets` command's own options:
+
+- `Limits` holds the stop rules, the launch floor and the sampling intervals, and `Probes` the
+  footprint, free-space and clock functions, so that tests can force every stop.
+- `preflight` refuses a run that may not start, and writes nothing. `--preflight-only` prints
+  its report.
+- `supervise` writes the control directory `control_directory` names, starts the child from
+  the repository's `.venv/bin/python` with `RUN_PROFILE` in its environment, samples it, stops
+  it by the rules, reaps it and writes `result.json`. It never deletes a file.
+- `post_checks` (`stage9_guard.py post-checks RUN_ID --data-dir D`) checks the raw manifest
+  prefix and the r1 to r3 inventory that the build recorded at launch.
+
+One limit: the child's quiet hooks keep Python's own messages out of stderr, but a native
+(Rust or Polars) panic writes to file descriptor 2 directly. So `child.stderr` in the control
+directory is not scrubbed, and a reader checks it before sharing it.
 '''
 
 import argparse
@@ -45,17 +62,21 @@ import functools
 import hashlib
 import importlib
 import json
+import math
 import os
 import re
 import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import warnings
 from collections.abc import Callable
+from dataclasses import asdict, dataclass, fields
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -680,13 +701,515 @@ def child_main(argv: list[str]) -> int:
     return run_child(argv, expected_token=CHILD_TOKEN)
 
 
-USAGE = 'usage: stage9_guard.py child TOKEN {build,verify} RUN_ID OPTION...\n'
+# The supervisor: profile, limits, probes and names.
+
+RUN_PROFILE = {'POLARS_MAX_THREADS': '1', 'POLARS_IDEAL_MORSEL_SIZE': '8192'}
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+VENV_PYTHON = '.venv/bin/python'
+SCRIPT_PATH = 'scripts/stage9_guard.py'
+MANIFEST_PATH = 'raw/manifest.jsonl'
+RUN_ID_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]*')
+CONTROL_SUFFIXES = {'build': '-guard', 'verify': '-verify-guard'}
+BUNDLE_FILES = 11
+LAUNCH_FILE = 'launch.json'
+PRESERVED_FILE = 'preserved-before.json'
+SAMPLES_FILE = 'samples.jsonl'
+RESULT_FILE = 'result.json'
+CHILD_STDOUT = 'child.stdout'
+CHILD_STDERR = 'child.stderr'
+INTERVALS = ('footprint_interval', 'disk_interval', 'phase_interval')
 
 
-def main(argv: list[str]) -> int:
-    '''Dispatch the script's command line, `argv` without the script name.'''
+@dataclass(frozen=True)
+class Limits:
+    '''The stop rules of spec section 2, the launch floor and the sampling intervals.
+
+    Every value is finite and not negative, and every interval is positive.
+    '''
+
+    footprint_bytes: int = 24 * GiB
+    disk_soft_bytes: int = 50 * GiB
+    disk_hard_bytes: int = 20 * GiB
+    deadline_seconds: float = 48 * 3600
+    grace_seconds: float = 2 * 3600
+    launch_floor_bytes: int = 350 * GiB
+    footprint_interval: float = 0.25
+    disk_interval: float = 30.0
+    phase_interval: float = 60.0
+
+    def __post_init__(self):
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError('a limit is not a finite, non-negative number')
+            if item.name in INTERVALS and value == 0:
+                raise ValueError('an interval is not positive')
+
+
+@dataclass(frozen=True)
+class Probes:
+    '''What the supervisor measures, so that tests can force each stop.'''
+
+    footprint: Callable[[int], int]
+    free_bytes: Callable[[Path], int]
+    clock: Callable[[], float]
+
+    @classmethod
+    def default(cls) -> 'Probes':
+        return cls(phys_footprint, free_bytes, time.monotonic)
+
+
+class GuardRefusal(Exception):
+    '''The supervisor refused before it wrote anything. `reason` is a fixed text.'''
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def control_directory(data_dir: Path, run_id: str, command: str) -> Path:
+    '''`<data>/derived/acs/target-controls/<run_id>-guard`, or `-verify-guard` for `verify`.'''
+    if command not in CONTROL_SUFFIXES:
+        raise GuardRefusal('unknown command')
+    return Path(data_dir) / CONTROLS_PATH / (run_id + CONTROL_SUFFIXES[command])
+
+
+def default_child_prefix(repository: Path) -> list[str]:
+    '''The repository's own venv Python and guard script, never `uv run`.'''
+    return [str(Path(repository) / VENV_PYTHON), str(Path(repository) / SCRIPT_PATH)]
+
+
+def _temp_directory() -> Path:
+    return Path(tempfile.gettempdir())
+
+
+def _encode(value) -> bytes:
+    return (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + '\n').encode()
+
+
+def _write_new(path: Path, data: bytes) -> None:
+    with open(path, 'xb') as stream:
+        stream.write(data)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _reject_constant(name):
+    raise ValueError('not a finite JSON number')
+
+
+def _read_json(path: Path):
+    '''The JSON value in `path`, or `None` if the file is missing or does not parse.'''
+    try:
+        return json.loads(path.read_text(encoding='utf-8'), parse_constant=_reject_constant)
+    except (OSError, ValueError):
+        return None
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _check_run_id(run_id) -> None:
+    if not isinstance(run_id, str) or not RUN_ID_PATTERN.fullmatch(run_id):
+        raise GuardRefusal('unsafe run ID')
+
+
+# The supervisor: preflight.
+
+def preflight(command: str, run_id: str, data_dir: Path, repository: Path, limits: Limits,
+              probes: Probes, *, child_prefix: list[str] | None = None) -> dict:
+    '''Check that the run may start, and write nothing.
+
+    Refuses, in this order: an unknown command; a data root that is not a directory; a run ID
+    outside `acs_target_bundle`'s safe pattern; a run ID that is, or starts with, one of
+    `OLD_RUN_IDS`, because the preserved inventory would then count the new run's paths; for
+    `build`, an existing run directory, `.part` or `<run_id>-scratch-*`; for `verify`, a
+    missing run directory; an existing control directory; a missing raw manifest; a repository
+    whose git state cannot be read or whose `git status --porcelain` is not empty; without
+    `child_prefix`, a `<repository>/.venv/bin/python` that cannot run; and, for `build`, free
+    data-volume bytes under `limits.launch_floor_bytes`. Free space is read through `probes`.
+    '''
+    data_dir, repository = Path(data_dir), Path(repository)
+    if command not in CONTROL_SUFFIXES:
+        raise GuardRefusal('unknown command')
+    if not data_dir.is_dir():
+        raise GuardRefusal('data directory missing')
+    _check_run_id(run_id)
+    if run_id.startswith(OLD_RUN_IDS):
+        raise GuardRefusal('run ID of a preserved run')
+    targets = data_dir / TARGETS_PATH
+    if command == 'build':
+        if os.path.lexists(targets / run_id):
+            raise GuardRefusal('run directory exists')
+        if os.path.lexists(targets / (run_id + '.part')):
+            raise GuardRefusal('staging directory exists')
+        names = os.listdir(targets) if targets.is_dir() else []
+        if any(name.startswith(run_id + '-scratch-') for name in names):
+            raise GuardRefusal('scratch directory exists')
+    elif not os.path.lexists(targets / run_id):
+        raise GuardRefusal('run directory missing')
+    if os.path.lexists(control_directory(data_dir, run_id, command)):
+        raise GuardRefusal('control directory exists')
+    if not (data_dir / MANIFEST_PATH).is_file():
+        raise GuardRefusal('raw manifest missing')
+    try:
+        git = git_state(repository)
+    except (OSError, subprocess.CalledProcessError):
+        raise GuardRefusal('git state unreadable') from None
+    if git['porcelain']:
+        raise GuardRefusal('worktree not clean')
+    if child_prefix is None and not os.access(repository / VENV_PYTHON, os.X_OK):
+        raise GuardRefusal('venv python missing')
+    temp = _temp_directory()
+    free = {'data': probes.free_bytes(data_dir), 'temp': probes.free_bytes(temp)}
+    if command == 'build' and free['data'] < limits.launch_floor_bytes:
+        raise GuardRefusal('below the launch floor')
+    return {'free_bytes': free, 'volumes': watched_volumes(data_dir, temp), 'git': git}
+
+
+# The supervisor: sampling and stops.
+
+class Watched(NamedTuple):
+    status: int
+    usage: object
+    ended: float
+    stop_reason: str | None
+    kill_reason: str | None
+    escalated: bool
+    peak_footprint: int | None
+    disk_low: dict
+
+
+def _send(pid: int, number: int) -> None:
+    try:
+        os.kill(pid, number)
+    except ProcessLookupError:
+        pass
+
+
+def _watch(pid: int, control: Path, data_dir: Path, temp: Path, limits: Limits,
+           probes: Probes, started: float) -> Watched:
+    '''Sample, stop and reap the child `pid`. Never deletes anything.
+
+    Each tick reaps with `os.wait4(pid, os.WNOHANG)` first, then samples the footprint: at or
+    above `footprint_bytes` it sends SIGKILL at once. At the first tick and then once each
+    `disk_interval` it samples both volumes, appends one line to `samples.jsonl`, and checks,
+    in order: the lower free value under `disk_hard_bytes` (SIGKILL), under `disk_soft_bytes`
+    (SIGTERM), and the elapsed time at or past `deadline_seconds` (SIGTERM). Only the first
+    SIGTERM is sent, and its reason stays the stop reason. Once `grace_seconds` have passed
+    since it, SIGKILL follows. The footprint and hard-disk checks go on during the grace
+    period. `kill_reason` names what caused a SIGKILL (`footprint`, `disk_hard` or `grace`),
+    and `escalated` says that a SIGTERM came before it.
+    '''
+    stop_reason = kill_reason = term_at = peak = None
+    killed = escalated = False
+    window = last = 0
+    low = {'data': None, 'temp': None}
+    next_disk = started
+
+    def kill(reason):
+        nonlocal killed, kill_reason, escalated, stop_reason
+        _send(pid, signal.SIGKILL)
+        killed, kill_reason = True, reason
+        escalated = term_at is not None
+        stop_reason = stop_reason or reason
+
+    with open(control / SAMPLES_FILE, 'x', encoding='utf-8') as samples:
+        while True:
+            reaped, status, usage = os.wait4(pid, os.WNOHANG)
+            if reaped:
+                return Watched(status, usage, probes.clock(), stop_reason, kill_reason,
+                               escalated, peak, low)
+            try:
+                footprint = probes.footprint(pid)
+            except OSError:
+                footprint = None
+            now = probes.clock()
+            if footprint is not None:
+                last, window = footprint, max(window, footprint)
+                peak = footprint if peak is None else max(peak, footprint)
+                if not killed and footprint >= limits.footprint_bytes:
+                    kill('footprint')
+            if now >= next_disk:
+                free = {'data': probes.free_bytes(data_dir), 'temp': probes.free_bytes(temp)}
+                for key, value in free.items():
+                    low[key] = value if low[key] is None else min(low[key], value)
+                line = {'t': now - started, 'footprint_max': window, 'footprint_last': last,
+                        'free': free}
+                samples.write(json.dumps(line, sort_keys=True) + '\n')
+                samples.flush()
+                window, next_disk = 0, now + limits.disk_interval
+                lowest = min(free.values())
+                if not killed and lowest < limits.disk_hard_bytes:
+                    kill('disk_hard')
+                elif not killed and term_at is None:
+                    if lowest < limits.disk_soft_bytes:
+                        stop_reason = 'disk_soft'
+                    elif now - started >= limits.deadline_seconds:
+                        stop_reason = 'deadline'
+                    if stop_reason is not None:
+                        _send(pid, signal.SIGTERM)
+                        term_at = now
+            if not killed and term_at is not None and now - term_at >= limits.grace_seconds:
+                kill('grace')
+            time.sleep(limits.footprint_interval)
+
+
+# The supervisor: one guarded run.
+
+def supervise(command: str, options: list[str], *, data_dir: Path, repository: Path,
+              limits: Limits = Limits(), probes: Probes | None = None,
+              child_prefix: list[str] | None = None, token: str = CHILD_TOKEN) -> dict:
+    '''Run one guarded `build` or `verify` and return its result.
+
+    `options` are the `acs_targets` command's arguments, the run ID first; their `--data-dir`
+    must name `data_dir`. After `preflight`, the supervisor creates the control directory,
+    writes `preserved-before.json` (build only) and `launch.json`, and only then starts the
+    child, with `RUN_PROFILE` added to its environment and its stdout and stderr in
+    `child.stdout` and `child.stderr`. It samples and stops the child as `_watch` says, then
+    writes `result.json` under a temporary name and renames it into place. The supervisor's
+    own SHA-256 of `<run>/outputs.json` is the build's pin, not the child's answer. If the
+    supervisor itself fails while the child runs, it sends the child SIGTERM, a clean stop.
+    '''
+    probes = Probes.default() if probes is None else probes
+    data_dir, repository = Path(data_dir), Path(repository)
+    if command not in CONTROL_SUFFIXES:
+        raise GuardRefusal('unknown command')
+    try:
+        arguments = operation_parser(command).parse_args(options)
+    except ChildOptionError:
+        raise GuardRefusal('options do not parse') from None
+    if os.path.realpath(arguments.data_dir) != os.path.realpath(data_dir):
+        raise GuardRefusal('options name another data directory')
+    run_id = arguments.run_id
+    checked = preflight(command, run_id, data_dir, repository, limits, probes,
+                        child_prefix=child_prefix)
+    prefix = default_child_prefix(repository) if child_prefix is None else list(child_prefix)
+    control = control_directory(data_dir, run_id, command)
+    control.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        control.mkdir()
+    except FileExistsError:
+        raise GuardRefusal('control directory exists') from None
+    preserved_sha256 = None
+    if command == 'build':
+        preserved = _encode(preserved_inventory(data_dir))
+        _write_new(control / PRESERVED_FILE, preserved)
+        preserved_sha256 = hashlib.sha256(preserved).hexdigest()
+    argv = child_argv(prefix, command, list(options), control_dir=control,
+                      repository=repository, parent_pid=os.getpid(),
+                      phase_interval=limits.phase_interval, token=token)
+    launch = {
+        'manifest_prefix': manifest_prefix(data_dir / MANIFEST_PATH),
+        'launch_git': checked['git'],
+        'limits': asdict(limits),
+        'profile': dict(RUN_PROFILE),
+        'volumes': checked['volumes'],
+        'argv': argv,
+        'started_at': _now(),
+    }
+    _write_new(control / LAUNCH_FILE, _encode(launch))
+    environment = {**os.environ, **RUN_PROFILE}
+    with open(control / CHILD_STDOUT, 'xb') as stdout, open(control / CHILD_STDERR, 'xb') as err:
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=stdout, stderr=err,
+                                   env=environment)
+    started = probes.clock()
+    try:
+        watched = _watch(process.pid, control, data_dir, _temp_directory(), limits, probes,
+                         started)
+    except BaseException:
+        _send(process.pid, signal.SIGTERM)
+        raise
+    # Popen never reaped the child, so tell it, or its cleanup would wait on a reused pid.
+    process.returncode = os.waitstatus_to_exitcode(watched.status)
+    result = _result(command, run_id, data_dir, repository, prefix, limits, checked, launch,
+                     watched, started, control, preserved_sha256)
+    partial = control / (RESULT_FILE + '.part')
+    _write_new(partial, _encode(result))
+    os.rename(partial, control / RESULT_FILE)
+    return result
+
+
+def _result(command, run_id, data_dir, repository, prefix, limits, checked, launch, watched,
+            started, control, preserved_sha256) -> dict:
+    status = watched.status
+    exit_status = os.WEXITSTATUS(status) if os.WIFEXITED(status) else None
+    try:
+        exit_git = git_state(repository)
+    except (OSError, subprocess.CalledProcessError):
+        exit_git = None
+    response = _read_json(control / CHILD_STDOUT)
+    answer = response if isinstance(response, dict) else {}
+    result = {
+        'command': command,
+        'run_id': run_id,
+        'data_dir': os.path.abspath(data_dir),
+        'repository': os.path.abspath(repository),
+        'launch_git': checked['git'],
+        'exit_git': exit_git,
+        'python': prefix[0],
+        'profile': dict(RUN_PROFILE),
+        'limits': asdict(limits),
+        'volumes': checked['volumes'],
+        'started_at': launch['started_at'],
+        'ended_at': _now(),
+        'wall_seconds': watched.ended - started,
+        'max_rss_bytes': watched.usage.ru_maxrss,
+        'peak_footprint_bytes': watched.peak_footprint,
+        'disk_low_bytes': watched.disk_low,
+        'exit_status': exit_status,
+        'signal': os.WTERMSIG(status) if os.WIFSIGNALED(status) else None,
+        'stop_reason': watched.stop_reason,
+        'kill_reason': watched.kill_reason,
+        'escalated': watched.escalated,
+        'last_phase': last_phase(control / PHASE_LOG),
+        'failure': _read_json(control / FAILURE_FILE),
+        'manifest_prefix': launch['manifest_prefix'],
+        'preserved_inventory_sha256': preserved_sha256,
+        'response': response,
+        'outputs_sha256': None,
+        'bundle': None,
+        'verify_status': None,
+    }
+    if command == 'build':
+        run_dir = Path(data_dir) / TARGETS_PATH / run_id
+        outputs = run_dir / 'outputs.json'
+        if outputs.is_file() and not outputs.is_symlink():
+            result['outputs_sha256'] = _sha256_file(outputs)
+        if run_dir.is_dir() and not run_dir.is_symlink():
+            result['bundle'] = bundle_size(run_dir)
+        ok = (exit_status == 0 and result['bundle'] is not None
+              and result['bundle']['files'] == BUNDLE_FILES
+              and result['outputs_sha256'] is not None
+              and answer.get('outputs_sha256') == result['outputs_sha256'])
+    else:
+        result['verify_status'] = answer.get('status')
+        ok = exit_status == 0 and result['verify_status'] == 'verified'
+    result['ok'] = ok
+    return result
+
+
+# The supervisor: post-checks.
+
+def post_checks(run_id: str, data_dir: Path) -> dict:
+    '''Check the raw manifest and the r1 to r3 paths after a guarded build, and write nothing.
+
+    The manifest prefix comes from the build control's `launch.json`, taken before the child
+    started, and the inventory from its `preserved-before.json`. The paths the run wrote are
+    its targets prefix, which also covers its `.part` and `-scratch-*`, and its two control
+    directories. Manifest entry paths are relative to `raw/`, so a match is a structural
+    check, not an observed protection.
+    '''
+    _check_run_id(run_id)
+    data_dir = Path(data_dir)
+    control = control_directory(data_dir, run_id, 'build')
+    launch = _read_json(control / LAUNCH_FILE)
+    before = _read_json(control / PRESERVED_FILE)
+    if not isinstance(launch, dict) or not isinstance(before, dict):
+        raise GuardRefusal('build control unreadable')
+    written = [f'{TARGETS_PATH}/{run_id}',
+               f'{CONTROLS_PATH}/{run_id}{CONTROL_SUFFIXES["build"]}',
+               f'{CONTROLS_PATH}/{run_id}{CONTROL_SUFFIXES["verify"]}']
+    try:
+        checks = check_manifest_prefix(data_dir / MANIFEST_PATH, launch['manifest_prefix'],
+                                       written)
+    except (OSError, KeyError, TypeError):
+        raise GuardRefusal('raw manifest unreadable') from None
+    return {**checks, 'preserved_equal': preserved_inventory(data_dir) == before}
+
+
+# The command line.
+
+USAGE = ('usage: stage9_guard.py {build,verify} RUN_ID OPTION... [--repository DIR] '
+         '[--preflight-only] [--LIMIT VALUE]...\n'
+         '       stage9_guard.py post-checks RUN_ID --data-dir DIR\n'
+         '       stage9_guard.py child TOKEN {build,verify} RUN_ID OPTION...\n')
+
+
+class _RefusingParser(argparse.ArgumentParser):
+    '''Refuse a bad command line with `GuardRefusal`, never with argparse's own message.'''
+
+    def error(self, message):
+        raise GuardRefusal('the command line does not parse')
+
+
+def _limit_flag(name: str) -> str:
+    return '--' + name.replace('_', '-')
+
+
+def _supervise_command(command: str, argv: list[str], *, child_prefix, token, probes) -> int:
+    parser = _RefusingParser(prog='stage9_guard.py ' + command, add_help=False,
+                             allow_abbrev=False)
+    parser.add_argument('run_id')
+    for option in OPERATION_OPTIONS[command]:
+        parser.add_argument(option, required=True)
+    parser.add_argument('--repository', type=Path, default=REPOSITORY_ROOT)
+    parser.add_argument('--preflight-only', action='store_true')
+    for item in fields(Limits):
+        parser.add_argument(_limit_flag(item.name), type=item.type, default=None)
+    arguments = vars(parser.parse_args(argv))
+    options = [arguments['run_id']]
+    for option in OPERATION_OPTIONS[command]:
+        options += [option, arguments[option[2:].replace('-', '_')]]
+    overrides = {item.name: arguments[item.name] for item in fields(Limits)
+                 if arguments[item.name] is not None}
+    try:
+        limits = Limits(**overrides)
+    except ValueError:
+        raise GuardRefusal('limits are not valid') from None
+    probes = Probes.default() if probes is None else probes
+    data_dir = Path(arguments['data_dir'])
+    if arguments['preflight_only']:
+        report = preflight(command, arguments['run_id'], data_dir, arguments['repository'],
+                           limits, probes, child_prefix=child_prefix)
+        print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
+        return 0
+    result = supervise(command, options, data_dir=data_dir, repository=arguments['repository'],
+                       limits=limits, probes=probes, child_prefix=child_prefix, token=token)
+    print(json.dumps(result, sort_keys=True, allow_nan=False), flush=True)
+    return 0 if result['ok'] else 1
+
+
+def _post_checks_command(argv: list[str]) -> int:
+    parser = _RefusingParser(prog='stage9_guard.py post-checks', add_help=False,
+                             allow_abbrev=False)
+    parser.add_argument('run_id')
+    parser.add_argument('--data-dir', type=Path, required=True)
+    arguments = parser.parse_args(argv)
+    checks = post_checks(arguments.run_id, arguments.data_dir)
+    print(json.dumps(checks, sort_keys=True), flush=True)
+    passed = (checks['prefix_equal'] and not checks['names_written_path']
+              and checks['preserved_equal'])
+    return 0 if passed else 1
+
+
+def main(argv: list[str], *, child_prefix: list[str] | None = None, token: str = CHILD_TOKEN,
+         probes: Probes | None = None) -> int:
+    '''Dispatch the script's command line, `argv` without the script name.
+
+    `build` and `verify` supervise one run and print its result as one JSON line: exit 0 if it
+    is `ok`, else 1. `post-checks` prints its checks: exit 0 if all three pass, else 1. A
+    refusal prints `Stage 9 guard refused: <reason>` and gives exit 2. The keyword arguments
+    are for tests: production always runs the defaults.
+    '''
     if argv[:1] == ['child']:
         return child_main(argv[1:])
+    try:
+        if argv[:1] in (['build'], ['verify']):
+            return _supervise_command(argv[0], argv[1:], child_prefix=child_prefix,
+                                      token=token, probes=probes)
+        if argv[:1] == ['post-checks']:
+            return _post_checks_command(argv[1:])
+    except GuardRefusal as refusal:
+        _write_stderr(f'Stage 9 guard refused: {refusal.reason}\n')
+        return 2
     _write_stderr(USAGE)
     return 2
 
