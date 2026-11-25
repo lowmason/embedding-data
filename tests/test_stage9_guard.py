@@ -2729,6 +2729,8 @@ def test_cli_without_a_known_command_prints_usage(capsys):
     assert guard.main(['compare-runs', NEW_RUN]) == 2
     out, err = capsys.readouterr()
     assert out == '' and err.startswith('usage: ')
+    forms = [line.split('stage9_guard.py ', 1)[1].split()[0] for line in err.splitlines()]
+    assert forms == ['{build,verify}', 'post-checks', 'child']
 
 
 SUPERVISOR_WRAPPER = """
