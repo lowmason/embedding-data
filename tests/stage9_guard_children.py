@@ -94,8 +94,9 @@ def scratch_mode(arguments, directory):
 
 
 def stubborn_mode(arguments):
-    mark(arguments, 'ready')
+    # `ready` exists from the moment `mark` opens it, so a stop can land inside `mark`.
     try:
+        mark(arguments, 'ready')
         tick(LIFETIME)
     except guard.GuardStop:
         mark(arguments, 'stopped')
