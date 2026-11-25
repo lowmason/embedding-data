@@ -2770,3 +2770,99 @@ def test_supervisor_never_imports_polars(guarded):
     top_level_modules = {name.partition('.')[0] for name in json.loads(modules.read_text())}
     assert 'stage9_guard' in top_level_modules
     assert not {'polars', 'embedding_data'} & top_level_modules
+
+
+# The supervisor: further input shapes.
+
+def test_child_output_lands_in_the_control_directory(guarded):
+    control = control_of(guarded)
+    supervise_standin(guarded, 'print-fail', VERIFIED)
+    assert (control / 'child.stdout').read_text() == '{"status": "verified"}\n'
+    assert (control / 'child.stderr').read_text() == guard.FAILURE_LINE + '\n'
+
+
+def test_samples_are_on_disk_while_the_child_runs(guarded):
+    control = control_of(guarded)
+    seen = []
+
+    def free_space():
+        if ready(control):
+            seen[:] = [read_samples(control)]
+        return 40 * GiB if seen and len(seen[0]) >= 2 else TiB
+
+    supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                      data=free_space)
+    assert len(seen[0]) >= 2 and all(set(line) == {'t', 'footprint_max', 'footprint_last',
+                                                  'free'} for line in seen[0])
+
+
+def test_sample_times_count_from_the_child_start(guarded):
+    control = control_of(guarded)
+    counter = itertools.count()
+
+    def free_space():
+        return 40 * GiB if ready(control) else TiB
+
+    supervise_standin(guarded, 'sleep',
+                      limits=quiet_limits(disk_soft_bytes=50 * GiB, disk_interval=5.0),
+                      clock=lambda: 1000.0 + next(counter), data=free_space)
+    assert read_samples(control)[0]['t'] == 1.0
+
+
+def test_max_rss_is_in_bytes(guarded):
+    result = supervise_standin(guarded, 'alloc', str(512 * MiB),
+                               limits=quiet_limits(footprint_bytes=256 * MiB))
+    assert result['max_rss_bytes'] >= 128 * MiB
+
+
+def test_git_state_is_taken_at_launch_and_again_at_exit(guarded):
+    control = control_of(guarded)
+    loose = guarded.repository / 'loose.txt'
+
+    def free_space():
+        if ready(control) and not loose.exists():
+            loose.write_text('loose\n')
+        return 40 * GiB if loose.exists() else TiB
+
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(disk_soft_bytes=50 * GiB),
+                               data=free_space)
+    assert result['launch_git']['porcelain'] == ''
+    assert result['exit_git'] == {'head': result['launch_git']['head'],
+                                  'porcelain': '?? loose.txt\n'}
+
+
+def test_result_start_time_is_the_launch_record_time(guarded):
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    result = supervise_standin(guarded, 'ok', VERIFIED, command='verify')
+    launch = json.loads((control / 'launch.json').read_text())
+    assert result['started_at'] == launch['started_at']
+    assert datetime.fromisoformat(result['started_at']) < datetime.fromisoformat(
+        result['ended_at'])
+
+
+def test_a_failing_supervisor_stops_the_child_cleanly(guarded):
+    '''If a probe fails while the child runs, the supervisor sends SIGTERM before it raises.'''
+    control = control_of(guarded)
+
+    def footprint(pid):
+        if ready(control):
+            raise RuntimeError('the probe failed')
+        return MiB
+
+    try:
+        with pytest.raises(RuntimeError), time_limit():
+            guard.supervise('build', build_options(guarded.data, NEW_RUN), data_dir=guarded.data,
+                            repository=guarded.repository, limits=quiet_limits(),
+                            probes=probes(guarded, footprint=footprint),
+                            child_prefix=[sys.executable, CHILDREN, 'scratch',
+                                          str(guarded.scratch)],
+                            token=guard.TEST_TOKEN)
+        deadline = time.monotonic() + 15
+        while not (control / 'failure.json').exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        kill_children_of(control)
+    assert read_failure(control)['class'].endswith('GuardStop')
+    assert no_part_or_scratch_left(guarded.scratch)
+    assert not (control / 'result.json').exists()
