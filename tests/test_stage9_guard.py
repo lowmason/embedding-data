@@ -3000,3 +3000,60 @@ def test_a_failing_footprint_probe_keeps_an_earlier_stop_reason(guarded):
 def test_a_footprint_probe_that_works_records_no_failure(guarded):
     result = supervise_standin(guarded, 'ok', VERIFIED)
     assert (result['footprint_probe_failures'], result['stop_reason']) == (0, None)
+
+
+# The supervisor: review answers.
+
+@pytest.mark.parametrize('stop', ['disk_hard', 'footprint'])
+def test_a_kill_leaves_the_runs_part_and_scratch(guarded, stop):
+    '''Preflight refuses `<run>.part` and `<run>-scratch-*` before launch, so they appear once
+    the child is ready. After a SIGKILL both stay, contents and all: removal needs the owner.'''
+    control = control_of(guarded)
+    part = guarded.targets / (NEW_RUN + '.part')
+    scratch = guarded.targets / (NEW_RUN + '-scratch-x')
+
+    def placed():
+        if ready(control) and not scratch.exists():
+            part.mkdir()
+            (part / 'inputs.json').write_text('{}\n')
+            scratch.mkdir()
+            (scratch / 'rows.csv').write_text('a,b\n')
+        return scratch.exists()
+
+    if stop == 'disk_hard':
+        result = supervise_standin(guarded, 'sleep',
+                                   limits=quiet_limits(disk_hard_bytes=20 * GiB),
+                                   data=gated(placed, TiB, 10 * GiB))
+    else:
+        result = supervise_standin(
+            guarded, 'sleep',
+            footprint=lambda pid: 25 * GiB if placed() else guard.phys_footprint(pid))
+    assert (result['kill_reason'], result['signal']) == (stop, signal.SIGKILL)
+    assert sorted(path.relative_to(guarded.targets).as_posix()
+                  for path in guarded.targets.rglob('*')) == [
+        NEW_RUN + '-scratch-x', NEW_RUN + '-scratch-x/rows.csv',
+        NEW_RUN + '.part', NEW_RUN + '.part/inputs.json']
+
+
+def test_grace_expiry_after_a_soft_disk_stop_kills(guarded):
+    '''A child that outlasts a soft-disk SIGTERM is killed when the grace period ends.'''
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'stubborn',
+                               limits=quiet_limits(disk_soft_bytes=50 * GiB, grace_seconds=1),
+                               data=gated(lambda: ready(control), TiB, 40 * GiB))
+    assert (result['stop_reason'], result['kill_reason'], result['escalated']) == (
+        'disk_soft', 'grace', True)
+    assert result['signal'] == signal.SIGKILL
+
+
+@pytest.mark.parametrize('run_id', ['_r4', '-r4'])
+def test_a_run_id_must_start_with_a_letter_or_digit(guarded, run_id):
+    before = snapshot(guarded.root)
+    for check in (lambda: guard.preflight('build', run_id, guarded.data, guarded.repository,
+                                          quiet_limits(), probes(guarded),
+                                          child_prefix=started_prefix(guarded)),
+                  lambda: guard.post_checks(run_id, guarded.data)):
+        with pytest.raises(guard.GuardRefusal) as refusal:
+            check()
+        assert refusal.value.reason == 'unsafe run ID'
+    assert snapshot(guarded.root) == before and not guarded.marker.exists()
