@@ -20,6 +20,12 @@ interpreter, because it installs process-wide signal handlers, hooks, `faulthand
 watch thread. Its spec travels in a file, so no token appears on its command line. Only
 `test_live_child_command_line_is_visible` starts a child with `CHILD_TOKEN`, for one `ps` check,
 and kills it at once. Every child is killed in a `finally`, and every wait has a time limit.
+
+The dry run at the end supervises the real `build` and `verify` on the synthetic V12 fixture
+chain. A module-scoped fixture seeds the chain once. The fixture patches reference registries in
+this process, so the child is `tests/stage9_guard_fixture_child.py`, which restores them and then
+calls `run_child` with `TEST_TOKEN`. Each dry-run test runs a real build, and together they take
+about 3 minutes, so `tests/conftest.py` marks them slow.
 '''
 
 import dataclasses
@@ -3057,3 +3063,229 @@ def test_a_run_id_must_start_with_a_letter_or_digit(guarded, run_id):
             check()
         assert refusal.value.reason == 'unsafe run ID'
     assert snapshot(guarded.root) == before and not guarded.marker.exists()
+
+
+# The dry run on the synthetic V12 fixture chain.
+
+FIXTURE_CHILD = str(PROJECT_ROOT / 'tests' / 'stage9_guard_fixture_child.py')
+DRY_RUN_TIME_LIMIT = 1800.0
+TRIGGER_SECONDS = 2.0
+REGISTRY_ATTRIBUTES = ('REGISTRY', 'CT_REGISTRY')
+FIXTURE_REGISTRIES = {
+    ('embedding_data.acs_mapping_references', 'REGISTRY'),
+    ('embedding_data.acs_mapping_references', 'CT_REGISTRY'),
+    ('embedding_data.code_references', 'REGISTRY'),
+    ('embedding_data.geography_references', 'REGISTRY'),
+    ('embedding_data.ipums_references', 'REGISTRY'),
+}
+DRY_LIMITS = {'launch_floor_bytes': 0, 'disk_soft_bytes': 0, 'disk_hard_bytes': 0,
+              'phase_interval': 0.5}
+# A forced disk or deadline stop is seen at the next disk sample, 30 s apart in production.
+FORCED_LIMITS = DRY_LIMITS | {'disk_interval': 0.5}
+DISK_FLOORS = {'disk_soft_bytes': 50 * GiB, 'disk_hard_bytes': 20 * GiB}
+
+
+def registry_state():
+    '''Every `REGISTRY` and `CT_REGISTRY` of each loaded `embedding_data` module, by name.'''
+    return {(name, attribute): getattr(module, attribute)
+            for name, module in sorted(sys.modules.items())
+            if name.startswith('embedding_data.') and module is not None
+            for attribute in REGISTRY_ATTRIBUTES if hasattr(module, attribute)}
+
+
+@pytest.fixture(scope='module')
+def seeded(tmp_path_factory):
+    '''The synthetic V12 chain through the Stage 8 mapping, seeded once for the module.
+
+    The chain's registry patches hold only in this process, so their values go to a pickle for
+    the fixture child, and the patches end before the tests run. The data root also holds
+    stand-ins of the preserved r1 to r3 paths, so `preserved_equal` compares real entries, and
+    the teardown checks that no dry run changed them. The pickle and the clean throwaway
+    repository lie outside the data root.
+    '''
+    import pickle
+
+    from acs_target_fixtures import authenticated_mapping, prepare_target_delivery
+
+    root = tmp_path_factory.mktemp('guard-dry-run')
+    with pytest.MonkeyPatch.context() as patch:
+        fixture = authenticated_mapping(root, patch, prepare_acs=prepare_target_delivery)
+        state = registry_state()
+    assert FIXTURE_REGISTRIES <= set(state)
+    state_pickle = root / 'registries.pickle'
+    state_pickle.write_bytes(pickle.dumps(state))
+    data_dir = Path(fixture['data_dir'])
+    write_tree(data_dir / guard.TARGETS_PATH, OLD_TARGET_FILES)
+    write_tree(data_dir / guard.CONTROLS_PATH, OLD_CONTROL_FILES)
+    preserved = guard.preserved_inventory(data_dir)
+    assert preserved
+    yield SimpleNamespace(data_dir=data_dir, targets=data_dir / guard.TARGETS_PATH,
+                          request=fixture['request'],
+                          mapping_pin=fixture['mapping_outputs_sha256'],
+                          state_pickle=state_pickle,
+                          repository=make_repository(root / 'repository'))
+    assert guard.preserved_inventory(data_dir) == preserved
+
+
+def dry_build_options(seeded, run_id):
+    request = seeded.request
+    return [run_id, '--data-dir', str(seeded.data_dir), '--mapping-run', 'mapping',
+            '--mapping-outputs-sha256', seeded.mapping_pin,
+            '--codes-run', request.codes_run,
+            '--codes-outputs-sha256', request.codes_outputs_sha256,
+            '--geography-run', request.geography_run,
+            '--geography-outputs-sha256', request.geography_outputs_sha256,
+            '--ipums-run', request.ipums_run,
+            '--ipums-outputs-sha256', request.ipums_outputs_sha256,
+            '--ipums-references-sha256', request.ipums_references_receipt_sha256]
+
+
+def dry_verify_options(seeded, run_id, pin):
+    return [run_id, '--data-dir', str(seeded.data_dir), '--mapping-run', 'mapping',
+            '--mapping-outputs-sha256', seeded.mapping_pin, '--outputs-sha256', pin]
+
+
+def dry_free(seeded, data):
+    '''A `free_bytes` probe: `data` (a value or a callable) on the data root, 1 TiB on temp.'''
+    def free(path):
+        if Path(path) == seeded.data_dir:
+            return data() if callable(data) else data
+        if Path(path) == TEMP:
+            return TiB
+        raise AssertionError('free space asked for an unwatched path')
+    return free
+
+
+def supervise_dry(seeded, command, options, *, limits=None, data=TiB, footprint=None,
+                  clock=None):
+    '''Supervise the fixture child on the seeded root, and kill what is left of it afterwards.'''
+    control = guard.control_directory(seeded.data_dir, options[0], command)
+    try:
+        with time_limit(DRY_RUN_TIME_LIMIT):
+            return guard.supervise(
+                command, options, data_dir=seeded.data_dir, repository=seeded.repository,
+                limits=limits or guard.Limits(**DRY_LIMITS),
+                probes=guard.Probes(footprint or guard.phys_footprint, dry_free(seeded, data),
+                                    clock or time.monotonic),
+                child_prefix=[sys.executable, FIXTURE_CHILD, str(seeded.state_pickle)],
+                token=guard.TEST_TOKEN)
+    finally:
+        kill_children_of(control)
+
+
+def scratch_files(seeded, run_id):
+    '''The regular files under the run's `<run>-scratch-*` directories, relative to targets.'''
+    found = []
+    for top in seeded.targets.glob(run_id + '-scratch-*'):
+        for current, _, names in os.walk(top):
+            found += [Path(current, name).relative_to(seeded.targets).as_posix()
+                      for name in names if Path(current, name).is_file()]
+    return sorted(found)
+
+
+class ScratchTrigger:
+    '''Turns on once the run's `.part` has existed for `TRIGGER_SECONDS` and its scratch holds a
+    regular file, and stays on.
+
+    The build makes `.part` and its scratch first, and its input evidence then writes the
+    decompressed raw CSV into the scratch: the scratch that r1 left behind. At `.part` plus
+    `TRIGGER_SECONDS` alone, the stop landed in input selection with an empty scratch. `files`
+    keeps what the trigger saw. A clean stop removes both paths again, and the latch keeps the
+    forced value from turning back.
+    '''
+
+    def __init__(self, seeded, run_id):
+        self.seeded, self.run_id = seeded, run_id
+        self.part = seeded.targets / (run_id + '.part')
+        self.seen, self.on, self.files = None, False, []
+
+    def __call__(self):
+        if not self.on:
+            if self.seen is None:
+                if self.part.exists():
+                    self.seen = time.monotonic()
+            elif time.monotonic() - self.seen >= TRIGGER_SECONDS:
+                self.files = scratch_files(self.seeded, self.run_id)
+                self.on = bool(self.files)
+        return self.on
+
+
+def forced_stop(seeded, run_id, stop):
+    '''Build `run_id` with one probe flipped past its limit once the trigger turns on.
+
+    The footprint probe runs every tick, so it polls the trigger for every stop: the disk
+    probes and the deadline check run only at disk samples. Returns the result and the trigger.
+    '''
+    trigger = ScratchTrigger(seeded, run_id)
+
+    def footprint(pid):
+        return 25 * GiB if trigger() and stop == 'footprint' else guard.phys_footprint(pid)
+
+    forced = {
+        'disk_soft': {'limits': FORCED_LIMITS | DISK_FLOORS,
+                      'data': gated(trigger, TiB, 40 * GiB)},
+        'disk_hard': {'limits': FORCED_LIMITS | DISK_FLOORS,
+                      'data': gated(trigger, TiB, 10 * GiB)},
+        'deadline': {'limits': FORCED_LIMITS, 'clock': jumping_clock(trigger, 49 * 3600)},
+        'footprint': {'limits': FORCED_LIMITS},
+    }[stop]
+    result = supervise_dry(seeded, 'build', dry_build_options(seeded, run_id),
+                           limits=guard.Limits(**forced.pop('limits')), footprint=footprint,
+                           **forced)
+    return result, trigger
+
+
+def assert_post_checks(seeded, run_id):
+    '''The raw manifest starts with its bytes from the run's `launch.json`, and r1 to r3 hold.'''
+    checks = guard.post_checks(run_id, seeded.data_dir)
+    assert checks['prefix_equal'] and not checks['names_written_path']
+    assert checks['preserved_equal']
+
+
+def stopped_inside_the_build(result):
+    return any(guard.PACKAGE_PATH_PART in frame['file'] for frame in result['failure']['frames'])
+
+
+def test_dry_run_guarded_build_and_verify(seeded):
+    run_id = 'dry_r1'
+    run_dir = seeded.targets / run_id
+    built = supervise_dry(seeded, 'build', dry_build_options(seeded, run_id))
+    assert built['ok'] is True and built['bundle']['files'] == 11
+    assert built['outputs_sha256'] == sha256_of(run_dir / 'outputs.json')
+    assert built['peak_footprint_bytes'] > 0 and built['max_rss_bytes'] > 0
+    assert (built['stop_reason'], built['signal'], built['failure']) == (None, None, None)
+    assert {path.name for path in seeded.targets.glob(run_id + '*')} == {run_id}
+    checked = supervise_dry(seeded, 'verify',
+                            dry_verify_options(seeded, run_id, built['outputs_sha256']))
+    assert checked['ok'] is True and checked['verify_status'] == 'verified'
+    assert_post_checks(seeded, run_id)
+
+
+@pytest.mark.parametrize('stop', ['disk_soft', 'deadline'])
+def test_dry_run_soft_stop_leaves_no_scratch(seeded, stop):
+    run_id = 'dry_soft_' + stop
+    result, trigger = forced_stop(seeded, run_id, stop)
+    assert trigger.files   # the stop landed with the scratch populated
+    assert result['stop_reason'] == stop and result['signal'] is None
+    assert (result['exit_status'], result['kill_reason']) == (2, None)
+    assert result['failure']['class'].endswith('GuardStop')
+    assert stopped_inside_the_build(result)
+    assert not list(seeded.targets.glob(run_id + '*'))   # no final, .part or -scratch-*
+    assert result['last_phase']['innermost_embedding_data'] is not None
+    assert_post_checks(seeded, run_id)
+
+
+@pytest.mark.parametrize('stop', ['footprint', 'disk_hard'])
+def test_dry_run_hard_stop_leaves_only_sigkill_paths(seeded, stop):
+    run_id = 'dry_hard_' + stop
+    result, trigger = forced_stop(seeded, run_id, stop)
+    assert trigger.files   # the stop landed with the scratch populated
+    assert result['signal'] == signal.SIGKILL and result['stop_reason'] == stop
+    assert (result['kill_reason'], result['escalated'], result['failure']) == (stop, False, None)
+    names = {path.name for path in seeded.targets.glob(run_id + '*')}
+    scratch = {name for name in names if name.startswith(run_id + '-scratch-')}
+    assert names == {run_id + '.part'} | scratch and len(scratch) == 1
+    assert scratch_files(seeded, run_id)   # the killed build's scratch keeps its files
+    assert not (seeded.targets / run_id).exists()
+    assert result['last_phase']['innermost_embedding_data'] is not None
+    assert_post_checks(seeded, run_id)

@@ -39,6 +39,14 @@ SLOW_TESTS = frozenset({
     # serial coverage run of the 51 test functions that main does not have.
     'tests/test_acs_target_assembly_spill.py::'
     'test_complete_write_validates_assembled_tables_from_single_files',
+    # Stage 9 guard dry run: the real build, and verify, in a guarded child on the synthetic V12
+    # chain, which the module seeds once (7.9 s). Serially on 2026-11-25: 108 s for the build
+    # and verify, about 12 s for each of the four forced stops, 179 s for all five. The forced
+    # stops are under 60 s, but each runs a real build. Parametrized tests are listed by base
+    # name.
+    'tests/test_stage9_guard.py::test_dry_run_guarded_build_and_verify',
+    'tests/test_stage9_guard.py::test_dry_run_soft_stop_leaves_no_scratch',
+    'tests/test_stage9_guard.py::test_dry_run_hard_stop_leaves_only_sigkill_paths',
 })
 
 
