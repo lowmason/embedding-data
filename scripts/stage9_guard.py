@@ -917,7 +917,9 @@ def _watch(pid: int, control: Path, data_dir: Path, temp: Path, limits: Limits,
     A footprint probe that raises `OSError` counts as a failure. `FOOTPRINT_PROBE_LIMIT`
     failures in a row, with no SIGTERM sent yet, send SIGTERM with the stop reason
     `footprint_probe`, and the grace period follows as for any SIGTERM. A success resets the
-    run. A failure right after the child exits is reaped on the next tick.
+    run. A failure right after the child exits is reaped on the next tick. Known limit: after
+    a `footprint_probe` stop the footprint probe is failing, so the footprint limit cannot
+    act during the grace period. Only the hard-disk floor and the grace SIGKILL hold.
     '''
     stop_reason = kill_reason = term_at = peak = None
     killed = escalated = False
