@@ -1,22 +1,33 @@
-'''The Stage 9 guard (`scripts/stage9_guard.py`): measurement primitives.
+'''The Stage 9 guard (`scripts/stage9_guard.py`): measurement primitives and the guarded child.
 
-Every data root, manifest, phase log and git repository is synthetic and lives under
-`tmp_path`. No test reads the real host's free space: `free_bytes` runs against a fake
-`os.statvfs`. The memory tests start short `python -c` children whose command lines match no
-part of the Stage 9 `pgrep` pattern, and every child is killed in a `finally`. Git helpers drop
-git's repository-local variables, because the commit hook runs these tests with
-`GIT_INDEX_FILE` set to this worktree's index.
+Every data root, manifest, phase log, control directory and git repository is synthetic and
+lives under `tmp_path`. No test reads the real host's free space: `free_bytes` runs against a
+fake `os.statvfs`. Git helpers drop git's repository-local variables, because the commit hook
+runs these tests with `GIT_INDEX_FILE` set to this worktree's index.
+
+Children: the memory tests start short `python -c` children, the child tests start the stand-ins
+of `tests/stage9_guard_children.py` with `TEST_TOKEN`, and `run_child` runs only in a fresh
+interpreter, because it installs process-wide signal handlers, hooks, `faulthandler` dumps and a
+watch thread. Its spec travels in a file, so no token appears on its command line. Only
+`test_live_child_command_line_is_visible` starts a child with `CHILD_TOKEN`, for one `ps` check,
+and kills it at once. Every child is killed in a `finally`, and every wait has a time limit.
 '''
 
+import errno
 import hashlib
 import json
 import os
+import re
 import select
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+from collections import namedtuple
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +40,10 @@ import stage9_guard as guard  # noqa: E402
 
 MiB = 1024 ** 2
 NEW_RUN = 'stage9_acs_targets_20261124_r4'
+CHILDREN = str(PROJECT_ROOT / 'tests' / 'stage9_guard_children.py')
+GUARD_SCRIPT = str(PROJECT_ROOT / 'scripts' / 'stage9_guard.py')
+SENTINEL = 'SENTINEL-4f1c-value'
+FAILURE_KEYS = {'class', 'errno', 'frames', 'chain'}
 
 
 # Shared helpers.
@@ -664,3 +679,841 @@ def test_last_phase_reads_a_real_faulthandler_dump(tmp_path):
         'file': str(module), 'line': sleep_line, 'function': 'derive_tables'}
     assert result['frames'][0] == result['innermost_embedding_data']
     assert result['frames'][-1]['function'] == '<module>'
+
+
+# The guarded child: shared helpers.
+
+Outcome = namedtuple('Outcome', 'code stdout stderr modules')
+
+
+@contextmanager
+def child_process(argv, **options):
+    '''Start `argv` and kill it on the way out, whatever the test did.'''
+    process = subprocess.Popen(argv, **options)
+    try:
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+def wait_for(condition, process, timeout=30.0):
+    '''Poll `condition` until it holds. Fail at once if `process` exits first.'''
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert process.poll() is None, 'the child exited before the condition held'
+        assert time.monotonic() < deadline, 'the condition did not hold in time'
+        time.sleep(0.02)
+
+
+def control_directory(tmp_path):
+    control = tmp_path / 'control'
+    control.mkdir()
+    return control
+
+
+def read_failure(control):
+    return json.loads((control / 'failure.json').read_text())
+
+
+def standin_argv(control, mode, *arguments, token=None):
+    '''A stand-in's argv: its mode and arguments, then the guard's child argv.'''
+    return guard.child_argv([sys.executable, CHILDREN, mode, *arguments], 'build', ['r4'],
+                            control_dir=control, repository=control, parent_pid=os.getpid(),
+                            phase_interval=60.0, token=token or guard.TEST_TOKEN)
+
+
+def no_scratch_left(directory):
+    return not (directory / 'x.part').exists() and list(directory.glob('tmp*')) == []
+
+
+@pytest.fixture
+def child_root(tmp_path):
+    '''A control directory and, beside it, a clean git repository.'''
+    return SimpleNamespace(tmp=tmp_path, control=control_directory(tmp_path),
+                           repository=make_repository(tmp_path / 'repository'))
+
+
+def run_child_argv(root, *, token, parent_pid=None, phase_interval=60.0):
+    '''`run_child`'s argv: everything after `child` in the guard's child argv.'''
+    argv = guard.child_argv([], 'build', ['r4', '--data-dir', str(root.tmp / 'data')],
+                            control_dir=root.control, repository=root.repository,
+                            parent_pid=os.getpid() if parent_pid is None else parent_pid,
+                            phase_interval=phase_interval, token=token)
+    assert argv[0] == 'child'
+    return argv[1:]
+
+
+RUN_CHILD = """
+import faulthandler
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import stage9_guard as guard
+
+spec = json.loads(Path(sys.argv[2]).read_text())
+step = spec['operation']
+fatal = []
+
+
+def tick(seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+def recurse(depth):
+    return depth if depth < 1 else recurse(depth - 1) + 1
+
+
+def operation():
+    if step['kind'] == 'result':
+        return step['value']
+    if step['kind'] == 'nan':
+        return {'value': float('nan')}
+    if step['kind'] == 'sleep':
+        Path(step['ready']).write_text('')
+        tick(step['seconds'])
+        return {'slept': step['seconds']}
+    if step['kind'] == 'busy':
+        deadline = time.monotonic() + step['seconds']
+        while time.monotonic() < deadline:
+            recurse(30)
+        return {'busy': step['seconds']}
+    if step['kind'] == 'fatal':
+        os.kill(os.getpid(), signal.SIGSEGV)
+        tick(0.2)
+        return {'fatal_signals': fatal, 'faulthandler': faulthandler.is_enabled()}
+    Path(step['marker']).write_text('called')
+    raise AssertionError('the operation ran')
+
+
+# faulthandler chains to this handler after its dump, so a signalled SIGSEGV does not crash.
+signal.signal(signal.SIGSEGV, lambda number, frame: fatal.append(number))
+if step is not None:
+    guard.parse_operation = lambda command, options: operation
+code = guard.run_child(spec['argv'], expected_token=spec['expected_token'])
+Path(spec['modules']).write_text(json.dumps(sorted(sys.modules)))
+if spec['settle']:
+    log = guard.parse_child_argv(spec['argv']).control_dir / 'phase.log'
+    sizes = [log.stat().st_size]
+    time.sleep(spec['settle'])
+    sizes.append(log.stat().st_size)
+    Path(spec['sizes']).write_text(json.dumps(sizes))
+sys.exit(code)
+"""
+
+
+@contextmanager
+def child_driver(root, argv, *, expected_token, operation, settle=0.0):
+    '''Run `run_child(argv, expected_token=...)` in a fresh interpreter.
+
+    `operation` replaces `parse_operation`'s closure: `None` keeps the real one. With `settle`,
+    the driver records the phase log's size when `run_child` returns and `settle` seconds later
+    in `sizes.json`.
+    '''
+    spec = root.tmp / 'driver.json'
+    spec.write_text(json.dumps({'argv': argv, 'expected_token': expected_token,
+                                'operation': operation,
+                                'modules': str(root.tmp / 'modules.json'),
+                                'settle': settle, 'sizes': str(root.tmp / 'sizes.json')}))
+    with child_process([sys.executable, '-I', '-c', RUN_CHILD, SCRIPTS, str(spec)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        yield process
+
+
+def run_driver(root, argv, *, expected_token, operation, settle=0.0):
+    with child_driver(root, argv, expected_token=expected_token, operation=operation,
+                      settle=settle) as process:
+        stdout, stderr = process.communicate(timeout=60)
+    modules = root.tmp / 'modules.json'
+    return Outcome(process.returncode, stdout, stderr,
+                   json.loads(modules.read_text()) if modules.exists() else None)
+
+
+def loud(root):
+    '''An operation that records that it ran and then fails.'''
+    return {'kind': 'loud', 'marker': str(root.tmp / 'called')}
+
+
+def package_modules(modules):
+    return [name for name in modules
+            if name == 'embedding_data' or name.startswith('embedding_data.')]
+
+
+# The guarded child: tokens, argv and the pgrep pattern.
+
+def test_child_tokens_and_pgrep_pattern():
+    assert guard.CHILD_TOKEN == 'embedding_data.acs_targets'
+    assert guard.TEST_TOKEN == 'stage9_guard_test_child'
+    assert guard.PGREP_PATTERN == (
+        r'embedding_data\.acs_targets|stage9_independent|reconcile_stage9')
+    assert re.search(guard.PGREP_PATTERN, guard.CHILD_TOKEN)
+    assert re.search(guard.PGREP_PATTERN, guard.TEST_TOKEN) is None
+    assert guard.FAILURE_LINE == 'ACS target validation failed.'
+
+
+def test_child_argv_matches_pgrep_pattern(tmp_path):
+    argv = guard.child_argv(['/venv/bin/python', 'scripts/stage9_guard.py'], 'build',
+                            ['r4', '--data-dir', str(tmp_path)], control_dir=tmp_path,
+                            repository=tmp_path, parent_pid=1, phase_interval=60.0)
+    assert re.search(guard.PGREP_PATTERN, ' '.join(argv))
+    test_argv = guard.child_argv(['/venv/bin/python', 'scripts/stage9_guard.py'], 'build',
+                                 ['r4', '--data-dir', str(tmp_path)], control_dir=tmp_path,
+                                 repository=tmp_path, parent_pid=1, phase_interval=60.0,
+                                 token=guard.TEST_TOKEN)
+    assert not re.search(guard.PGREP_PATTERN, ' '.join(test_argv))
+
+
+def test_child_argv_layout_and_its_inverse():
+    argv = guard.child_argv(['/venv/bin/python', 'scripts/stage9_guard.py'], 'verify',
+                            ['r4', '--data-dir', '/data', '--outputs-sha256', 'a' * 64],
+                            control_dir=Path('/data/c'), repository=Path('/repo'),
+                            parent_pid=4321, phase_interval=0.5)
+    assert argv == [
+        '/venv/bin/python', 'scripts/stage9_guard.py', 'child', 'embedding_data.acs_targets',
+        'verify', 'r4', '--data-dir', '/data', '--outputs-sha256', 'a' * 64,
+        '--control-dir', '/data/c', '--repository', '/repo', '--parent-pid', '4321',
+        '--phase-interval', '0.5',
+    ]
+    parsed = guard.parse_child_argv(argv[3:])
+    assert (parsed.token, parsed.command, parsed.options) == (
+        'embedding_data.acs_targets', 'verify',
+        ['r4', '--data-dir', '/data', '--outputs-sha256', 'a' * 64])
+    assert (parsed.control_dir, parsed.repository, parsed.parent_pid, parsed.phase_interval) == (
+        Path('/data/c'), Path('/repo'), 4321, 0.5)
+
+
+def test_parse_child_argv_refuses_a_malformed_tail():
+    good = guard.child_argv([], 'build', ['r4'], control_dir=Path('/c'), repository=Path('/r'),
+                            parent_pid=7, phase_interval=1.0)[1:]
+    assert guard.parse_child_argv(good).options == ['r4']
+    swapped = list(good)
+    swapped[3], swapped[5] = swapped[5], swapped[3]
+    bad_pid = list(good)
+    bad_pid[-3] = 'seven'
+    for argv in ([], good[:2], good[:-1], good[:-2], swapped, bad_pid):
+        with pytest.raises(guard.ChildOptionError):
+            guard.parse_child_argv(argv)
+
+
+def test_live_child_command_line_is_visible(tmp_path):
+    '''The only test child with `CHILD_TOKEN`: one `ps` check, then it is killed at once.'''
+    control = control_directory(tmp_path)
+    argv = guard.child_argv([sys.executable, CHILDREN, 'sleep'], 'build', ['r4'],
+                            control_dir=control, repository=control, parent_pid=os.getpid(),
+                            phase_interval=60.0)
+    assert argv[3:5] == ['child', guard.CHILD_TOKEN]
+    with child_process(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        command = subprocess.check_output(['ps', '-o', 'command=', '-p', str(proc.pid)],
+                                          text=True, timeout=30)
+    assert re.search(guard.PGREP_PATTERN, command)
+
+
+# The guarded child: exception classes and the failure record.
+
+def test_guard_stop_escapes_except_exception():
+    assert not issubclass(guard.GuardStop, Exception)
+    assert issubclass(guard.GuardStop, BaseException)
+    assert issubclass(guard.DirtyWorktree, Exception)
+
+
+def raise_disk_full():
+    def write_rows():
+        raise OSError(errno.ENOSPC, SENTINEL)
+    write_rows()
+
+
+def test_failure_record_keeps_errno(tmp_path):
+    try:
+        raise_disk_full()
+    except OSError as error:
+        record = guard.failure_record(error)
+    assert record['errno'] == errno.ENOSPC
+    assert record['class'] == 'builtins.OSError'
+    assert SENTINEL not in json.dumps(record)
+
+
+def test_failure_record_lists_frames_outermost_first():
+    try:
+        raise_disk_full()
+    except OSError as error:
+        record = guard.failure_record(error)
+    here = test_failure_record_lists_frames_outermost_first.__code__.co_firstlineno + 2
+    called = raise_disk_full.__code__.co_firstlineno + 3
+    assert set(record) == FAILURE_KEYS
+    assert record['frames'] == [
+        {'file': __file__, 'line': here,
+         'function': 'test_failure_record_lists_frames_outermost_first'},
+        {'file': __file__, 'line': called, 'function': 'raise_disk_full'},
+        {'file': __file__, 'line': called - 1, 'function': 'write_rows'},
+    ]
+    assert record['chain'] == []
+
+
+def test_failure_record_follows_cause_then_context():
+    try:
+        try:
+            try:
+                raise KeyError(SENTINEL)
+            except KeyError:
+                raise OSError(errno.EIO, SENTINEL)
+        except OSError as error:
+            raise ValueError(SENTINEL) from error
+    except ValueError as error:
+        record = guard.failure_record(error)
+    assert record['class'] == 'builtins.ValueError'
+    assert record['errno'] is None
+    assert record['chain'] == ['builtins.OSError', 'builtins.KeyError']
+    assert SENTINEL not in json.dumps(record)
+
+
+def test_failure_record_prefers_the_cause_and_honours_from_none():
+    try:
+        try:
+            raise KeyError(SENTINEL)
+        except KeyError:
+            raise ValueError(SENTINEL) from TypeError(SENTINEL)
+    except ValueError as error:
+        assert guard.failure_record(error)['chain'] == ['builtins.TypeError']
+    try:
+        try:
+            raise KeyError(SENTINEL)
+        except KeyError:
+            raise ValueError(SENTINEL) from None
+    except ValueError as error:
+        assert guard.failure_record(error)['chain'] == []
+
+
+def test_failure_record_stops_at_a_context_cycle():
+    first, second = ValueError(SENTINEL), KeyError(SENTINEL)
+    first.__context__ = second
+    second.__context__ = first
+    assert guard.failure_record(first)['chain'] == ['builtins.KeyError']
+
+
+class Unprintable(Exception):
+    def __str__(self):
+        raise AssertionError('the message was read')
+
+    def __repr__(self):
+        raise AssertionError('the representation was read')
+
+
+class CarriesErrno(Exception):
+    errno = errno.ENOSPC
+
+
+def test_failure_record_never_reads_the_message():
+    try:
+        raise Unprintable(SENTINEL)
+    except Unprintable as error:
+        record = guard.failure_record(error)
+    assert record['class'].endswith('.Unprintable')
+    assert SENTINEL not in json.dumps(record)
+
+
+def test_failure_record_errno_is_an_int_or_none():
+    assert guard.failure_record(OSError(SENTINEL))['errno'] is None
+    text_errno = guard.failure_record(OSError(SENTINEL, SENTINEL))
+    assert text_errno['errno'] is None and SENTINEL not in json.dumps(text_errno)
+    assert guard.failure_record(CarriesErrno(SENTINEL))['errno'] is None
+    missing = guard.failure_record(FileNotFoundError(errno.ENOENT, SENTINEL))
+    assert (missing['class'], missing['errno']) == ('builtins.FileNotFoundError', errno.ENOENT)
+    assert missing['frames'] == []
+
+
+# The guarded child: operation options and the CLI call.
+
+def build_options(data_dir):
+    return ['r4', '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
+            '--mapping-outputs-sha256', '1' * 64, '--codes-run', 'stage4_c',
+            '--codes-outputs-sha256', '2' * 64, '--geography-run', 'stage5_g',
+            '--geography-outputs-sha256', '3' * 64, '--ipums-run', 'stage7_i',
+            '--ipums-outputs-sha256', '4' * 64, '--ipums-references-sha256', '5' * 64]
+
+
+def verify_options(data_dir):
+    return ['r4', '--data-dir', str(data_dir), '--mapping-run', 'stage8_m',
+            '--mapping-outputs-sha256', '1' * 64, '--outputs-sha256', '6' * 64]
+
+
+def guard_option_names(command):
+    return {action.option_strings[0] if action.option_strings else action.dest
+            for action in guard.operation_parser(command)._actions}
+
+
+def test_child_options_match_cli():
+    import typer
+
+    from embedding_data import acs_targets
+    group = typer.main.get_command(acs_targets.app)
+    for name in ('build', 'verify'):
+        cli = {p.opts[0] for p in group.commands[name].params}
+        assert guard_option_names(name) == cli   # read from parse_operation's parser
+
+
+def test_child_makes_the_cli_call(monkeypatch, cli_runner, data_directory):
+    from embedding_data import acs_target_bundle, acs_targets
+    calls = []
+
+    def recorder(name, response):
+        def record(*args, **kwargs):
+            calls.append((name, args, kwargs))
+            return response
+        return record
+
+    monkeypatch.setattr(acs_target_bundle, 'build', recorder(
+        'build', {'run_id': 'r', 'directory': 'd', 'outputs_sha256': 'a' * 64}))
+    monkeypatch.setattr(acs_target_bundle, 'verify_bundle', recorder(
+        'verify_bundle', {'status': 'verified'}))
+    for command, options in (('build', build_options(data_directory)),
+                             ('verify', verify_options(data_directory))):
+        calls.clear()
+        result = cli_runner.invoke(acs_targets.app, [command, *options])
+        assert result.exit_code == 0
+        recorded_cli_calls = list(calls)
+        calls.clear()
+        response = guard.parse_operation(command, options)()
+        recorded_guard_calls = list(calls)
+        assert len(recorded_cli_calls) == 1
+        assert recorded_cli_calls == recorded_guard_calls   # positional and keyword
+        assert result.stdout == json.dumps(response, sort_keys=True, allow_nan=False) + '\n'
+
+
+def test_child_options_are_all_required(capsys, tmp_path):
+    for command, options in (('build', build_options(tmp_path)),
+                             ('verify', verify_options(tmp_path))):
+        guard.parse_operation(command, options)
+        for index in range(1, len(options), 2):
+            with pytest.raises(guard.ChildOptionError):
+                guard.parse_operation(command, options[:index] + options[index + 2:])
+        with pytest.raises(guard.ChildOptionError):
+            guard.parse_operation(command, options[1:])
+    assert capsys.readouterr() == ('', '')
+
+
+def test_child_options_refuse_abbreviations_extras_and_other_commands(capsys, tmp_path):
+    options = verify_options(tmp_path)
+    abbreviated = list(options)
+    abbreviated[abbreviated.index('--outputs-sha256')] = '--outputs'
+    for argv in (abbreviated, options + ['--extra', SENTINEL], options + [SENTINEL]):
+        with pytest.raises(guard.ChildOptionError):
+            guard.parse_operation('verify', argv)
+    for command in ('compare-runs', 'child'):
+        with pytest.raises(guard.ChildOptionError):
+            guard.parse_operation(command, options)
+    assert capsys.readouterr() == ('', '')
+
+
+def test_child_main_expects_the_child_token(monkeypatch):
+    calls = []
+
+    def record(argv, *, expected_token):
+        calls.append((argv, expected_token))
+        return 7
+
+    monkeypatch.setattr(guard, 'run_child', record)
+    assert guard.child_main(['a', 'b']) == 7
+    assert calls == [(['a', 'b'], guard.CHILD_TOKEN)]
+
+
+# The guarded child: run_child in a fresh interpreter.
+
+def test_run_child_refuses_a_wrong_token(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.CHILD_TOKEN, operation=loud(child_root))
+    assert outcome.code == 2
+
+
+def test_wrong_token_is_recorded_before_any_import(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.CHILD_TOKEN, operation=loud(child_root))
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert read_failure(child_root.control)['class'] == 'stage9_guard.WrongChildToken'
+    assert not (child_root.tmp / 'called').exists()
+    assert package_modules(outcome.modules) == []
+
+
+def test_child_refuses_dirty_repository(child_root):
+    (child_root.repository / 'loose.txt').write_text('loose\n')
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN, operation=loud(child_root))
+    assert outcome.code == 2
+    failure = read_failure(child_root.control)
+    assert failure['class'].endswith('DirtyWorktree')
+    assert not (child_root.tmp / 'called').exists()
+    assert package_modules(outcome.modules) == []
+
+
+def test_run_child_prints_the_sorted_response(child_root):
+    value = {'b': [1, 2.5, None], 'a': {'z': 'x', 'y': True}}
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'result', 'value': value})
+    assert outcome.code == 0
+    assert outcome.stdout == json.dumps(value, sort_keys=True, allow_nan=False) + '\n'
+    assert guard.FAILURE_LINE not in outcome.stderr
+    assert not (child_root.control / 'failure.json').exists()
+    assert 'embedding_data.acs_target_bundle' in outcome.modules
+
+
+def test_run_child_refuses_a_nan_response(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN, operation={'kind': 'nan'})
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert read_failure(child_root.control)['class'] == 'builtins.ValueError'
+
+
+def test_run_child_without_child_options_writes_no_record(child_root):
+    outcome = run_driver(child_root, [guard.TEST_TOKEN, 'build', 'r4'],
+                         expected_token=guard.TEST_TOKEN, operation=loud(child_root))
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert list(child_root.tmp.rglob('failure.json')) == []
+    assert not (child_root.tmp / 'called').exists()
+
+
+def test_sigterm_during_the_operation_stops_cleanly(child_root):
+    ready = child_root.tmp / 'operation-ready'
+    with child_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                      expected_token=guard.TEST_TOKEN,
+                      operation={'kind': 'sleep', 'seconds': 30, 'ready': str(ready)}) as proc:
+        wait_for(ready.exists, proc, timeout=60)
+        proc.send_signal(signal.SIGTERM)
+        stdout, stderr = proc.communicate(timeout=60)
+    assert (proc.returncode, stdout, stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    failure = read_failure(child_root.control)
+    assert failure['class'] == 'stage9_guard.GuardStop'
+    assert 'operation' in [frame['function'] for frame in failure['frames']]
+
+
+def test_run_child_watches_the_named_parent(child_root):
+    '''pid 1 is never the driver's parent, so the watch stops the child at its first look.'''
+    ready = child_root.tmp / 'operation-ready'
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN,
+                                                    parent_pid=1),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'sleep', 'seconds': 20, 'ready': str(ready)})
+    assert (outcome.code, outcome.stdout) == (2, '')
+    assert read_failure(child_root.control)['class'] == 'stage9_guard.GuardStop'
+
+
+def test_run_child_dumps_phases_into_the_control_directory(child_root):
+    ready = child_root.tmp / 'operation-ready'
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN,
+                                                    phase_interval=0.2),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'sleep', 'seconds': 1.0, 'ready': str(ready)})
+    assert outcome.code == 0
+    log = child_root.control / 'phase.log'
+    text = log.read_text()
+    assert text.count('Phase dump after ') >= 2
+    assert re.search(r'File "<string>", line \d+ in operation', text)
+    assert 'Phase dump' not in outcome.stderr
+    last = guard.last_phase(log)['frames']
+    assert last[-1]['function'] == '<module>'
+    assert 'dump' not in [frame['function'] for frame in last]
+
+
+def test_phase_dumps_survive_busy_python_code(child_root):
+    '''`faulthandler.dump_traceback_later` hangs here: its watchdog reads running frames.'''
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN,
+                                                    phase_interval=0.002),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'busy', 'seconds': 1.0})
+    assert (outcome.code, outcome.stdout) == (0, '{"busy": 1.0}\n')
+    assert (child_root.control / 'phase.log').read_text().count('Phase dump after ') >= 10
+
+
+def test_phase_dumps_stop_when_the_run_ends(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN,
+                                                    phase_interval=0.05),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'busy', 'seconds': 0.5}, settle=0.5)
+    assert outcome.code == 0
+    before, after = json.loads((child_root.tmp / 'sizes.json').read_text())
+    assert before > 0 and after == before
+
+
+def test_run_child_sends_fatal_errors_to_the_phase_log(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN, operation={'kind': 'fatal'})
+    assert outcome.code == 0
+    assert json.loads(outcome.stdout) == {'fatal_signals': [signal.SIGSEGV],
+                                          'faulthandler': True}
+    text = (child_root.control / 'phase.log').read_text()
+    assert 'Fatal Python error: Segmentation fault' in text
+    assert re.search(r'File "<string>", line \d+ in operation', text)
+    assert 'Fatal Python error' not in outcome.stderr
+
+
+def test_script_dispatches_child_to_child_main(child_root):
+    argv = run_child_argv(child_root, token=guard.TEST_TOKEN)
+    completed = subprocess.run([sys.executable, GUARD_SCRIPT, 'child', *argv],
+                               capture_output=True, text=True, timeout=120)
+    assert (completed.returncode, completed.stdout, completed.stderr) == (
+        2, '', guard.FAILURE_LINE + '\n')
+    assert read_failure(child_root.control)['class'] == '__main__.WrongChildToken'
+
+
+def test_script_without_a_command_prints_usage():
+    completed = subprocess.run([sys.executable, GUARD_SCRIPT], capture_output=True, text=True,
+                               timeout=60)
+    assert completed.returncode == 2
+    assert completed.stdout == '' and completed.stderr.startswith('usage: ')
+
+
+# The guarded child: the stop handler and the quiet hooks.
+
+STOP_ONCE = """
+import os
+import signal
+import sys
+import time
+
+sys.path.insert(0, sys.argv[1])
+import stage9_guard as guard
+
+guard.install_stop_handler()
+stops = 0
+for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGTERM, signal.SIGINT,
+               signal.SIGHUP, signal.SIGTERM):
+    try:
+        os.kill(os.getpid(), number)
+        for _ in range(10):
+            time.sleep(0.01)
+    except guard.GuardStop:
+        stops += 1
+print(stops, flush=True)
+"""
+
+
+def test_stop_handler_raises_once_and_ignores_every_later_signal():
+    completed = subprocess.run([sys.executable, '-I', '-c', STOP_ONCE, SCRIPTS],
+                               capture_output=True, text=True, timeout=60)
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, '1\n', '')
+
+
+QUIET = """
+import sys
+import threading
+import warnings
+
+sys.path.insert(0, sys.argv[1])
+import stage9_guard as guard
+
+sentinel = sys.argv[2]
+guard.install_quiet_hooks()
+warnings.simplefilter('always')
+warnings.warn('warned ' + sentinel)
+
+
+def fail():
+    raise KeyError(sentinel)
+
+
+thread = threading.Thread(target=fail)
+thread.start()
+thread.join()
+
+
+class Noisy:
+    def __del__(self):
+        raise OSError(sentinel)
+
+
+noisy = Noisy()
+del noisy
+raise LookupError(sentinel)
+"""
+
+
+def test_quiet_hooks_write_only_class_names():
+    completed = subprocess.run([sys.executable, '-I', '-c', QUIET, SCRIPTS, SENTINEL],
+                               capture_output=True, text=True, timeout=60)
+    warned = QUIET.splitlines().index("warnings.warn('warned ' + sentinel)") + 1
+    assert completed.returncode == 1
+    assert completed.stdout == ''
+    assert completed.stderr == (
+        f'warning: builtins.UserWarning at <string>:{warned}\n'
+        'thread exception: builtins.KeyError\n'
+        'unraisable exception: builtins.OSError\n'
+        'uncaught exception: builtins.LookupError\n'
+    )
+
+
+# The guarded child: stand-ins under stops.
+
+def test_second_sigterm_does_not_interrupt_cleanup(tmp_path):
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'scratch', str(tmp_path)),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        wait_for((control / 'ready').exists, proc)
+        proc.send_signal(signal.SIGTERM)
+        time.sleep(0.1)
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=30) == 2
+    assert not (tmp_path / 'x.part').exists() and list(tmp_path.glob('tmp*')) == []
+    failure = control / 'failure.json'
+    assert json.loads(failure.read_text())['class'].endswith('GuardStop')
+
+
+def test_signals_during_cleanup_are_ignored(tmp_path):
+    '''The later signals arrive while the stand-in is inside its slow cleanup.'''
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'scratch', str(tmp_path)),
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        wait_for((control / 'ready').exists, proc)
+        proc.send_signal(signal.SIGTERM)
+        wait_for((control / 'cleaning').exists, proc)
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+            proc.send_signal(number)
+        stdout, stderr = proc.communicate(timeout=30)
+    assert (proc.returncode, stdout, stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert no_scratch_left(tmp_path)
+    assert read_failure(control)['class'] == 'stage9_guard.GuardStop'
+
+
+def test_sigint_and_sighup_do_not_stop_the_child(tmp_path):
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'scratch', str(tmp_path)),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        wait_for((control / 'ready').exists, proc)
+        proc.send_signal(signal.SIGINT)
+        proc.send_signal(signal.SIGHUP)
+        time.sleep(0.5)
+        assert proc.poll() is None
+        assert not (control / 'cleaning').exists()
+        assert not (control / 'failure.json').exists()
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=30) == 2
+    assert no_scratch_left(tmp_path)
+    assert read_failure(control)['class'] == 'stage9_guard.GuardStop'
+
+
+INTERMEDIATE = """
+import os
+import subprocess
+import sys
+
+argv = sys.argv[3:]
+argv[argv.index('--parent-pid') + 1] = str(os.getpid())
+with open(sys.argv[1], 'w') as stdout, open(sys.argv[2], 'w') as stderr:
+    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
+print(child.pid, flush=True)
+child.wait()
+"""
+
+
+def running(pid):
+    '''Whether `pid` is a live process, a zombie counting as gone.'''
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True,
+                           text=True, timeout=30).stdout.strip()
+    return bool(state) and not state.startswith('Z')
+
+
+def child_gone_within(pid, seconds):
+    deadline = time.monotonic() + seconds
+    while running(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_child_stops_cleanly_when_supervisor_dies(tmp_path):
+    control = control_directory(tmp_path)
+    argv = [sys.executable, '-c', INTERMEDIATE, str(tmp_path / 'child.stdout'),
+            str(tmp_path / 'child.stderr'), *standin_argv(control, 'scratch', str(tmp_path))]
+    with child_process(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       text=True) as intermediate:
+        grandchild = int(read_line(intermediate, timeout=30))
+        try:
+            deadline = time.monotonic() + 30
+            while not (control / 'ready').exists():
+                assert running(grandchild) and time.monotonic() < deadline
+                time.sleep(0.02)
+            intermediate.kill()
+            intermediate.wait(timeout=30)
+            assert child_gone_within(grandchild, 15)
+        finally:
+            if running(grandchild):
+                os.kill(grandchild, signal.SIGKILL)
+    assert not (tmp_path / 'x.part').exists() and list(tmp_path.glob('tmp*')) == []
+    assert read_failure(control)['class'] == 'stage9_guard.GuardStop'
+    assert (tmp_path / 'child.stderr').read_text() == guard.FAILURE_LINE + '\n'
+
+
+# The guarded child: no message text in any output.
+
+def run_child_leak(tmp_path, sentinel):
+    repository = make_repository(tmp_path / 'repository')
+    with child_process([sys.executable, CHILDREN, 'child-leak', sentinel, str(tmp_path),
+                        str(repository)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True) as process:
+        stdout, stderr = process.communicate(timeout=120)
+    return process.returncode, stdout, stderr
+
+
+def test_no_message_text_reaches_any_output(tmp_path):
+    sentinel = 'SENTINEL-4f1c-value'
+    _, stdout, stderr = run_child_leak(tmp_path, sentinel)
+    assert sentinel not in stdout + stderr
+    assert all(sentinel not in f.read_text(errors='replace')
+               for f in tmp_path.rglob('*') if f.is_file())
+    assert set(json.loads((tmp_path / 'failure.json').read_text())) == {
+        'class', 'errno', 'frames', 'chain'}
+
+
+def test_every_leak_path_fired_and_wrote_only_its_class(tmp_path):
+    code, stdout, stderr = run_child_leak(tmp_path, SENTINEL)
+    lines = stderr.splitlines()
+    warning = [line for line in lines if line.startswith('warning: builtins.UserWarning at ')]
+    assert (code, stdout) == (2, '')
+    assert len(warning) == 1 and warning[0].split(' at ')[1].startswith(CHILDREN + ':')
+    assert 'thread exception: builtins.RuntimeError' in lines
+    assert 'unraisable exception: builtins.LookupError' in lines
+    assert lines[-1] == guard.FAILURE_LINE
+    failure = json.loads((tmp_path / 'failure.json').read_text())
+    assert (failure['class'], failure['errno'], failure['chain']) == (
+        'builtins.ValueError', None, [])
+    assert 'operation' in [frame['function'] for frame in failure['frames']]
+    assert (tmp_path / 'phase.log').read_text().count('Phase dump after ') >= 1
+
+
+# The guarded child: the other stand-ins.
+
+def test_ok_standin_prints_its_json(tmp_path):
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'ok', '{"b": 1, "a": 2}'),
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        stdout, stderr = proc.communicate(timeout=60)
+    assert (proc.returncode, stdout, stderr) == (0, '{"b": 1, "a": 2}\n', '')
+
+
+def test_stubborn_standin_outlasts_a_stop(tmp_path):
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'stubborn'), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL) as proc:
+        wait_for((control / 'ready').exists, proc)
+        proc.send_signal(signal.SIGTERM)
+        wait_for((control / 'stopped').exists, proc)
+        time.sleep(0.3)
+        assert proc.poll() is None
+
+
+def test_alloc_standin_holds_its_bytes(tmp_path):
+    control = control_directory(tmp_path)
+    with child_process(standin_argv(control, 'alloc', str(256 * MiB)),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        wait_for((control / 'ready').exists, proc)
+        assert guard.phys_footprint(proc.pid) >= 256 * MiB

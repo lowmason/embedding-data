@@ -19,18 +19,45 @@ This part holds the measurement primitives:
 - `last_phase`: the innermost `embedding_data` frame of the child's last `faulthandler` dump.
 
 No primitive writes or deletes a file.
+
+The child part runs one operation as `stage9_guard.py child TOKEN COMMAND RUN_ID OPTIONS...`:
+
+- `child_argv` writes that command line, and `parse_child_argv` reads it back. The child's
+  command line holds `CHILD_TOKEN`, so the Stage 9 `pgrep` pattern finds it.
+- `install_stop_handler` turns the first SIGTERM into `GuardStop`, a `BaseException`, so the
+  build's own `try` and `TemporaryDirectory` remove its scratch and staging. Later signals
+  cannot interrupt that cleanup.
+- `install_quiet_hooks` keeps exception and warning messages, which can hold raw delivered
+  values, out of stderr. `failure_record` keeps an exception's class, errno and frames.
+- `start_parent_watch` stops the child cleanly when its supervisor dies.
+- `parse_operation` makes the call that the `acs_targets build` or `verify` command makes.
+- `run_child` puts these together, in the order its docstring gives.
+
+`embedding_data`, and with it Polars, is imported only inside `run_child`, after the worktree
+check.
 '''
 
+import argparse
 import ctypes
 import ctypes.util
+import faulthandler
 import functools
 import hashlib
+import importlib
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
+import sys
+import threading
+import time
+import traceback
+import warnings
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 GiB = 1024 ** 3
 
@@ -290,3 +317,379 @@ def last_phase(phase_log: Path) -> dict | None:
     frames = blocks[-1]
     innermost = next((frame for frame in frames if PACKAGE_PATH_PART in frame['file']), None)
     return {'frames': frames, 'innermost_embedding_data': innermost}
+
+
+# The guarded child: command line.
+
+CHILD_TOKEN = 'embedding_data.acs_targets'
+TEST_TOKEN = 'stage9_guard_test_child'
+PGREP_PATTERN = r'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'
+GUARD_OPTIONS = ('--control-dir', '--repository', '--parent-pid', '--phase-interval')
+FAILURE_LINE = 'ACS target validation failed.'
+FAILURE_FILE = 'failure.json'
+PHASE_LOG = 'phase.log'
+PHASE_JOIN_SECONDS = 10.0
+WATCH_INTERVAL = 5.0
+
+
+class GuardStop(BaseException):
+    '''The guard stopped the child. Not an `Exception`, so no `except Exception` keeps it.'''
+
+
+class DirtyWorktree(Exception):
+    '''The executing worktree has changes, so the run would not match its commit.'''
+
+
+class WrongChildToken(Exception):
+    '''The child's command line does not carry the token this entry point expects.'''
+
+
+class ChildOptionError(Exception):
+    '''The child's command line or the operation's options do not parse.'''
+
+
+class ChildArgv(NamedTuple):
+    token: str
+    command: str
+    options: list[str]
+    control_dir: Path
+    repository: Path
+    parent_pid: int
+    phase_interval: float
+
+
+def child_argv(prefix: list[str], command: str, options: list[str], *, control_dir: Path,
+               repository: Path, parent_pid: int, phase_interval: float,
+               token: str = CHILD_TOKEN) -> list[str]:
+    '''Write the child's command line: `prefix`, `child`, the token, the operation, then
+    the guard's own four options, always last and in the order of `GUARD_OPTIONS`.'''
+    values = (control_dir, repository, parent_pid, phase_interval)
+    guard_options = [part for option, value in zip(GUARD_OPTIONS, values)
+                     for part in (option, str(value))]
+    return [*prefix, 'child', token, command, *options, *guard_options]
+
+
+def parse_child_argv(argv: list[str]) -> ChildArgv:
+    '''Read back what `child_argv` wrote after `child`.
+
+    The guard's four options must be the last eight items, in their fixed order, so no
+    option of the operation is ever read as one of them.
+    '''
+    count = 2 * len(GUARD_OPTIONS)
+    if len(argv) < 2 + count or tuple(argv[-count::2]) != GUARD_OPTIONS:
+        raise ChildOptionError('malformed child command line')
+    control_dir, repository, parent_pid, phase_interval = argv[-count + 1::2]
+    try:
+        return ChildArgv(argv[0], argv[1], list(argv[2:-count]), Path(control_dir),
+                         Path(repository), int(parent_pid), float(phase_interval))
+    except ValueError:
+        raise ChildOptionError('malformed child option value') from None
+
+
+# The guarded child: stops, hooks and the parent watch.
+
+def install_stop_handler() -> None:
+    '''Raise `GuardStop` on the first SIGTERM and ignore every later one.
+
+    The handler ignores SIGTERM before it raises, so a second SIGTERM, from the parent watch or
+    the supervisor, cannot interrupt the cleanup that the first one started. A second SIGTERM
+    that is already pending when the handler runs finds the stop raised and returns. SIGINT and
+    SIGHUP are ignored from the start: a Ctrl-C or a closed terminal reaches the supervisor, and
+    the parent watch turns the supervisor's death into a clean SIGTERM.
+    '''
+    raised = False
+
+    def stop(signum, frame):
+        nonlocal raised
+        if raised:
+            return
+        raised = True
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise GuardStop()
+
+    for number in (signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, stop)
+
+
+def _class_name(cls) -> str:
+    return f'{getattr(cls, "__module__", "?")}.{getattr(cls, "__qualname__", "?")}'
+
+
+def _write_stderr(text: str) -> None:
+    '''Write to stderr and never raise: a failing hook would fall back to the default print.'''
+    try:
+        sys.stderr.write(text)
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def install_quiet_hooks() -> None:
+    '''Replace the four default printers that would show an exception's or warning's message.
+
+    `sys.excepthook`, `threading.excepthook` and `sys.unraisablehook` write one line with the
+    exception's class. `warnings.showwarning` writes the category, file and line number. None
+    writes a message, an argument or a source line.
+    '''
+    def excepthook(exc_type, value, tb):
+        _write_stderr(f'uncaught exception: {_class_name(exc_type)}\n')
+
+    def thread_excepthook(args):
+        if args.exc_type is not SystemExit:
+            _write_stderr(f'thread exception: {_class_name(args.exc_type)}\n')
+
+    def unraisablehook(args):
+        _write_stderr(f'unraisable exception: {_class_name(args.exc_type)}\n')
+
+    def showwarning(message, category, filename, lineno, file=None, line=None):
+        _write_stderr(f'warning: {_class_name(category)} at {filename}:{lineno}\n')
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
+    sys.unraisablehook = unraisablehook
+    warnings.showwarning = showwarning
+
+
+def start_parent_watch(parent_pid: int, interval: float = WATCH_INTERVAL) -> threading.Thread:
+    '''Send SIGTERM to this process once its parent is no longer `parent_pid`.
+
+    A dead supervisor leaves the child to launchd, which changes its parent pid. The watch looks
+    at once and then every `interval` seconds, sends one SIGTERM, and ends.
+    '''
+    def watch():
+        while os.getppid() == parent_pid:
+            time.sleep(interval)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    thread = threading.Thread(target=watch, name='stage9-parent-watch', daemon=True)
+    thread.start()
+    return thread
+
+
+def _start_phase_dumps(phase_log: Path, interval: float) -> Callable[[], None]:
+    '''Dump every thread's frames into `phase_log` on a fatal error and every `interval` seconds.
+
+    Fatal errors go through `faulthandler.enable`, which keeps its own reference to the open
+    file. The periodic dumps come from a daemon thread that calls `faulthandler.dump_traceback`
+    while it holds the GIL, so every other thread's frames stand still while they are read. Not
+    `faulthandler.dump_traceback_later`: its watchdog thread reads the frames without the GIL,
+    and a dump that races with running Python code can spin in `dump_frame` for good. That
+    also blocks `cancel_dump_traceback_later` and interpreter shutdown (measured on 3.14.0
+    during the Polars import). A GIL-holding dump waits while the main thread holds the GIL in a
+    long C call. Polars releases the GIL in `collect` and its sinks.
+
+    Each dump starts with a `Phase dump after N s` line. The returned function stops the dumps
+    and waits for a dump in progress, so no dump lands after the run.
+    '''
+    stream = phase_log.open('a', encoding='utf-8')
+    faulthandler.enable(file=stream)
+    stop = threading.Event()
+    started = time.monotonic()
+
+    def dump():
+        while not stop.wait(interval):
+            try:
+                stream.write(f'Phase dump after {time.monotonic() - started:.1f} s\n')
+                stream.flush()
+                faulthandler.dump_traceback(file=stream, all_threads=True)
+            except Exception:
+                pass
+
+    thread = threading.Thread(target=dump, name='stage9-phase-dump', daemon=True)
+    thread.start()
+
+    def finish():
+        stop.set()
+        thread.join(PHASE_JOIN_SECONDS)
+
+    return finish
+
+
+# The guarded child: the failure record.
+
+def failure_record(error: BaseException) -> dict:
+    '''Describe `error` without any message text.
+
+    `class` and each `chain` entry are `module.QualName`. `chain` follows `__cause__`, or else
+    `__context__` unless `__suppress_context__` is set, as a traceback would, and stops at a
+    cycle. `errno` is the integer errno of an `OSError`, otherwise `None`. `frames` come from
+    `traceback.extract_tb`, outermost first, with only file, line and function. The record never
+    reads `str(error)`, `repr(error)`, `args` or a source line.
+    '''
+    code = error.errno if isinstance(error, OSError) else None
+    chain, seen, current = [], {id(error)}, error
+    while True:
+        current = (current.__cause__ if current.__cause__ is not None
+                   else None if current.__suppress_context__ else current.__context__)
+        if current is None or id(current) in seen:
+            break
+        seen.add(id(current))
+        chain.append(_class_name(type(current)))
+    return {
+        'class': _class_name(type(error)),
+        'errno': code if type(code) is int else None,
+        'frames': [{'file': frame.filename, 'line': frame.lineno, 'function': frame.name}
+                   for frame in traceback.extract_tb(error.__traceback__)],
+        'chain': chain,
+    }
+
+
+def write_failure(control_dir: Path, error: BaseException) -> None:
+    '''Write `failure_record(error)` to `<control_dir>/failure.json`, and never raise.
+
+    A full disk can make this write fail too. The fixed failure line and exit status 2 still
+    report the failure.
+    '''
+    try:
+        encoded = json.dumps(failure_record(error), sort_keys=True, allow_nan=False)
+        (control_dir / FAILURE_FILE).write_text(encoded + '\n', encoding='utf-8')
+    except Exception:
+        pass
+
+
+# The guarded child: the operation.
+
+BUILD_OPTIONS = (
+    '--data-dir', '--mapping-run', '--mapping-outputs-sha256', '--codes-run',
+    '--codes-outputs-sha256', '--geography-run', '--geography-outputs-sha256', '--ipums-run',
+    '--ipums-outputs-sha256', '--ipums-references-sha256',
+)
+VERIFY_OPTIONS = ('--data-dir', '--mapping-run', '--mapping-outputs-sha256', '--outputs-sha256')
+OPERATION_OPTIONS = {'build': BUILD_OPTIONS, 'verify': VERIFY_OPTIONS}
+
+
+class _QuietParser(argparse.ArgumentParser):
+    '''Refuse bad options with `ChildOptionError` and never print usage or option values.'''
+
+    def error(self, message):
+        raise ChildOptionError('the operation options do not parse')
+
+
+def operation_parser(command: str) -> argparse.ArgumentParser:
+    '''The arguments of the `acs_targets` command `command`, every one required.
+
+    Like click, the parser matches option names exactly, never by abbreviation.
+    '''
+    if command not in OPERATION_OPTIONS:
+        raise ChildOptionError('unknown operation')
+    parser = _QuietParser(prog='stage9_guard.py child TOKEN ' + command, add_help=False,
+                          allow_abbrev=False)
+    parser.add_argument('run_id')
+    for option in OPERATION_OPTIONS[command]:
+        parser.add_argument(option, required=True, type=Path if option == '--data-dir' else str)
+    return parser
+
+
+def parse_operation(command: str, options: list[str]) -> Callable[[], dict]:
+    '''Return a closure that makes the call the `acs_targets` command makes.
+
+    `build` calls `acs_target_bundle.build` as `acs_targets.py:46` does, and `verify` calls
+    `verify_bundle` on `run_directory` as `acs_targets.py:55` does. The closure imports
+    `embedding_data` when it runs, not here.
+    '''
+    arguments = operation_parser(command).parse_args(options)
+
+    def build() -> dict:
+        from embedding_data import acs_target_bundle as bundle
+        from embedding_data.acs_mapping_contract import SelectionRequest
+        request = SelectionRequest(arguments.codes_run, arguments.codes_outputs_sha256,
+                                   arguments.geography_run, arguments.geography_outputs_sha256,
+                                   arguments.ipums_run, arguments.ipums_outputs_sha256,
+                                   arguments.ipums_references_sha256)
+        return bundle.build(arguments.data_dir, arguments.run_id, arguments.mapping_run,
+                            expected_mapping_outputs_sha256=arguments.mapping_outputs_sha256,
+                            request=request)
+
+    def verify() -> dict:
+        from embedding_data import acs_target_bundle as bundle
+        return bundle.verify_bundle(
+            bundle.run_directory(arguments.data_dir, arguments.run_id), arguments.data_dir,
+            expected_outputs_sha256=arguments.outputs_sha256, mapping_run=arguments.mapping_run,
+            expected_mapping_outputs_sha256=arguments.mapping_outputs_sha256)
+
+    return build if command == 'build' else verify
+
+
+# The guarded child: the engine and the entry points.
+
+def guarded_main(argv: list[str], body: Callable[[ChildArgv], str | None], *,
+                 watch_interval: float = WATCH_INTERVAL) -> int:
+    '''Run `body` under the child's stop handler, hooks, parent watch and phase dumps.
+
+    `argv` is everything after `child`. The handler and hooks come first, so a stop that
+    arrives at any later point is clean. A text that `body` returns is printed to stdout, and
+    the exit status is 0. Any `BaseException` writes `failure.json` to the control directory,
+    if `argv` names one, prints only `FAILURE_LINE` to stderr, and gives exit status 2.
+    '''
+    control_dir = finish_dumps = None
+    try:
+        install_stop_handler()
+        install_quiet_hooks()
+        arguments = parse_child_argv(argv)
+        control_dir = arguments.control_dir
+        start_parent_watch(arguments.parent_pid, watch_interval)
+        finish_dumps = _start_phase_dumps(control_dir / PHASE_LOG, arguments.phase_interval)
+        response = body(arguments)
+        if response is not None:
+            print(response, flush=True)
+    except BaseException as error:
+        failure = error
+    else:
+        failure = None
+    # The run has ended. A first stop that is pending now is consumed here, and the handler has
+    # ignored SIGTERM before it raised, so nothing below can be interrupted.
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    except GuardStop:
+        pass
+    if finish_dumps is not None:
+        finish_dumps()
+    if failure is None:
+        return 0
+    if control_dir is not None:
+        write_failure(control_dir, failure)
+    _write_stderr(FAILURE_LINE + '\n')
+    return 2
+
+
+def run_child(argv: list[str], *, expected_token: str) -> int:
+    '''Run the operation that `argv`, everything after `child`, names.
+
+    In order: the stop handler, the quiet hooks, the parent watch and the phase dumps into
+    `<control_dir>/phase.log`; a refusal unless `argv[0]` is `expected_token`; the operation's
+    options; `DirtyWorktree` unless `git status --porcelain` of the repository is empty; only
+    then the import of `embedding_data`; and the operation. Its result is printed as sorted
+    JSON with exit status 0. Any failure, a stop included, writes `failure.json`, prints only
+    `FAILURE_LINE` and gives exit status 2.
+    '''
+    def checked_operation(arguments: ChildArgv) -> str:
+        if arguments.token != expected_token:
+            raise WrongChildToken('wrong child token')
+        run = parse_operation(arguments.command, arguments.options)
+        if git_state(arguments.repository)['porcelain']:
+            raise DirtyWorktree('the executing worktree is not clean')
+        importlib.import_module('embedding_data.acs_target_bundle')
+        return json.dumps(run(), sort_keys=True, allow_nan=False)
+
+    return guarded_main(argv, checked_operation)
+
+
+def child_main(argv: list[str]) -> int:
+    '''The production child entry point: `argv` must carry `CHILD_TOKEN`.'''
+    return run_child(argv, expected_token=CHILD_TOKEN)
+
+
+USAGE = 'usage: stage9_guard.py child TOKEN {build,verify} RUN_ID OPTION...\n'
+
+
+def main(argv: list[str]) -> int:
+    '''Dispatch the script's command line, `argv` without the script name.'''
+    if argv[:1] == ['child']:
+        return child_main(argv[1:])
+    _write_stderr(USAGE)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
