@@ -2866,3 +2866,68 @@ def test_a_failing_supervisor_stops_the_child_cleanly(guarded):
     assert read_failure(control)['class'].endswith('GuardStop')
     assert no_part_or_scratch_left(guarded.scratch)
     assert not (control / 'result.json').exists()
+
+
+# The supervisor: survivors of the mutant screen.
+
+@pytest.mark.parametrize('command', ['build', 'verify'])
+def test_preflight_alone_refuses_an_existing_control_directory(guarded, command):
+    '''`--preflight-only` has no exclusive `mkdir` behind it, so preflight must refuse.'''
+    if command == 'verify':
+        (guarded.targets / NEW_RUN).mkdir()
+    control_of(guarded, command).mkdir(parents=True)
+    with pytest.raises(guard.GuardRefusal) as refusal:
+        guard.preflight(command, NEW_RUN, guarded.data, guarded.repository, quiet_limits(),
+                        probes(guarded), child_prefix=started_prefix(guarded))
+    assert refusal.value.reason == 'control directory exists'
+
+
+def test_max_rss_is_not_scaled_up(guarded):
+    result = supervise_standin(guarded, 'alloc', str(512 * MiB),
+                               limits=quiet_limits(footprint_bytes=256 * MiB))
+    assert result['max_rss_bytes'] <= 4 * GiB
+
+
+def test_cli_refuses_an_unambiguous_abbreviation(guarded, capsys):
+    argv = ['build', *build_options(guarded.data, NEW_RUN), '--repository',
+            str(guarded.repository), '--grace', '1']
+    before = snapshot(guarded.root)
+    code = run_cli(guarded, argv, control=control_of(guarded), prefix=started_prefix(guarded))
+    assert (code, *capsys.readouterr()) == (
+        2, '', 'Stage 9 guard refused: the command line does not parse\n')
+    assert snapshot(guarded.root) == before and not guarded.marker.exists()
+
+
+def test_supervise_passes_its_token_to_the_child_argv(guarded, monkeypatch):
+    '''The token reaches `child_argv`. The recorder still starts the stand-in with the test
+    token, so no child carries another token on its command line.'''
+    tokens = []
+    original = guard.child_argv
+
+    def record(*args, token, **keywords):
+        tokens.append(token)
+        return original(*args, token=guard.TEST_TOKEN, **keywords)
+
+    monkeypatch.setattr(guard, 'child_argv', record)
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    try:
+        with time_limit():
+            result = guard.supervise('verify', verify_options(guarded.data, NEW_RUN),
+                                     data_dir=guarded.data, repository=guarded.repository,
+                                     limits=quiet_limits(), probes=probes(guarded),
+                                     child_prefix=[sys.executable, CHILDREN, 'ok', VERIFIED],
+                                     token='stage9_guard_named_token')
+    finally:
+        kill_children_of(control)
+    assert tokens == ['stage9_guard_named_token'] and result['ok'] is True
+
+
+def test_a_non_finite_answer_is_no_answer(guarded):
+    '''A `NaN` in the child's stdout is not an answer, and `result.json` is still written.'''
+    (guarded.targets / NEW_RUN).mkdir()
+    control = control_of(guarded, 'verify')
+    result = supervise_standin(guarded, 'ok', '{"status": NaN}', command='verify')
+    assert (result['response'], result['verify_status'], result['ok']) == (None, None, False)
+    assert (control / 'child.stdout').read_text() == '{"status": NaN}\n'
+    assert json.loads((control / 'result.json').read_text()) == result
