@@ -750,6 +750,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -785,6 +786,11 @@ def operation():
         while time.monotonic() < deadline:
             recurse(30)
         return {'busy': step['seconds']}
+    if step['kind'] == 'exit':
+        raise SystemExit(0)
+    if step['kind'] == 'late_stop':
+        threading.Timer(step['delay'], os.kill, (os.getpid(), signal.SIGTERM)).start()
+        return {'late': True}
     if step['kind'] == 'fatal':
         os.kill(os.getpid(), signal.SIGSEGV)
         tick(0.2)
@@ -1517,3 +1523,111 @@ def test_alloc_standin_holds_its_bytes(tmp_path):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
         wait_for((control / 'ready').exists, proc)
         assert guard.phys_footprint(proc.pid) >= 256 * MiB
+
+
+# The guarded child: further input shapes.
+
+def test_run_child_records_an_exit_from_the_operation(child_root):
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN, operation={'kind': 'exit'})
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert read_failure(child_root.control)['class'] == 'builtins.SystemExit'
+
+
+def test_run_child_without_a_control_directory_still_fails_quietly(child_root):
+    root = SimpleNamespace(tmp=child_root.tmp, control=child_root.tmp / 'missing',
+                           repository=child_root.repository)
+    outcome = run_driver(child_root, run_child_argv(root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN, operation=loud(child_root))
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    assert not root.control.exists()
+    assert not (child_root.tmp / 'called').exists()
+
+
+def test_a_stop_after_the_run_ended_is_ignored(child_root):
+    '''A first SIGTERM that lands once the run has ended finds nothing to stop.'''
+    outcome = run_driver(child_root, run_child_argv(child_root, token=guard.TEST_TOKEN),
+                         expected_token=guard.TEST_TOKEN,
+                         operation={'kind': 'late_stop', 'delay': 0.3}, settle=1.0)
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (0, '{"late": true}\n', '')
+    assert not (child_root.control / 'failure.json').exists()
+
+
+REAL_CHILD = """
+import json
+import runpy
+import sys
+from pathlib import Path
+
+spec = json.loads(Path(sys.argv[1]).read_text())
+sys.argv = [spec['script'], *spec['argv']]
+runpy.run_path(spec['script'], run_name='__main__')
+"""
+
+
+def test_script_runs_the_real_verify_call_under_the_child_token(child_root):
+    '''The production path: `child_main` takes `CHILD_TOKEN`, and the real closure calls
+    `verify_bundle`, which refuses a run that does not exist. The token travels in a file, so
+    it never reaches a command line.'''
+    argv = guard.child_argv([], 'verify', verify_options(child_root.tmp / 'data'),
+                            control_dir=child_root.control, repository=child_root.repository,
+                            parent_pid=os.getpid(), phase_interval=60.0)
+    spec = child_root.tmp / 'real.json'
+    spec.write_text(json.dumps({'script': GUARD_SCRIPT, 'argv': argv}))
+    with child_process([sys.executable, '-I', '-c', REAL_CHILD, str(spec)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        stdout, stderr = process.communicate(timeout=60)
+    assert (process.returncode, stdout, stderr) == (2, '', guard.FAILURE_LINE + '\n')
+    failure = read_failure(child_root.control)
+    assert (failure['class'], failure['errno']) == ('builtins.FileNotFoundError', errno.ENOENT)
+    functions = [(Path(frame['file']).name, frame['function']) for frame in failure['frames']]
+    assert ('acs_target_bundle.py', 'verify_bundle') in functions
+    assert not (child_root.tmp / 'data').exists()
+
+
+WATCH = """
+import os
+import signal
+import sys
+import time
+
+sys.path.insert(0, sys.argv[1])
+import stage9_guard as guard
+
+received = []
+signal.signal(signal.SIGTERM, lambda number, frame: received.append(number))
+kept = guard.start_parent_watch(os.getppid(), interval=0.02)
+lost = guard.start_parent_watch(1, interval=0.02)
+time.sleep(0.5)
+print(len(received), kept.daemon, kept.is_alive(), lost.daemon, lost.is_alive(), flush=True)
+"""
+
+
+def test_parent_watch_is_a_daemon_that_signals_once():
+    completed = subprocess.run([sys.executable, '-I', '-c', WATCH, SCRIPTS],
+                               capture_output=True, text=True, timeout=10)
+    assert (completed.returncode, completed.stdout, completed.stderr) == (
+        0, '1 True True True False\n', '')
+
+
+def test_child_stops_within_its_watch_interval_after_the_supervisor_dies(tmp_path):
+    '''The stand-ins watch every 0.5 s: with a 1 s cleanup, the child is gone well before
+    the default 5 s interval would even look again.'''
+    control = control_directory(tmp_path)
+    argv = [sys.executable, '-c', INTERMEDIATE, str(tmp_path / 'child.stdout'),
+            str(tmp_path / 'child.stderr'), *standin_argv(control, 'scratch', str(tmp_path))]
+    with child_process(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       text=True) as intermediate:
+        grandchild = int(read_line(intermediate, timeout=30))
+        try:
+            deadline = time.monotonic() + 30
+            while not (control / 'ready').exists():
+                assert running(grandchild) and time.monotonic() < deadline
+                time.sleep(0.02)
+            intermediate.kill()
+            intermediate.wait(timeout=30)
+            assert child_gone_within(grandchild, 4.5)
+        finally:
+            if running(grandchild):
+                os.kill(grandchild, signal.SIGKILL)
+    assert no_scratch_left(tmp_path)
