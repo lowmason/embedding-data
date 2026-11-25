@@ -885,6 +885,12 @@ class Watched(NamedTuple):
     escalated: bool
     peak_footprint: int | None
     disk_low: dict
+    footprint_failures: int
+
+
+# This many footprint probe errors in a row on a child that `wait4` has not reaped stop it,
+# reason `footprint_probe`: without the probe, the footprint limit cannot hold.
+FOOTPRINT_PROBE_LIMIT = 3
 
 
 def _send(pid: int, number: int) -> None:
@@ -907,10 +913,15 @@ def _watch(pid: int, control: Path, data_dir: Path, temp: Path, limits: Limits,
     since it, SIGKILL follows. The footprint and hard-disk checks go on during the grace
     period. `kill_reason` names what caused a SIGKILL (`footprint`, `disk_hard` or `grace`),
     and `escalated` says that a SIGTERM came before it.
+
+    A footprint probe that raises `OSError` counts as a failure. `FOOTPRINT_PROBE_LIMIT`
+    failures in a row, with no SIGTERM sent yet, send SIGTERM with the stop reason
+    `footprint_probe`, and the grace period follows as for any SIGTERM. A success resets the
+    run. A failure right after the child exits is reaped on the next tick.
     '''
     stop_reason = kill_reason = term_at = peak = None
     killed = escalated = False
-    window = last = 0
+    window = last = failures = in_a_row = 0
     low = {'data': None, 'temp': None}
     next_disk = started
 
@@ -926,17 +937,24 @@ def _watch(pid: int, control: Path, data_dir: Path, temp: Path, limits: Limits,
             reaped, status, usage = os.wait4(pid, os.WNOHANG)
             if reaped:
                 return Watched(status, usage, probes.clock(), stop_reason, kill_reason,
-                               escalated, peak, low)
+                               escalated, peak, low, failures)
             try:
                 footprint = probes.footprint(pid)
             except OSError:
                 footprint = None
+                failures, in_a_row = failures + 1, in_a_row + 1
+            else:
+                in_a_row = 0
             now = probes.clock()
             if footprint is not None:
                 last, window = footprint, max(window, footprint)
                 peak = footprint if peak is None else max(peak, footprint)
                 if not killed and footprint >= limits.footprint_bytes:
                     kill('footprint')
+            elif not killed and term_at is None and in_a_row >= FOOTPRINT_PROBE_LIMIT:
+                stop_reason = 'footprint_probe'
+                _send(pid, signal.SIGTERM)
+                term_at = now
             if now >= next_disk:
                 free = {'data': probes.free_bytes(data_dir), 'temp': probes.free_bytes(temp)}
                 for key, value in free.items():
@@ -1069,6 +1087,7 @@ def _result(command, run_id, data_dir, repository, prefix, limits, checked, laun
         'stop_reason': watched.stop_reason,
         'kill_reason': watched.kill_reason,
         'escalated': watched.escalated,
+        'footprint_probe_failures': watched.footprint_failures,
         'last_phase': last_phase(control / PHASE_LOG),
         'failure': _read_json(control / FAILURE_FILE),
         'manifest_prefix': launch['manifest_prefix'],

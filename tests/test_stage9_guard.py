@@ -1702,7 +1702,8 @@ RESULT_KEYS = {
     'command', 'run_id', 'data_dir', 'repository', 'launch_git', 'exit_git', 'python', 'profile',
     'limits', 'volumes', 'started_at', 'ended_at', 'wall_seconds', 'max_rss_bytes',
     'peak_footprint_bytes', 'disk_low_bytes', 'exit_status', 'signal', 'stop_reason',
-    'kill_reason', 'escalated', 'last_phase', 'failure', 'manifest_prefix',
+    'kill_reason', 'escalated', 'footprint_probe_failures', 'last_phase', 'failure',
+    'manifest_prefix',
     'preserved_inventory_sha256', 'response', 'outputs_sha256', 'bundle', 'verify_status', 'ok',
 }
 
@@ -2933,3 +2934,69 @@ def test_a_non_finite_answer_is_no_answer(guarded):
     assert (result['response'], result['verify_status'], result['ok']) == (None, None, False)
     assert (control / 'child.stdout').read_text() == '{"status": NaN}\n'
     assert json.loads((control / 'result.json').read_text()) == result
+
+
+# The supervisor: a footprint probe that fails.
+
+def refusing_footprint(condition):
+    '''The real footprint until `condition()` holds, then `PermissionError` on every call.'''
+    def footprint(pid):
+        if condition():
+            raise PermissionError(errno.EPERM, 'probe refused')
+        return guard.phys_footprint(pid)
+    return footprint
+
+
+def test_a_footprint_probe_that_keeps_failing_stops_the_child(guarded):
+    '''Without the probe the footprint limit cannot hold, so the supervisor stops the child
+    cleanly. The error is not `ProcessLookupError`: the child is alive.'''
+    control = control_of(guarded)
+    result = supervise_standin(guarded, 'sleep',
+                               footprint=refusing_footprint(lambda: ready(control)))
+    assert (result['stop_reason'], result['kill_reason'], result['escalated'],
+            result['signal']) == ('footprint_probe', None, False, None)
+    assert result['exit_status'] == 2 and result['failure']['class'].endswith('GuardStop')
+    assert result['footprint_probe_failures'] >= guard.FOOTPRINT_PROBE_LIMIT
+
+
+@pytest.mark.parametrize('extra, reason', [(-1, 'deadline'), (0, 'footprint_probe')])
+def test_the_footprint_probe_stops_after_its_limit_of_failures_in_a_row(guarded, extra,
+                                                                        reason):
+    '''Failures in a row, then one success, over and over: one short of the limit never stops
+    the child, so the deadline does. A success resets the run.'''
+    control = control_of(guarded)
+    in_a_row = guard.FOOTPRINT_PROBE_LIMIT + extra
+    calls = []
+
+    def footprint(pid):
+        if not ready(control):
+            return guard.phys_footprint(pid)
+        calls.append(pid)
+        if len(calls) % (in_a_row + 1):
+            raise PermissionError(errno.EPERM, 'probe refused')
+        return guard.phys_footprint(pid)
+
+    result = supervise_standin(guarded, 'sleep', limits=quiet_limits(deadline_seconds=1),
+                               footprint=footprint,
+                               clock=jumping_clock(lambda: len(calls) >= 4 * (in_a_row + 1),
+                                                   1.0))
+    assert (result['stop_reason'], result['signal']) == (reason, None)
+    assert result['footprint_probe_failures'] >= in_a_row
+
+
+def test_a_failing_footprint_probe_keeps_an_earlier_stop_reason(guarded):
+    '''The probe fails only after the child caught a deadline stop: the reason and the grace
+    period stay the deadline's.'''
+    control = control_of(guarded)
+    result = supervise_standin(
+        guarded, 'stubborn', limits=quiet_limits(deadline_seconds=1, grace_seconds=1),
+        footprint=refusing_footprint(lambda: (control / 'stopped').exists()),
+        clock=jumping_clock(lambda: ready(control), 1.0))
+    assert (result['stop_reason'], result['kill_reason'], result['escalated']) == (
+        'deadline', 'grace', True)
+    assert result['footprint_probe_failures'] >= guard.FOOTPRINT_PROBE_LIMIT
+
+
+def test_a_footprint_probe_that_works_records_no_failure(guarded):
+    result = supervise_standin(guarded, 'ok', VERIFIED)
+    assert (result['footprint_probe_failures'], result['stop_reason']) == (0, None)
