@@ -3098,14 +3098,14 @@ def seeded(tmp_path_factory):
     '''The synthetic V12 chain through the Stage 8 mapping, seeded once for the module.
 
     The chain's registry patches hold only in this process, so their values go to a pickle for
-    the fixture child, and the patches end before the tests run. The data root also holds
-    stand-ins of the preserved r1 to r3 paths, so `preserved_equal` compares real entries, and
-    the teardown checks that no dry run changed them. The pickle and the clean throwaway
-    repository lie outside the data root.
+    the fixture child, and the patches end before the tests run. The pickle holds plain data
+    (`dumps_registries`), because an earlier test in this process may have reloaded a registry's
+    module. The data root also holds stand-ins of the preserved r1 to r3 paths, so
+    `preserved_equal` compares real entries, and the teardown checks that no dry run changed
+    them. The pickle and the clean throwaway repository lie outside the data root.
     '''
-    import pickle
-
     from acs_target_fixtures import authenticated_mapping, prepare_target_delivery
+    from stage9_guard_fixture_child import dumps_registries
 
     root = tmp_path_factory.mktemp('guard-dry-run')
     with pytest.MonkeyPatch.context() as patch:
@@ -3113,7 +3113,7 @@ def seeded(tmp_path_factory):
         state = registry_state()
     assert FIXTURE_REGISTRIES <= set(state)
     state_pickle = root / 'registries.pickle'
-    state_pickle.write_bytes(pickle.dumps(state))
+    state_pickle.write_bytes(dumps_registries(state))
     data_dir = Path(fixture['data_dir'])
     write_tree(data_dir / guard.TARGETS_PATH, OLD_TARGET_FILES)
     write_tree(data_dir / guard.CONTROLS_PATH, OLD_CONTROL_FILES)
@@ -3125,6 +3125,38 @@ def seeded(tmp_path_factory):
                           state_pickle=state_pickle,
                           repository=make_repository(root / 'repository'))
     assert guard.preserved_inventory(data_dir) == preserved
+
+
+def test_fixture_child_rebuilds_registries_from_the_current_classes(tmp_path, monkeypatch):
+    '''A reloaded module leaves its registry holding instances of a stale class, which `pickle`
+    refuses. The fixture child's payload holds names and fields, and the restore builds each
+    entry from the module's current class.'''
+    import dataclasses
+    import pickle
+
+    from stage9_guard_fixture_child import dumps_registries, restore_registries
+
+    from embedding_data import ipums_references
+
+    current = ipums_references.Reference
+    stale = dataclasses.make_dataclass(
+        'Reference', [(field.name, field.type) for field in dataclasses.fields(current)],
+        frozen=True)
+    stale.__module__ = current.__module__
+    expected = {kind: dataclasses.asdict(reference)
+                for kind, reference in ipums_references.REGISTRY.items()}
+    state = {('embedding_data.ipums_references', 'REGISTRY'):
+             {kind: stale(**fields) for kind, fields in expected.items()}}
+    with pytest.raises(pickle.PicklingError):
+        pickle.dumps(state)
+    state_pickle = tmp_path / 'registries.pickle'
+    state_pickle.write_bytes(dumps_registries(state))
+    monkeypatch.setattr(ipums_references, 'REGISTRY', ipums_references.REGISTRY)
+    restore_registries(state_pickle)
+    restored = ipums_references.REGISTRY
+    assert {type(reference) for reference in restored.values()} == {current}
+    assert {kind: dataclasses.asdict(reference) for kind, reference in restored.items()} == (
+        expected)
 
 
 def dry_build_options(seeded, run_id):
