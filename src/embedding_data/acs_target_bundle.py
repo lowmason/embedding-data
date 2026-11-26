@@ -260,11 +260,7 @@ def _report(tables, selected, run_id, created_at):
                 pl.col('n_unweighted').max().alias('n_max'),
             ],
         ),
-        'allocation_residuals': partition(
-            residuals,
-            ['product_id', 'component_year', 'replicate', 'residual_type'],
-            [pl.col('weighted_mass').sum(), pl.col('fractional_support_mass').sum()],
-        ),
+        'allocation_residuals': _residual_partition(residuals),
         'allocation_conservation': _allocation_conservation(tables),
         'limits': LIMITS,
     }
@@ -460,9 +456,9 @@ REPORT_UNIT_ORDER = ['unit_a_type', 'unit_a', 'unit_b_type', 'unit_b']
 RESIDUAL_KEYS = ['product_id', 'component_year', 'replicate', 'residual_type']
 RESIDUAL_ORDER = ['workplace_unit_type', 'workplace_unit', 'code_unit_type', 'code_unit']
 # Rows of whole groups that one ordered-sum batch holds in memory. The batch keeps one packed
-# UInt64 sort word and one Float64 value per row. On the r4 Stage 9 tables (486M allocated rows
-# in 11 batches, 90M residual rows in 2) two _report calls in one process, about 173 s each,
-# peaked at 3.55 GiB RSS from a 0.18 GiB start, with POLARS_MAX_THREADS=1 (2026-11-26).
+# UInt64 sort word and one Float64 value per row. On the r4 Stage 9 tables (486M allocated rows,
+# 90M filtered and 264M full residual rows) two _report calls in one process, about 272 s each,
+# peaked at 3.71 GiB RSS from a 0.18 GiB start, with POLARS_MAX_THREADS=1 (2026-11-26).
 _REPORT_BATCH_ROWS = 48_000_000
 _NATIVE_BATCH_ROWS = 1 << 20
 # Exclusive bound on the radix product packed into one UInt64 sort word.
@@ -585,6 +581,26 @@ def _public_mass_summaries(tables):
     columns = [*REPORT_MASS_KEYS, 'mass', 'native_weight_sum_exact']
     return pl.concat([native.select(columns), allocated.select(columns)]).sort(
         REPORT_MASS_KEYS)
+
+
+def _residual_partition(residuals):
+    '''Publish each residual group's two masses as fixed-order sums over all residual rows.
+
+    The groups are product_id, component_year, replicate and residual_type. For weighted_mass
+    and for fractional_support_mass, the published value is the sequential left-to-right
+    float64 sum, starting at 0.0, of the group's rows ordered by workplace_unit_type,
+    workplace_unit, code_unit_type and code_unit (Polars string order, nulls first). Rows with
+    equal order values keep table order. A null value adds 0, as the earlier sum() skipped
+    nulls. The rows are sorted by the group keys, nulls first. The order is fixed because an
+    unordered float sum() over the full residual table gave different bits between calls.
+    '''
+    columns = [
+        _ordered_totals(residuals.with_columns(pl.col(name).fill_null(0.0)), RESIDUAL_KEYS,
+                        RESIDUAL_ORDER, name).rename({'mass': name})
+        for name in ('weighted_mass', 'fractional_support_mass')
+    ]
+    return columns[0].join(columns[1], on=RESIDUAL_KEYS, nulls_equal=True,
+                           maintain_order='left').to_dicts()
 
 
 def _residual_masses(tables):

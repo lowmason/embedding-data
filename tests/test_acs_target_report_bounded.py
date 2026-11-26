@@ -538,3 +538,102 @@ def test_batches_hold_whole_groups_within_the_budget(budget):
         assert batch.height == 1 or 1 < batch.height and batch.get_column('_rows').sum() <= budget
     if budget == 10**9:
         assert len(batches) == 1
+
+
+# The report's allocation_residuals partition (all residual rows, not the conservation
+# filter). Oracle change (Task 8b, second commit): the old oracle was Polars' unordered group
+# sum(), whose float bits differed between calls on the full r4 tables. The partition is now
+# defined as the sequential left-to-right float64 sum in RESIDUAL_ORDER, so the oracle is the
+# plain-Python loop in python_residual_partition, not the old sum() and not math.fsum.
+RESIDUAL_VALUES = ['weighted_mass', 'fractional_support_mass']
+
+
+def none_first(values):
+    return tuple((value is not None, '' if value is None else value) for value in values)
+
+
+def python_residual_partition(rows):
+    '''Group by RESIDUAL_KEYS; add each value from 0.0 in RESIDUAL_ORDER; a null adds 0.'''
+    groups = {}
+    for row in rows:
+        groups.setdefault(tuple(row[name] for name in RESIDUAL_KEYS), []).append(row)
+    partition = []
+    for key in sorted(groups, key=none_first):
+        ordered = sorted(groups[key], key=lambda row: none_first(
+            [row[name] for name in RESIDUAL_ORDER]))
+        totals = {}
+        for name in RESIDUAL_VALUES:
+            total = 0.0
+            for row in ordered:
+                total += 0.0 if row[name] is None else row[name]
+            totals[name] = total
+        partition.append(dict(zip(RESIDUAL_KEYS, key, strict=True)) | totals)
+    return partition
+
+
+def residual_report_rows():
+    '''Order-sensitive residual rows that the conservation filter or products never read.'''
+    def row(product, year, replicate, kind, work, code, weighted, fractional, **extra):
+        return {'product_id': product, 'component_year': year, 'replicate': replicate,
+                'residual_type': kind, 'workplace_unit_type': 'work_migration_puma',
+                'workplace_unit': work, 'code_unit_type': 'naics', 'code_unit': code,
+                'weighted_mass': weighted, 'fractional_support_mass': fractional, **extra}
+
+    return [
+        row('fixture', 0, 0, 'micropolitan', 'w2', 'i1', -1e16, 1.0),
+        row('fixture', 0, 0, 'micropolitan', 'w1', 'i2', 1.0, -1e16),
+        row('fixture', 0, 0, 'micropolitan', 'w1', 'i1', 1e16, 1e16),
+        row('fixture', 0, 0, 'no_cbsa', 'w3', 'i1', -0.0, None),
+        row('fixture', 2023, 7, 'no_cbsa', None, 'i1', 1e16, 2.5, workplace_unit_type=None),
+        row('fixture', 2023, 7, 'no_cbsa', 'w1', None, 1.0, None, code_unit_type=None),
+        row('fixture', 2023, 7, 'no_cbsa', 'w1', 'i1', -1e16, 0.5),
+        row(None, 2024, 3, None, 'w1', 'i1', 4.0, 8.0),
+    ]
+
+
+def residual_case(directory, rows):
+    from test_acs_target_bundle_spill import report_case
+
+    directory.mkdir()
+    tables, selected = report_case(directory)
+    # One row per row group, so the scan reads many small pieces.
+    residuals(rows).write_parquet(directory / 'allocation_residuals.parquet', row_group_size=1)
+    return {name: pl.scan_parquet(directory / (name + '.parquet')) for name in tables}, selected
+
+
+def report_of(case):
+    scans, selected = case
+    return bundle._json_normalized(bundle._report(scans, selected, 'test', 'fixed-time'))
+
+
+def test_report_is_identical_across_calls_and_residual_row_orders(tmp_path):
+    rows = residual_report_rows()
+    case = residual_case(tmp_path / 'first', rows)
+    reports = [report_of(case), report_of(case)]
+    for seed in (3, 8, 13):
+        shuffled = list(rows)
+        random.Random(seed).shuffle(shuffled)
+        reports.append(report_of(residual_case(tmp_path / str(seed), shuffled)))
+    assert len(reports[0]['allocation_residuals']) == 4
+    assert all(report == reports[0] for report in reports)
+    # Text also separates -0.0 from 0.0, which == does not.
+    assert len({json.dumps(report, sort_keys=True, allow_nan=False) for report in reports}) == 1
+
+
+def test_residual_partition_is_the_sequential_sum_in_unit_order(tmp_path):
+    rows = residual_report_rows()
+    random.Random(5).shuffle(rows)
+    published = report_of(residual_case(tmp_path / 'report', rows))['allocation_residuals']
+    expected = python_residual_partition(rows)
+    assert [tuple(map(bits, row.values())) for row in published] == [
+        tuple(map(bits, row.values())) for row in expected]
+    assert [list(row) for row in published] == [[*RESIDUAL_KEYS, *RESIDUAL_VALUES]] * 4
+    by_key = {tuple(row[name] for name in RESIDUAL_KEYS): row for row in published}
+    # In unit order 1e16 + 1.0 is 1e16, and minus 1e16 is 0.0. math.fsum would give 1.0.
+    assert by_key[('fixture', 0, 0, 'micropolitan')]['weighted_mass'] == 0.0
+    assert by_key[('fixture', 0, 0, 'micropolitan')]['fractional_support_mass'] == 1.0
+    # A null adds 0, as the earlier unordered sum() skipped it.
+    assert by_key[('fixture', 0, 0, 'no_cbsa')]['fractional_support_mass'] == 0.0
+    # Null units sort first: 1e16 (null workplace type), then 1.0, then -1e16.
+    assert by_key[('fixture', 2023, 7, 'no_cbsa')]['weighted_mass'] == 0.0
+    assert by_key[('fixture', 2023, 7, 'no_cbsa')]['fractional_support_mass'] == 3.0
