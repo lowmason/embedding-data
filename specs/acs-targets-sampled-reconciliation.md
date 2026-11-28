@@ -1,6 +1,6 @@
 # ACS targets: sampled independent reconciliation of r5
 
-Status: DRAFT (2026-11-28), for owner review.
+Status: APPROVED (2026-11-28, owner: "Approve").
 
 This is the stage spec for Stage 26 of `specs/naics-evaluation-data-roadmap.md` (Track F,
 outcome O27). It decides how this repository gets independent evidence for the Stage 9 ACS
