@@ -50,6 +50,7 @@ Choices made:
 - Resume after Stages 16 and 24 (owner, 2026-11-23, "Approve"): neither stage has a plan, so no Handoff amends a later stage. Stage 16's section for ITA co-ownership is Section 3 of the protocol, so Stages 23 and 25 are ready. At naics-embedder `2b2029c` the relatedness spec lists USAspending subawards as unassigned (Stage 16 stamp). That spec is not a Stage 23 Consumes, as Stage 24 settled for the wage panel spec: Stage 23's section names it as the place that will assign and score the family, which stays unscored until the owner names that spec at a commit. The protocol now has Sections 1 to 4. Stages 23 and 25 each add one, and whichever merges later renumbers its section (Stage 24 findings, "For later work"). Tracks A, E and H are complete.
 - Resume after Stages 23 and 25 (owner, 2026-11-23, "Approve as drafted"): neither stage has a plan, so no Handoff amends a later stage. The protocol now has Sections 1 to 6. Section 5 judges only (P10). It allows no read until the owner names its consuming spec there (VL4, `specs/evaluation-protocol.md:626`). Section 6's validation part selects for the relatedness artifact only (P8). It allows no read until the owner names there the commit of naics-embedder's relatedness spec that admits TRI (TR8, `specs/evaluation-protocol.md:768-771`, P12). Both gates are naics-embedder's work, not stages of this roadmap. Line 54 of the Stage 23 findings still calls the TRI section Section 5. The protocol numbers it Section 6 (`specs/evaluation-protocol.md:659`). Tracks A, B, C, E and H are complete. Stages 9, 11 and 15 now have owner-approved specs of 2026-11-23, and each spec names writing-plans as its next step. Their entries cite the specs in Consumes and keep their ROUTING lines, as the entries of Stages 5, 14, 19, 21 and 22 did. Stage 9's spec moves replay, `compare-runs`, the independent reconciliation and the freeze and preservation gate out of the stage (its owner decision 1). They become O27, ranked before O20 in Track F (`specs/completed/acs-targets-first-build.md:371-373`). The Stage 11 and Stage 15 specs also leave hardening to a later outcome (each spec, "Out of scope"). The resume after each of those stages decides it, so nothing is staged for it now.
 - Resume after the Stage 15 stop (owner, 2026-11-24, "Approve"): Track D stops. O19 parks as one deferred item (`specs/deferred_items.md`, section `naics-evaluation-data-roadmap — 2026-11-24`), so Track D's Ranked list is empty. Stage 15 stays open with its STOPPED stamp. Branch `feat/stage-15-bea-io`, its worktree and plan 22 stay as they are until the owner decides on an amendment of plan 22. No stage has a COMPLETE stamp since the last resume, so no Handoff amends a later entry. Plan 24 (Stage 9, PR #72) and plan 23 (Stage 11) are merged. The `ROUTING` lines of Stages 9 and 11 stay, and their receivers run those plans and do not brainstorm. Stage 11 already runs in its own execution session, so Stage 9 is the one stage handed off. Stage 9's guarded build (plan 24, Task 8) must not overlap Stage 11's acquisition or full-data build (plan 23, Tasks 15 and 16), because "Shared resources" allows one of each at a time.
+- Resume after Stages 9 and 11 (owner, 2026-11-28, "Yes, redefine O27"): no stage entry changes, because plans 23 and 24 name only Ranked-list and deferred items in their Handoffs, and Stage 15 is the only unticked stage. O27 is redefined. Stage 9's `verify` rebuilt all eight tables from the same inputs and matched them in order (`src/embedding_data/acs_target_bundle.py:384-391`), so a full replay would add little for its cost of about 2 days. O27 becomes a sampled independent reconciliation and an acceptance finding. The full replay and `compare-runs` stay deferred (`specs/deferred_items.md`, section `24-acs-targets-first-build`). Stage 11's Leaves out becomes O28 (CPS hardening with a true replay, because its build took 19.4 s). The V9 minimum counts for the ACS targets and the CPS flows come out of the old Stage 13 item as O29 and O30, so each family's minimum count comes before its protocol section, as O13, O23 and O26 did. Track F ranks O27, O29, O20, and Track G ranks O28, O30, O21. O27 becomes Stage 26 and O28 becomes Stage 27. Old Stage 12 and the rest of old Stage 13 stay deferred: their condition (Stages 9 and 11 ticked) is met, but no outcome here asks for them. Numbers 12 and 13 stay reserved for them. Stage 15 stays open and stopped, and its branch and worktree stay. Stages 26 and 27 are both full-data work, so they run one at a time. O20 and O21 will both add sections to `specs/evaluation-protocol.md`, so their sessions can conflict in that file.
 
 | # | Outcome | Track | Rank | Cost (estimate; basis) |
 |---|---|---|---|---|
@@ -72,14 +73,17 @@ Choices made:
 | O17 | A protocol section for the TRI parent links (owner, 2026-11-18) | B | 6 | Design sessions only, after Stage 5's real build |
 | O18 | A protocol section for the USAspending family (owner, 2026-11-18) | C | 4 | Design sessions only, after Stage 14's real build |
 | O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | parked | Parked (owner, 2026-11-24): no BEA build exists, because Stage 15 stopped (`specs/deferred_items.md`, section `naics-evaluation-data-roadmap — 2026-11-24`). Was: design sessions only, after Stage 15's real build |
-| O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 3 | Design sessions only, after Stage 9's real build |
-| O21 | A protocol section for the CPS job-change flows (owner, 2026-11-18) | G | 2 | Design sessions only, after Stage 11's real build |
+| O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 4 | Design sessions only, after Stage 9's real build |
+| O21 | A protocol section for the CPS job-change flows (owner, 2026-11-18) | G | 4 | Design sessions only, after Stage 11's real build |
 | O22 | A person-level file of ACS 2023–2024 wage earners for naics-embedder's wage panel: the wage outcome, person covariates, survey weights, each person's NAICS node, flags and a headline column (owner, 2026-11-18) | H | 1 | Moderate (estimate): a lazy scan of 3,035,086 rows and about 120 of the 261 columns of the 910 MB Stage 8 core table, run twice for the replay. Stage 8's `verify_bundle` took about 6 minutes for each run in Stage 9. Peak memory measured by Stage 17 |
 | O23 | A minimum number of headline earners for each category, set from the built counts, as O4 did for the ITA targets (owner, 2026-11-18) | H | 2 | Small: one pass over Stage 17's counts, like O4 |
 | O24 | A protocol section for the ACS wage microdata (owner, 2026-11-18) | H | 3 | Design sessions only, after Stage 17's real build and O23 |
 | O25 | USAspending hardening: Stage 14's bundle gets an exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins (owner, 2026-11-22) | C | 2 | Small: one replay build plus `compare-runs`. Stage 14's build took 29.6 s and 961 MB (plan 15, Handoff) |
 | O26 | A headline minimum count for the USAspending family, set from its observed counts (owner, 2026-11-22) | C | 3 | Small: one pass over the family's `n_unweighted` counts, like O4 and O13 |
-| O27 | ACS targets hardening: Stage 9's bundle gets an exact replay check with `compare-runs`, the six-group independent reconciliation (`scripts/reconcile_stage9.py`) and the freeze and preservation gate (owner, 2026-11-23) | F | 2 | Unknown: the replay is a second full build of the footprint that failed three times. Measured by Stage 9's run |
+| O27 | ACS targets hardening: Stage 9's bundle gets a sampled independent reconciliation, which recomputes a seeded sample of cells from every product without `embedding_data` code, and a long-form acceptance finding (owner, 2026-11-23; redefined, owner, 2026-11-28) | F | 2 | Estimate: minutes to about an hour and a few GB, because the sample reads only the persons of its cells. Basis: Stage 8's core table has 3,206,859 rows. The full replay it replaced was measured by Stage 9: about 23.3 h at a 21.15 GiB peak, plus about 19.3 h for each `verify` |
+| O28 | CPS hardening: Stage 11's bundle gets an exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins (owner, 2026-11-28) | G | 2 | Small: Stage 11's build took 19.4 s at 6.97 GB and its `verify` 17.9 s at 7.19 GB (`specs/naics-evaluation-data-stage-11-findings.md`, "Cost") |
+| O29 | A headline minimum count for the ACS targets, set from their observed counts (owner, 2026-11-28; from the old Stage 13 item) | F | 3 | Small: one pass over the support counts in `report.json` and `target_support.parquet`, like O4 |
+| O30 | A headline minimum count for the CPS job-change flows, set from their observed counts (owner, 2026-11-28; from the old Stage 13 item) | G | 3 | Small: one pass over `n_unweighted_distribution` and `cps_flow_support.parquet`, like O4 |
 
 Tracks: A — ITA NAICS targets (known progression, complete). B — EPA TRI parent
 links (research). C — USAspending subawards with SAM.gov (research). D — BEA
@@ -114,7 +118,8 @@ promoted Track B item, follows Track A's Stages 3 and 4 (owner, 2026-11-16). Fro
 do not set an order. Stages 18 and 19 were promoted from the Ranked lists of Tracks B and H
 on 2026-11-22, Stages 20 and 21 from Track C's later that day, and Stage 22 from Track B's
 after Stage 18. Stages 23 and 24 came from the Ranked lists of Tracks C and H on 2026-11-23,
-and Stage 25 from Track B's after Stage 22 (see Choices made).
+and Stage 25 from Track B's after Stage 22 (see Choices made). Stages 26 and 27 came from the
+Ranked lists of Tracks F and G on 2026-11-28.
 
 - [x] Stage 1: ITA NAICS targets, first build
       Objective: Plan 11's bundle is built once on real ITA data and verified.
@@ -354,6 +359,26 @@ and Stage 25 from Track B's after Stage 22 (see Choices made).
 > Stage 25: COMPLETE (2026-11-23) — implemented by spec specs/completed/evaluation-protocol-tri-parent-links.md, approved by the owner (no plan). Its section is Section 6 of specs/evaluation-protocol.md. Findings in specs/naics-evaluation-data-stage-25-findings.md. The validation part selects for the relatedness artifact only (P8). No read is allowed until the owner names in the section the relatedness spec's commit that admits TRI (TR8). Track B has no later stage.
 > Next: resume the roadmap.
 
+- [ ] Stage 26: ACS targets, sampled independent reconciliation
+      Objective: Stage 9's ACS bundle gets a sampled independent reconciliation and a long-form acceptance finding, with no second full build.
+      Outcomes: O27
+      Track: F
+      Consumes: Stage 9's run `stage9_acs_targets_20261126_r5`, detached pin `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, built at `b42a8de` from the Stage 8 run `stage8_acs_mapping_20261018_r7` (pin `1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4`), with its 50 products in `report.json` (plan 24, Handoff). `specs/naics-evaluation-data-stage-9-findings.md` and the spec `specs/completed/acs-targets-first-build.md`. Stage 9's `verify` already rebuilt all eight tables and matched them in order (`src/embedding_data/acs_target_bundle.py:384-391`), so this stage adds independent code, not a replay (Resolved at resume, 2026-11-28: owner). The full-data reconciler `scripts/reconcile_stage9.py` with `scripts/stage9_independent_estimates.py` and `scripts/stage9_independent_io.py` may be reused, but it needs a replay run and has no subset option. A change to any file in `acs_target_inputs.SOFTWARE_FILES` (this includes `pyproject.toml` and `uv.lock`) makes `verify` refuse r5 (plan 24, Handoff). Files under `scripts/` are not in that list. On 2026-11-28 all 66 recorded software files matched r5's `inputs.json`. The owner's go-ahead for each production write and the host rule of `CLAUDE.md` (Stage 9 `pgrep` checks)
+      Produces: a committed sampled reconciliation script under `scripts/` that imports no `embedding_data` module, and its result for r5. A committed long-form acceptance finding under `specs/findings/`. README and CLAUDE.md already name r5 and its pin
+      Exit: O27: the script recomputes a seeded sample of cells from Stage 8's core table, with cells from each of the 50 products, and reports equal against r5's point values, all 80 replicates, standard errors and support counts. The finding records the sample design, the seed, the number of cells checked per product, the wall time and the maximum RSS. Every file in `acs_target_inputs.SOFTWARE_FILES` still matches r5's record
+      Leaves out: the full replay build and `compare-runs` → `specs/deferred_items.md`, section `24-acs-targets-first-build`, because `verify` already rebuilds every table. The ACS headline minimum count → O29. The ACS protocol section → O20. The R8.4 training-role amendment → a separate owner decision after naics-embedder's spec (reset prompt, Leave alone)
+      ROUTING: brainstorming
+
+- [ ] Stage 27: CPS job-change flows, hardening
+      Objective: Stage 11's CPS bundle gets its exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins.
+      Outcomes: O28
+      Track: G
+      Consumes: Stage 11's run `stage11_cps_job_flows_20261124_r1`, detached pin `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e`, built at `2fdf373` from references snapshot `stage11_cps_references_20261124_r1` (receipt pin `89c59cfa3fa8b4d70bc726b00628db23287b5cc998b05fc8ee71910fafff6c2d`), and its build arguments in README's CPS `build` invocation (plan 23, Handoff). A checkout in which every file of `cps_flow_bundle.SOFTWARE_FILES` is byte-identical to the one that built Stage 11's run. On 2026-11-28 all 51 recorded files matched (Resolved at resume, 2026-11-28). `specs/naics-evaluation-data-stage-11-findings.md` and the spec `specs/completed/cps-job-change-flows.md`. Deferred into it: the reconciler's reach and the `_refuse_outside` subset check (`specs/deferred_items.md`, section `23-cps-job-change-flows`; plan 23, Handoff). The owner's go-ahead for each production write and the host rule of `CLAUDE.md`
+      Produces: a replay bundle under a new run ID and its `compare-runs` result. A committed long-form acceptance finding under `specs/findings/`. README and CLAUDE.md run pins. README has no Stage 11 pin yet
+      Exit: O28: `verify` of Stage 11's run with its detached pin passes from Stage 27's checkout and venv, because `compare-runs` does not check software identity. The replay bundle's `verify` with its own detached pin passes, and `compare-runs` against Stage 11's run reports equal. The acceptance finding is committed and records the replay run ID, its pin, and the wall time, maximum RSS and bundle size of the replay. README and CLAUDE.md name the selected CPS runs and their pins
+      Leaves out: the CPS headline minimum count → O30. The CPS protocol section → O21. Per-period funnels → `specs/deferred_items.md`, section `23-cps-job-change-flows`. The R8.4 training-role amendment → a separate owner decision after naics-embedder's spec (reset prompt, Leave alone)
+      ROUTING: writing-plans
+
 ## Ranked list — Track B
 
 Owner's order after Stage 2 (2026-11-16), with ranks restarted on 2026-11-18. O7 and O8
@@ -374,13 +399,19 @@ O19 left the list as a deferred item at the resume after the Stage 15 stop (owne
 ## Ranked list — Track F
 
 O27 joined the list ahead of O20 at the resume after Stages 23 and 25 (owner, 2026-11-23).
+At the resume after Stages 9 and 11 (owner, 2026-11-28), O27 was redefined and left the list as
+Stage 26, and O29 joined it ahead of O20.
 
-1. O27 — ACS targets hardening. A replay build of unknown cost, measured by Stage 9's run
-2. O20 — ACS protocol section. Design sessions only, after Stage 9's real build
+1. O29 — ACS headline minimum count. Small: one pass over the support counts
+2. O20 — ACS protocol section. Design sessions only
 
 ## Ranked list — Track G
 
-1. O21 — CPS protocol section. Design sessions only, after Stage 11's real build
+At the resume after Stages 9 and 11 (owner, 2026-11-28), O28 joined the list and left it as
+Stage 27, and O30 joined it ahead of O21.
+
+1. O30 — CPS headline minimum count. Small: one pass over the support counts
+2. O21 — CPS protocol section. Design sessions only
 
 ## Ranked list — Track H
 
@@ -405,7 +436,7 @@ completion ticks Stage 4.
 ## Completion
 
 Retire this roadmap only after a conformance audit of the accumulated system: re-run
-the gap rubric over every outcome O1–O27, with evidence for each verdict (implementing
+the gap rubric over every outcome O1–O30, with evidence for each verdict (implementing
 stage and plan, `> Deviation:` notes, `specs/deferred_items.md` entries). Ranked-list
 items that the owner never promoted park as deferred items. Each unmet outcome either
 becomes a new stage, keeping this roadmap live, or is deferred consciously with a
