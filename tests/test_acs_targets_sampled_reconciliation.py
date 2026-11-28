@@ -9,6 +9,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from dataclasses import asdict
+from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
@@ -707,3 +708,70 @@ def test_failed_conservation_on_the_subset_raises(sample, monkeypatch):
     monkeypatch.setattr(sample.estimates, 'allocation', allocation)
     with pytest.raises(ValueError, match='conserve'):
         sample.allocated_subset({}, {}, {}, {}, set(), set())
+
+
+def test_census_refuses_an_origin_its_factors_do_not_cover(sample):
+    counties = {
+        'c1': {'cbsa_type': 'metropolitan', 'cbsa_id': 'm1'},
+        'c2': {'cbsa_type': None, 'cbsa_id': None},
+    }
+    factors = {
+        'covered': [('c1', 0.25), ('c2', 0.75)],
+        'short': [('c1', 0.5), ('c2', 0.25)],
+        'empty': [],
+    }
+    group = sample.Group
+    covered = group('work_migration_puma', 'covered')
+    expected = {
+        'allocated_county': {group('county', 'c1'), group('county', 'c2')},
+        'allocated_msa': {group('cbsa', 'm1')},
+    }
+    for view in sample.ALLOCATED_VIEWS:
+        assert sample.allocated_census({covered}, view, factors, counties) == expected[view]
+        for origin in ('absent', 'empty', 'short'):
+            observed = {covered, group('work_migration_puma', origin)}
+            with pytest.raises(ValueError, match='workplace factors do not cover native origin'):
+                sample.allocated_census(observed, view, factors, counties)
+            # The full calculation refuses the same origin.
+            native = {
+                ('work_migration_puma', origin, 'acs_industry_category', 'x', 2023): {
+                    'weights': [Decimal(1)] * 81,
+                    'n': 1,
+                    'fraction': 1.0,
+                    'flags': set(),
+                }
+            }
+            with pytest.raises(ValueError, match='workplace factors do not cover native origin'):
+                sample.estimates.allocation(native, {'view': view}, factors, counties)
+
+
+@pytest.mark.parametrize('view', ['observed', 'canonical'])
+def test_subset_filters_cells_and_baseline_on_the_final_unit(sample, view):
+    # The fixture has one group per product, so it cannot tell a filtered baseline from an
+    # unfiltered one. Here each group's coverage must be the full coverage of that group only.
+    from test_acs_targets_independent_spill import classified_input
+
+    base, core, nodes, codes, usable = classified_input(sample.estimates)
+    product = next(
+        p
+        for p in sample.estimates.products()
+        if p['view'] == view and p['family'] == 'staffing_pattern'
+    )
+    cells, coverage, _ = sample.estimates.expected_native(
+        base, core, product, nodes, codes, usable
+    )
+    census = {sample.Group(*key[:2]) for key in cells}
+    covered = {sample.Group(*key[:2]) for key in coverage}
+    assert len(census | covered) > 1
+    if view == 'canonical':
+        # Coverage holds a group with no cell, which the re-keyed baseline must also filter.
+        assert covered - census
+    for group in sorted(census | covered):
+        got_cells, got_coverage, got_census = sample.native_subset(
+            base, core, product, nodes, codes, usable, {group}
+        )
+        assert got_cells == {k: v for k, v in cells.items() if sample.Group(*k[:2]) == group}
+        assert got_coverage == {
+            k: v for k, v in coverage.items() if sample.Group(*k[:2]) == group
+        }
+        assert got_census == census

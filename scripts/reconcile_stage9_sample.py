@@ -420,10 +420,19 @@ def origins_for(view: str, groups: set[Group], factors: dict, counties: dict) ->
 def allocated_census(
     observed_census: set[Group], view: str, factors: dict, counties: dict
 ) -> set[Group]:
-    '''The destination groups of every observed origin with eligible persons.'''
-    return set().union(
-        *(destinations(g.unit_a, view, factors, counties) for g in observed_census)
-    )
+    '''The destination groups of every observed origin with eligible persons.
+
+    Each origin must be covered by its factors, as `allocation` requires of every native origin.
+    '''
+    reached = set()
+    for group in observed_census:
+        origin_factors = factors.get(group.unit_a, [])
+        io.require(
+            origin_factors and estimates.close_share(sum(f for _, f in origin_factors), 1.0),
+            'workplace factors do not cover native origin',
+        )
+        reached |= destinations(group.unit_a, view, factors, counties)
+    return reached
 
 
 def allocated_subset(
