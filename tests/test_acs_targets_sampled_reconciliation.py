@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -265,3 +266,133 @@ def test_existing_or_symlinked_control_dir_is_refused(sample, tmp_path, cli_runn
 def test_new_control_dir_creates_both_directories(sample, tmp_path):
     control = sample.new_control_dir(tmp_path / 'a' / 'b', tmp_path)
     assert control.is_dir() and (tmp_path / 'a' / 'b.scratch').is_dir()
+
+
+def summary_frame(rows):
+    return pl.DataFrame(
+        rows,
+        schema={
+            'product_id': pl.String,
+            'unit_a_type': pl.String,
+            'unit_a': pl.String,
+            'pooled_denominator_n': pl.Int64,
+            'undefined': pl.Boolean,
+        },
+        orient='row',
+    )
+
+
+def forty_groups(product='p'):
+    return [(product, 'county', f'u{i:02d}', 100 + i, False) for i in range(40)]
+
+
+def test_rank_is_the_documented_sha256(sample):
+    assert (
+        sample.group_rank(20261128, 'p', sample.Group('t', 'u'))
+        == hashlib.sha256(b'20261128:p:t:u').hexdigest()
+    )
+
+
+def test_same_seed_same_sample_and_other_seed_differs(sample):
+    summary = summary_frame(forty_groups())
+    first = sample.draw_sample(summary, seed=20261128, k=5)
+    assert first == sample.draw_sample(summary, seed=20261128, k=5)
+    other = sample.draw_sample(summary, seed=1, k=5)
+
+    def random_groups(drawn):
+        return {s.group for s in drawn['p'] if 'random' in s.roles}
+
+    assert len(random_groups(first)) == 5
+    assert random_groups(first) != random_groups(other)
+
+
+def test_edge_groups_are_added_once_and_ties_break_by_rank(sample):
+    rows = [('p', 'county', f'u{i:02d}', 500, False) for i in range(40)]
+    rows[3] = ('p', 'county', 'u03', 9000, False)
+    rows[4] = ('p', 'county', 'u04', 9000, False)
+    rows[7] = ('p', 'county', 'u07', 1, False)
+    rows[8] = ('p', 'county', 'u08', 1, False)
+    rows[11] = ('p', 'county', 'u11', 500, True)
+    rows[12] = ('p', 'county', 'u12', 500, True)
+    drawn = sample.draw_sample(summary_frame(rows), seed=20261128, k=5)['p']
+    groups = [s.group for s in drawn]
+    assert len(groups) == len(set(groups))
+
+    def rank(unit):
+        return sample.group_rank(20261128, 'p', sample.Group('county', unit))
+
+    def holders(role):
+        return [s.group.unit_a for s in drawn if role in s.roles]
+
+    assert holders('largest') == [min(('u03', 'u04'), key=rank)]
+    assert holders('smallest') == [min(('u07', 'u08'), key=rank)]
+    assert holders('undefined') == [min(('u11', 'u12'), key=rank)]
+    assert len([s for s in drawn if 'random' in s.roles]) == 5
+    assert all(s.roles == tuple(sorted(s.roles)) for s in drawn)
+    assert [rank(s.group.unit_a) for s in drawn] == sorted(rank(s.group.unit_a) for s in drawn)
+
+
+def test_group_both_random_and_largest_merges_roles(sample):
+    rows = forty_groups()
+    ranked = sorted(rows, key=lambda r: sample.group_rank(20261128, 'p', sample.Group(r[1], r[2])))
+    lowest = ranked[0]
+    rows = [(*r[:3], 99999, r[4]) if r == lowest else r for r in rows]
+    drawn = sample.draw_sample(summary_frame(rows), seed=20261128, k=5)['p']
+    merged = [s for s in drawn if s.group.unit_a == lowest[2]]
+    assert len(merged) == 1
+    assert merged[0].roles == ('largest', 'random')
+
+
+def test_small_product_is_checked_in_full(sample):
+    rows = [('p', 'county', f'u{i}', 10 * i, False) for i in range(6)]
+    drawn = sample.draw_sample(summary_frame(rows), seed=20261128, k=5)['p']
+    assert {s.group.unit_a for s in drawn} == {f'u{i}' for i in range(6)}
+    rows = [('p', 'county', f'u{i}', 10 * i, False) for i in range(8)]
+    drawn = sample.draw_sample(summary_frame(rows), seed=20261128, k=5)['p']
+    assert len(drawn) == 8
+    assert {s.group.unit_a for s in drawn if 'largest' in s.roles} == {'u7'}
+    assert {s.group.unit_a for s in drawn if 'smallest' in s.roles} == {'u0'}
+
+
+def test_groups_key_on_type_and_unit(sample):
+    rows = [('p', 'county', 'X', 5, False), ('p', 'cbsa', 'X', 6, False)]
+    drawn = sample.draw_sample(summary_frame(rows), seed=20261128, k=5)['p']
+    assert {s.group for s in drawn} == {sample.Group('county', 'X'), sample.Group('cbsa', 'X')}
+    assert sample.group_rank(1, 'p', sample.Group('county', 'X')) != sample.group_rank(
+        1, 'p', sample.Group('cbsa', 'X')
+    )
+
+
+def test_draw_is_independent_of_other_products(sample):
+    both = summary_frame(forty_groups('p') + forty_groups('q'))
+    alone = summary_frame(forty_groups('p'))
+    drawn = sample.draw_sample(both, seed=20261128, k=5)
+    assert set(drawn) == {'p', 'q'}
+    assert drawn['p'] == sample.draw_sample(alone, seed=20261128, k=5)['p']
+
+
+def test_k_below_minimum_is_refused(sample):
+    with pytest.raises(sample.Refusal) as caught:
+        sample.draw_sample(summary_frame(forty_groups()), seed=20261128, k=4)
+    assert caught.value.reason == 'input'
+
+
+def test_group_summary_takes_pooled_max_and_any_undefined_se(sample):
+    support = pl.LazyFrame(
+        {
+            'product_id': ['p', 'p', 'p', 'p', 'p', 'q'],
+            'unit_a_type': ['county'] * 6,
+            'unit_a': ['a', 'a', 'a', 'b', 'b', 'a'],
+            'component_year': [0, 0, 2023, 0, 2023, 0],
+            'denominator_n_unweighted': [7, 9, 100, 3, 50, 4],
+            'se_status': ['defined'] * 4 + ['undefined_replicates', 'defined'],
+            'point_status': ['defined'] * 6,
+        }
+    )
+    got = sample.group_summary(support, ['p']).sort('unit_a').to_dicts()
+    assert got == [
+        {'product_id': 'p', 'unit_a_type': 'county', 'unit_a': 'a',
+         'pooled_denominator_n': 9, 'undefined': False},
+        {'product_id': 'p', 'unit_a_type': 'county', 'unit_a': 'b',
+         'pooled_denominator_n': 3, 'undefined': True},
+    ]

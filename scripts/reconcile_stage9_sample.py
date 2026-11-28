@@ -5,16 +5,19 @@ loads the Stage 9 reconciliation scripts as siblings, and none of them imports a
 module.
 '''
 
+import hashlib
 import importlib.util
 import json
 import platform
 import resource
 import shutil
 import time
+from collections.abc import Sequence
 from importlib.metadata import distributions
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
+import polars as pl
 import typer
 
 def sibling(name):
@@ -208,6 +211,94 @@ def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
         control_dir.rmdir()
         raise Refusal('control_dir', control_dir) from None
     return control_dir
+
+
+class Group(NamedTuple):
+    '''A denominator group inside one product; the pair is the key, never `unit_a` alone.'''
+
+    unit_a_type: str
+    unit_a: str
+
+
+class SampledGroup(NamedTuple):
+    '''A drawn group and the sorted roles that drew it.'''
+
+    group: Group
+    roles: tuple[str, ...]
+
+
+def group_rank(seed: int, product_id: str, group: Group) -> str:
+    '''Return the hash rank; it does not depend on the Polars random generator.'''
+    key = f'{seed}:{product_id}:{group.unit_a_type}:{group.unit_a}'
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def group_summary(support: pl.LazyFrame, product_ids: Sequence[str]) -> pl.DataFrame:
+    '''Return one row for each group: the pooled denominator and whether any SE is undefined.'''
+    return (
+        support.filter(pl.col('product_id').is_in(list(product_ids)))
+        .select(
+            'product_id',
+            'unit_a_type',
+            'unit_a',
+            'component_year',
+            'denominator_n_unweighted',
+            'se_status',
+        )
+        .group_by('product_id', 'unit_a_type', 'unit_a')
+        .agg(
+            pl.col('denominator_n_unweighted')
+            .filter(pl.col('component_year') == 0)
+            .max()
+            .alias('pooled_denominator_n'),
+            (pl.col('se_status') != 'defined').any().alias('undefined'),
+        )
+        .sort('product_id', 'unit_a_type', 'unit_a')
+        .collect()
+    )
+
+
+def draw_sample(
+    summary: pl.DataFrame, *, seed: int, k: int
+) -> dict[str, list[SampledGroup]]:
+    '''Draw the `k` lowest-ranked groups of each product plus its edge groups.
+
+    The edge groups are the largest and the smallest pooled denominator (ties go to the lowest
+    rank) and the lowest-ranked undefined group. A group drawn twice merges its roles. A
+    product with at most `k + 3` groups is drawn in full, each group with the roles it earns.
+    Each product depends only on its own groups and the seed.
+    '''
+    if k < MIN_K:
+        raise Refusal('input', Path(f'k={k}'))
+    drawn = {}
+    for product_id in sorted(summary['product_id'].unique().to_list()):
+        rows = summary.filter(pl.col('product_id') == product_id).to_dicts()
+        ranked = sorted(
+            (
+                group_rank(seed, product_id, Group(r['unit_a_type'], r['unit_a'])),
+                Group(r['unit_a_type'], r['unit_a']),
+                r['pooled_denominator_n'],
+                r['undefined'],
+            )
+            for r in rows
+        )
+        roles = {group: set() for _, group, _, _ in ranked}
+        for _, group, _, _ in ranked[:k]:
+            roles[group].add('random')
+        sized = [(n, rank, group) for rank, group, n, _ in ranked if n is not None]
+        if sized:
+            roles[min(sized, key=lambda t: (-t[0], t[1]))[2]].add('largest')
+            roles[min(sized, key=lambda t: (t[0], t[1]))[2]].add('smallest')
+        undefined = [group for _, group, _, flag in ranked if flag]
+        if undefined:
+            roles[undefined[0]].add('undefined')
+        in_full = len(ranked) <= k + 3
+        drawn[product_id] = [
+            SampledGroup(group, tuple(sorted(roles[group])))
+            for _, group, _, _ in ranked
+            if in_full or roles[group]
+        ]
+    return drawn
 
 
 def peak_footprint_bytes() -> int:
