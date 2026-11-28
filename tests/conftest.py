@@ -54,6 +54,16 @@ SLOW_TESTS = frozenset({
     'tests/test_acs_targets_sampled_reconciliation.py::'
     'test_identity_refusals_exit_2_before_calculation',
     'tests/test_acs_targets_sampled_reconciliation.py::test_changed_software_is_refused',
+    # Task 3 tests need the same `chain` (470 s of setup in a serial run on 2026-11-28). Their
+    # calls take under 2 s each, and the module-scoped full independent calculation takes 2.7 s.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_core_only_keeps_core_and_refuses_without_it',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_materialized_core_equals_the_joined_frame',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_sampled_rows_equal_the_full_independent_calculation',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_census_equals_the_full_calculation_group_keys',
 })
 
 

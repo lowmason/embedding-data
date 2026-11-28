@@ -1,10 +1,11 @@
 '''Stage 26 sampled reconciliation of the r5 ACS targets; independent of `embedding_data`.
 
-This module holds the constants, the refusal rule, the identity checks and the CLI shell. It
-loads the Stage 9 reconciliation scripts as siblings, and none of them imports a production
-module.
+This module holds the constants, the refusal rule, the identity checks, the sample draw, the
+subset calculation, the group census and the CLI shell. It loads the Stage 9 reconciliation
+scripts as siblings, and none of them imports a production module.
 '''
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -58,6 +59,18 @@ REASONS = (
     'wall_limit',
     'input',
 )
+# The allocated-to-observed match of `reconcile_stage9.calculate`, where it is a local tuple.
+COMPARISON_FIELDS = (
+    'family',
+    'dimension',
+    'base_universe',
+    'evidence_policy',
+    'years',
+    'sample_set',
+    'pool_divisor',
+)
+AGGREGATE_COLUMNS = (*estimates.PAIR, 'YEAR', *estimates.WEIGHTS, '_flags')
+ALLOCATED_VIEWS = ('allocated_county', 'allocated_msa')
 app = typer.Typer(pretty_exceptions_show_locals=False)
 
 
@@ -299,6 +312,146 @@ def draw_sample(
             if in_full or roles[group]
         ]
     return drawn
+
+
+def core_only(mapping_inputs: dict) -> dict:
+    '''Return a deep copy of the Stage 8 inputs whose `sources` holds only `acs/core`.'''
+    sources = mapping_inputs.get('sources')
+    if not isinstance(sources, dict) or 'acs/core' not in sources:
+        raise Refusal('input', Path('sources/acs/core'))
+    copied = copy.deepcopy(mapping_inputs)
+    copied['sources'] = {'acs/core': copied['sources']['acs/core']}
+    return copied
+
+
+def prepare_core(
+    data_dir: Path, mapping: Path, mapping_inputs: dict, scratch: Path
+) -> tuple[tuple, dict]:
+    '''Prepare the core source with every existing check, then scan a Parquet copy of it.
+
+    The joined core frame is a horizontal concat, so a later filter reaches neither of its
+    scans. It is sunk once to `scratch / 'core.parquet'`, a person-level copy that stays in
+    scratch.
+    '''
+    core, summaries = estimates.prepare_sources(
+        data_dir, mapping, core_only(mapping_inputs), scratch
+    )
+    materialized = scratch / 'core.parquet'
+    core[0].sink_parquet(materialized)
+    return (pl.scan_parquet(materialized), *core[1:]), summaries
+
+
+def observed_for(allocated: dict, registry: list[dict]) -> dict:
+    '''Return the one observed product whose native cells the allocated product allocates.'''
+    matches = [
+        p
+        for p in registry
+        if p['view'] == 'observed' and all(p[n] == allocated[n] for n in COMPARISON_FIELDS)
+    ]
+    if len(matches) != 1:
+        raise Refusal('product_mapping', Path(allocated['product_id']))
+    return matches[0]
+
+
+def in_groups(frame: pl.LazyFrame, groups: set[Group]) -> pl.LazyFrame:
+    '''Keep the rows whose `(unit_a_type, unit_a)` pair is a group; never `unit_a` alone.'''
+    ordered = sorted(groups)
+    keys = pl.LazyFrame(
+        {'unit_a_type': [g.unit_a_type for g in ordered], 'unit_a': [g.unit_a for g in ordered]},
+        schema={'unit_a_type': pl.String, 'unit_a': pl.String},
+    )
+    return frame.join(keys, on=['unit_a_type', 'unit_a'], how='semi')
+
+
+def native_subset(
+    base, core, product: dict, nodes, codes, usable, groups: set[Group]
+) -> tuple[dict, dict, set[Group]]:
+    '''Build the cells and the canonical coverage of the groups, and the product's census.
+
+    The cells and the coverage are those of `expected_native`, from the eligible and baseline
+    frames of `_native_plans` limited to the groups, without diagnostics. The filter acts on the
+    final `unit_a`, so canonical staffing products filter on the re-keyed industry node. The
+    census and the subsets are collected together, so they share one scan, and the subsets keep
+    only the columns that `aggregate` reads.
+    '''
+    eligible, baseline, _ = estimates._native_plans(base, core, product, nodes, codes, usable)
+    plans = [
+        eligible.select('unit_a_type', 'unit_a').unique(),
+        in_groups(eligible, groups).select(*AGGREGATE_COLUMNS),
+    ]
+    if baseline is not None:
+        plans.append(in_groups(baseline, groups).select(*AGGREGATE_COLUMNS))
+    census, subset, *covered = pl.collect_all(plans)
+    cells = estimates.complete_components(estimates.aggregate(subset.lazy()), product)
+    coverage = (
+        estimates.denominator_groups(
+            estimates.complete_components(estimates.aggregate(covered[0].lazy()), product)
+        )
+        if covered
+        else {}
+    )
+    return cells, coverage, {Group(*pair) for pair in census.iter_rows()}
+
+
+def destinations(origin: str, view: str, factors: dict, counties: dict) -> set[Group]:
+    '''Return the groups that one origin reaches by the rule of `allocation`.
+
+    Only a positive factor routes mass, and a county routes to its CBSA only when it is
+    metropolitan.
+    '''
+    io.require(view in ALLOCATED_VIEWS, 'not an allocated view')
+    reached = set()
+    for county_id, factor in factors.get(origin, []):
+        if factor <= 0:
+            continue
+        facts = counties[county_id]
+        if view == 'allocated_county':
+            reached.add(Group('county', county_id))
+        elif facts['cbsa_type'] == 'metropolitan':
+            reached.add(Group('cbsa', facts['cbsa_id']))
+    return reached
+
+
+def origins_for(view: str, groups: set[Group], factors: dict, counties: dict) -> set[str]:
+    '''Every work PUMA (the observed `unit_a`) with a positive factor into a sampled group.'''
+    return {o for o in factors if destinations(o, view, factors, counties) & groups}
+
+
+def allocated_census(
+    observed_census: set[Group], view: str, factors: dict, counties: dict
+) -> set[Group]:
+    '''The destination groups of every observed origin with eligible persons.'''
+    return set().union(
+        *(destinations(g.unit_a, view, factors, counties) for g in observed_census)
+    )
+
+
+def allocated_subset(
+    observed_cells: dict, product: dict, factors, counties, groups: set[Group], origins: set[str]
+) -> tuple[dict, list[dict]]:
+    '''Allocate whole origins and keep the sampled destinations and the origins' residuals.
+
+    `observed_cells` hold every origin with a positive factor into a sampled destination, so the
+    sampled destinations are complete. Other destinations are partial and are dropped. The
+    conservation checks of `allocation_checks` only record a status, so a failed one is raised
+    here.
+    '''
+    measurements = []
+    cells, residuals = estimates.allocation(
+        observed_cells, product, factors, counties, measurements=measurements
+    )
+    io.require(
+        all(m['status'] == 'pass' for m in measurements),
+        'sampled allocation does not conserve its origins',
+    )
+    sampled = {key: value for key, value in cells.items() if Group(*key[:2]) in groups}
+    return sampled, [r for r in residuals if r['workplace_unit'] in origins]
+
+
+def expected_rows(cells: dict, coverage: dict, product: dict) -> dict[str, list[dict]]:
+    '''The independent rows of the cells, by table.'''
+    support, replicates, targets = estimates.finalize(cells, coverage, product)
+    return {'target_support': support, 'replicate_estimates': replicates, 'targets': targets}
 
 
 def peak_footprint_bytes() -> int:

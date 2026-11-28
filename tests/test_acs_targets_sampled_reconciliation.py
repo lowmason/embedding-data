@@ -396,3 +396,314 @@ def test_group_summary_takes_pooled_max_and_any_undefined_se(sample):
         {'product_id': 'p', 'unit_a_type': 'county', 'unit_a': 'b',
          'pooled_denominator_n': 3, 'undefined': True},
     ]
+
+
+def selected(sample, chain):
+    '''The authenticated Stage 8 directory and inputs of the fixture.'''
+    mapping, inputs, _, _, _ = sample.io.selected_mapping(
+        chain['data_dir'], chain['mapping_run'], chain['mapping_pin'], chain['request']
+    )
+    return mapping, inputs
+
+
+@pytest.fixture(scope='module')
+def independent(chain, sample, tmp_path_factory):
+    '''The full independent calculation of the fixture, its references and its k=5 draw.
+
+    Module-scoped fixtures start before the autouse guard, so this one installs its own.
+    '''
+    from acs_mapping_fixtures import forbid_external_access
+    from acs_target_fixtures import install_counted_guards
+
+    counts = {'network': 0, 'environment_file': 0, 'live_client': 0}
+    scratch = tmp_path_factory.mktemp('independent-full')
+    frozen = {'request': chain['request']}
+    with pytest.MonkeyPatch.context() as patch:
+        forbid_external_access(patch)
+        install_counted_guards(patch, counts)
+        mapping, inputs = selected(sample, chain)
+        full = sample.reconcile_stage9.calculate(
+            chain['data_dir'], mapping, inputs, frozen, scratch
+        )[0]
+        nodes, counties, factors, _, _ = sample.reconcile_stage9.reference_facts(
+            chain['data_dir'], frozen, mapping
+        )
+    assert counts == {'network': 0, 'environment_file': 0, 'live_client': 0}
+    registry = sample.estimates.products()
+    support = pl.scan_parquet(chain['bundle'] / 'target_support.parquet')
+    summary = sample.group_summary(support, [p['product_id'] for p in registry])
+    return {
+        'mapping': mapping,
+        'inputs': inputs,
+        'full': full,
+        'nodes': nodes,
+        'counties': counties,
+        'factors': factors,
+        'registry': registry,
+        'summary': summary,
+        'drawn': sample.draw_sample(summary, seed=sample.DEFAULT_SEED, k=5),
+    }
+
+
+def prepared(sample, chain, independent, scratch):
+    '''The materialized core and its semantic frame, as the script prepares them.'''
+    scratch.mkdir()
+    core, _ = sample.prepare_core(
+        chain['data_dir'], independent['mapping'], independent['inputs'], scratch
+    )
+    base, codes, usable = sample.estimates.semantic_frame(core)
+    return base, core, codes, usable
+
+
+def subset_rows(sample, independent, frames, product, groups):
+    '''Recompute one product on its sampled groups.
+
+    Returns the rows by table, the residual rows, the origins and the observed groups that hold
+    native cells (the last two only for an allocated product).
+    '''
+    base, core, codes, usable = frames
+    nodes, counties, factors = (independent[n] for n in ('nodes', 'counties', 'factors'))
+    if not product['view'].startswith('allocated'):
+        cells, coverage, _ = sample.native_subset(
+            base, core, product, nodes, codes, usable, groups
+        )
+        return sample.expected_rows(cells, coverage, product), [], set(), set()
+    observed = sample.observed_for(product, independent['registry'])
+    origins = sample.origins_for(product['view'], groups, factors, counties)
+    native, _, _ = sample.native_subset(
+        base,
+        core,
+        observed,
+        nodes,
+        codes,
+        usable,
+        {sample.Group('work_migration_puma', origin) for origin in origins},
+    )
+    cells, residuals = sample.allocated_subset(
+        native, product, factors, counties, groups, origins
+    )
+    sources = {sample.Group(*key[:2]) for key in native}
+    return sample.expected_rows(cells, {}, product), residuals, origins, sources
+
+
+def full_rows(sample, full, product, groups):
+    '''The full calculation's rows of one product, limited to the given groups.'''
+    def held(row):
+        return sample.Group(row['unit_a_type'], row['unit_a']) in groups
+
+    view, product_id = product['view'], product['product_id']
+    table = 'targets_allocated_area_mix' if view.startswith('allocated') else 'targets_' + view
+    selector = {
+        'family': product['family'],
+        'vintage': product['vintage'],
+        'sample_set': product['sample_set'],
+        'universe': product['base_universe'] + ':' + product['evidence_policy'],
+    }
+    return {
+        'target_support': [
+            r for r in full['target_support'] if r['product_id'] == product_id and held(r)
+        ],
+        'replicate_estimates': [
+            r for r in full['replicate_estimates'] if r['product_id'] == product_id and held(r)
+        ],
+        'targets': [
+            r for r in full[table] if all(r[n] == v for n, v in selector.items()) and held(r)
+        ],
+    }
+
+
+def ordered(rows):
+    return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
+
+
+def test_core_only_keeps_core_and_refuses_without_it(chain, sample):
+    _, inputs = selected(sample, chain)
+    assert set(inputs['sources']) > {'acs/core'}
+    copied = sample.core_only(inputs)
+    assert list(copied['sources']) == ['acs/core']
+    assert copied['sources']['acs/core'] == inputs['sources']['acs/core']
+    assert {n: v for n, v in copied.items() if n != 'sources'} == {
+        n: v for n, v in inputs.items() if n != 'sources'
+    }
+    copied['sources']['acs/core']['delivery_id'] = 'changed'
+    assert inputs['sources']['acs/core']['delivery_id'] != 'changed'
+    others = {n: v for n, v in inputs['sources'].items() if n != 'acs/core'}
+    unsourced = {n: v for n, v in inputs.items() if n != 'sources'}
+    for bad in ({**inputs, 'sources': others}, unsourced):
+        with pytest.raises(sample.Refusal) as caught:
+            sample.core_only(bad)
+        assert caught.value.reason == 'input'
+
+
+def test_materialized_core_equals_the_joined_frame(chain, sample, tmp_path):
+    mapping, inputs = selected(sample, chain)
+    (tmp_path / 'materialized').mkdir()
+    (tmp_path / 'joined').mkdir()
+    core, summary = sample.prepare_core(
+        chain['data_dir'], mapping, inputs, tmp_path / 'materialized'
+    )
+    joined, joined_summary = sample.estimates.prepare_sources(
+        chain['data_dir'], mapping, sample.core_only(inputs), tmp_path / 'joined'
+    )
+    assert (tmp_path / 'materialized' / 'core.parquet').is_file()
+    # The returned frame reads only the Parquet copy, not the scratch CSV it was built from.
+    (tmp_path / 'materialized' / 'acs-core.csv').unlink()
+    materialized, expected = core[0].collect(), joined[0].collect()
+    assert materialized.height > 0
+    assert materialized.schema == expected.schema
+    assert materialized.equals(expected)
+    assert core[1:] == joined[1:]
+    assert summary == joined_summary and list(summary) == ['acs/core']
+
+
+def test_sampled_rows_equal_the_full_independent_calculation(
+    chain, sample, independent, tmp_path
+):
+    # V1: the subset path and the full calculation run the same code on the same persons, so
+    # the rows of the sampled groups are exactly equal, with no tolerance.
+    frames = prepared(sample, chain, independent, tmp_path / 'core')
+    full, registry, counties, factors = (
+        independent[n] for n in ('full', 'registry', 'counties', 'factors')
+    )
+    seen = {'views': set(), 'residual_products': 0, 'dropped': 0, 'strict': 0}
+    for product in registry:
+        product_id = product['product_id']
+        summary = independent['summary'].filter(pl.col('product_id') == product_id)
+        everything = {
+            sample.Group(*pair) for pair in summary.select('unit_a_type', 'unit_a').iter_rows()
+        }
+        ranked = sorted(
+            everything, key=lambda g: sample.group_rank(sample.DEFAULT_SEED, product_id, g)
+        )
+        drawn = {s.group for s in independent['drawn'].get(product_id, [])}
+        # Strict subsets too: the lowest-ranked group alone, so the filter and the dropping of
+        # partial allocated destinations are exercised even where k=5 draws a product in full,
+        # and no group, so a filter that ignored the groups would return rows.
+        for groups in (drawn, set(ranked[:1]), set()):
+            rows, residuals, origins, sources = subset_rows(
+                sample, independent, frames, product, groups
+            )
+            expected = full_rows(sample, full, product, groups)
+            for table in ('target_support', 'replicate_estimates', 'targets'):
+                assert ordered(rows[table]) == ordered(expected[table]), (product_id, table)
+            if groups:
+                seen['views'].add(product['view'])
+                assert rows['target_support']
+                seen['strict'] += groups < everything
+            if product['view'] == 'allocated_msa':
+                expected_residuals = [
+                    r
+                    for r in full['allocation_residuals']
+                    if r['product_id'] == product_id and r['workplace_unit'] in origins
+                ]
+                assert ordered(residuals) == ordered(expected_residuals), product_id
+                seen['residual_products'] += bool(residuals)
+            if product['view'].startswith('allocated') and groups:
+                # Destinations that the subset's origins also reach are partial there; the
+                # comparison above shows that they were dropped.
+                reached = sample.allocated_census(sources, product['view'], factors, counties)
+                seen['dropped'] += bool(reached - groups)
+    assert seen['views'] == {'observed', 'canonical', 'allocated_county', 'allocated_msa'}
+    assert seen['strict'] > 0
+    assert seen['residual_products'] > 0
+    assert seen['dropped'] > 0
+
+
+def test_census_equals_the_full_calculation_group_keys(chain, sample, independent, tmp_path):
+    frames = prepared(sample, chain, independent, tmp_path / 'core')
+    base, core, codes, usable = frames
+    full, registry = independent['full'], independent['registry']
+    nodes, counties, factors = (independent[n] for n in ('nodes', 'counties', 'factors'))
+    views = set()
+    for product in registry:
+        if product['view'].startswith('allocated'):
+            observed = sample.observed_for(product, registry)
+            observed_census = sample.native_subset(
+                base, core, observed, nodes, codes, usable, set()
+            )[2]
+            # The origins of `allocation` are the observed `unit_a`, typed as work PUMAs.
+            assert {g.unit_a_type for g in observed_census} <= {'work_migration_puma'}
+            census = sample.allocated_census(observed_census, product['view'], factors, counties)
+        else:
+            census = sample.native_subset(base, core, product, nodes, codes, usable, set())[2]
+        expected = {
+            sample.Group(r['unit_a_type'], r['unit_a'])
+            for r in full['target_support']
+            if r['product_id'] == product['product_id']
+        }
+        assert census == expected, product['product_id']
+        if census:
+            views.add(product['view'])
+    assert views == {'observed', 'canonical', 'allocated_county', 'allocated_msa'}
+
+
+def test_observed_for_requires_exactly_one_match(sample):
+    registry = sample.estimates.products()
+    allocated = [p for p in registry if p['view'].startswith('allocated')]
+    assert len(allocated) == 16
+    for product in allocated:
+        observed = sample.observed_for(product, registry)
+        assert observed['view'] == 'observed'
+        assert all(observed[n] == product[n] for n in sample.COMPARISON_FIELDS)
+    duplicated = [*registry, dict(sample.observed_for(allocated[0], registry), product_id='x')]
+    for bad in (duplicated, [p for p in registry if p['view'] != 'observed']):
+        with pytest.raises(sample.Refusal) as caught:
+            sample.observed_for(allocated[0], bad)
+        assert caught.value.reason == 'product_mapping'
+
+
+def test_destination_rules_follow_allocation(sample):
+    counties = {
+        'c1': {'cbsa_type': 'metropolitan', 'cbsa_id': 'm1'},
+        'c2': {'cbsa_type': 'micropolitan', 'cbsa_id': 'u1'},
+        'c3': {'cbsa_type': 'metropolitan', 'cbsa_id': 'm1'},
+        'c4': {'cbsa_type': None, 'cbsa_id': None},
+    }
+    factors = {
+        'p1': [('c1', 0.5), ('c2', 0.5), ('c4', 0.0)],
+        'p2': [('c3', 1.0)],
+        'p3': [('c4', 1.0)],
+    }
+    group = sample.Group
+    assert sample.origins_for('allocated_county', {group('county', 'c1')}, factors, counties) == {
+        'p1'
+    }
+    # A zero factor is not a route.
+    assert sample.origins_for('allocated_county', {group('county', 'c4')}, factors, counties) == {
+        'p3'
+    }
+    assert sample.origins_for('allocated_msa', {group('cbsa', 'm1')}, factors, counties) == {
+        'p1',
+        'p2',
+    }
+    # Only metropolitan counties route to a CBSA, and the key is the pair, not the ID alone.
+    assert sample.origins_for('allocated_msa', {group('cbsa', 'u1')}, factors, counties) == set()
+    assert sample.origins_for('allocated_msa', {group('county', 'm1')}, factors, counties) == set()
+    observed = {group('work_migration_puma', o) for o in ('p1', 'p3')}
+    assert sample.allocated_census(observed, 'allocated_county', factors, counties) == {
+        group('county', 'c1'),
+        group('county', 'c2'),
+        group('county', 'c4'),
+    }
+    assert sample.allocated_census(observed, 'allocated_msa', factors, counties) == {
+        group('cbsa', 'm1')
+    }
+
+
+def test_group_filter_keys_on_the_pair(sample):
+    frame = pl.LazyFrame(
+        {'unit_a_type': ['county', 'cbsa', 'county'], 'unit_a': ['X', 'X', 'Y'], 'n': [1, 2, 3]}
+    )
+    kept = sample.in_groups(frame, {sample.Group('county', 'X')}).collect()
+    assert kept['n'].to_list() == [1]
+    assert sample.in_groups(frame, set()).collect().height == 0
+
+
+def test_failed_conservation_on_the_subset_raises(sample, monkeypatch):
+    def allocation(native, product, factors, counties, *, measurements=None):
+        measurements.append({'status': 'fail'})
+        return {}, []
+
+    monkeypatch.setattr(sample.estimates, 'allocation', allocation)
+    with pytest.raises(ValueError, match='conserve'):
+        sample.allocated_subset({}, {}, {}, {}, set(), set())
