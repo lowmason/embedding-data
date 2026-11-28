@@ -309,19 +309,22 @@ three target tables use unchanged targets-v1. The actual raw→converter→Stage
 regions/PR controls and tests detached verification/replay. Its tiny numeric/null CSV
 naturally converts QMIGRAT1 to Int64; direct small-frame tests cover production String
 storage separately. Fixture software readiness does not establish full-data feasibility,
-science acceptance or roadmap completion. The first full-data attempt
-`stage9_acs_targets_20261019_r1` failed with direct uv-child exit 137 after
-5,084.62 seconds on 2026-10-20 and published no final. Replay, target verification
-and independent target reconciliation were not run. A matching kernel event confirms
-a memory-pressure kill; the source operator causing the footprint remains unproven.
-Both selected Stage 8 public verifiers passed. All 8,020 protected old files and exact
-raw-manifest bytes were unchanged, and raw audit found zero discrepancies. Full
-preservation failed on remaining owned CSV scratch and the empty first `.part`.
-Preserve failed paths and controls; do not reuse or overwrite them. The
-[Stage 9 attempt finding](specs/findings/stage-9-acs-targets.md) records selected
-identities, detached freeze pin, actual outcomes and unmeasured gates. Task 10 remains
-in progress pending diagnosed memory-feasibility resolution; no scientific acceptance,
-Task 11 completion or roadmap completion is claimed.
+science acceptance or roadmap completion. The first three full builds
+(`stage9_acs_targets_20261019_r1`, `20261021_r2`, `20261021_r3`) and the fourth
+(`stage9_acs_targets_20261125_r4`) failed and published no final. Preserve their paths and
+controls. The fourth died in the report step, `acs_target_bundle._report`, at the 24 GiB
+guard limit. The guarded build `stage9_acs_targets_20261126_r5` then passed: detached pin
+`674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, commit `b42a8de`
+(`dirty: false`), 23.3 h, peak footprint 21.15 GiB. Its guarded `verify` returned
+`verified` (19.3 h, peak 20.71 GiB). Both ran through `scripts/stage9_guard.py`, which
+supervises memory, disk and wall-clock limits: `stage9_guard.py build RUN_ID` with the
+`acs_targets build` options, `stage9_guard.py verify RUN_ID` with the `verify` options,
+and `post-checks RUN_ID --data-dir ROOT`. Each production write needs the owner's go-ahead.
+Stage 9's first build took no freeze window. No replay, `compare-runs`, independent
+reconciliation or scientific acceptance ran. The
+[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md) record the causes of the
+failed builds, the r5 figures and the limits. The old
+[attempt finding](specs/findings/stage-9-acs-targets.md) stays unchanged.
 
 Only core produces targets. Native strict/sensitivity products retain explicit family
 Q-evidence; canonical products require supported scalar six-digit NAICS/detailed SOC

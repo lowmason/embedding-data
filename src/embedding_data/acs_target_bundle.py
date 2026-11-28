@@ -260,11 +260,7 @@ def _report(tables, selected, run_id, created_at):
                 pl.col('n_unweighted').max().alias('n_max'),
             ],
         ),
-        'allocation_residuals': partition(
-            residuals,
-            ['product_id', 'component_year', 'replicate', 'residual_type'],
-            [pl.col('weighted_mass').sum(), pl.col('fractional_support_mass').sum()],
-        ),
+        'allocation_residuals': _residual_partition(residuals),
         'allocation_conservation': _allocation_conservation(tables),
         'limits': LIMITS,
     }
@@ -457,6 +453,105 @@ def compare_runs(
 
 REPORT_MASS_KEYS = ['product_id', 'view', 'component_year', 'replicate']
 REPORT_UNIT_ORDER = ['unit_a_type', 'unit_a', 'unit_b_type', 'unit_b']
+RESIDUAL_KEYS = ['product_id', 'component_year', 'replicate', 'residual_type']
+RESIDUAL_ORDER = ['workplace_unit_type', 'workplace_unit', 'code_unit_type', 'code_unit']
+# Rows of whole groups that one ordered-sum batch holds in memory. The batch keeps one packed
+# UInt64 sort word and one Float64 value per row. On the r4 Stage 9 tables (486M allocated rows,
+# 90M filtered and 264M full residual rows) two _report calls in one process, about 272 s each,
+# peaked at 3.71 GiB RSS from a 0.18 GiB start, with POLARS_MAX_THREADS=1 (2026-11-26).
+_REPORT_BATCH_ROWS = 48_000_000
+_NATIVE_BATCH_ROWS = 1 << 20
+# Exclusive bound on the radix product packed into one UInt64 sort word.
+_SORT_WORD_LIMIT = 1 << 64
+
+
+def _group_batches(groups, budget):
+    '''Split the sorted group registry into runs of whole groups within the row budget.'''
+    start, rows = 0, 0
+    for index, count in enumerate(groups.get_column('_rows')):
+        if index > start and rows + count > budget:
+            yield groups.slice(start, index - start)
+            start, rows = index, 0
+        rows += count
+    if start < groups.height:
+        yield groups.slice(start)
+
+
+def _packed_words(components, radices):
+    '''Pack consecutive mixed-radix components into UInt64 words that sort in tuple order.'''
+    words, sizes = [], []
+    for component, radix in zip(components, radices, strict=True):
+        if words and sizes[-1] * radix < _SORT_WORD_LIMIT:
+            words[-1] = words[-1] * pl.lit(radix, dtype=pl.UInt64) + component
+            sizes[-1] *= radix
+        else:
+            words.append(component)
+            sizes.append(radix)
+    return words, sizes
+
+
+def _ordered_totals(frame, keys, order, value):
+    '''Return each key group's last cumulative sum of value, in nulls-first order.
+
+    Equals frame.sort([*keys, *order]).with_columns(value.cum_sum().over(keys,
+    order_by=order)).group_by(keys).agg(last()).sort(keys) when the order tuples within each
+    group are distinct: one sequential float sum per group in that order, null when the
+    group's last row is null. Equal order tuples keep input order. Every query over frame is
+    streamed. Memory holds the group registry and one batch of whole groups, as one packed
+    sort word and one value per row, never the whole table.
+    '''
+    groups = (frame.group_by(keys).agg(pl.len().alias('_rows')).collect(engine='streaming')
+              .sort(keys, nulls_last=False).with_row_index('_group'))
+    components, radices = [pl.col('_group').cast(pl.UInt64)], [max(groups.height, 1)]
+    for name in order:
+        values = (frame.group_by(name).len().collect(engine='streaming').get_column(name)
+                  .drop_nulls().sort())
+        # Enum positions follow the sorted strings. Null ranks 0 and sorts first.
+        components.append(
+            (pl.col(name).cast(pl.Enum(values)).to_physical().cast(pl.UInt64) + 1).fill_null(0))
+        radices.append(values.len() + 1)
+    words, sizes = _packed_words(components, radices)
+    names = ['_word' + str(index) for index in range(len(words))]
+    index = groups.schema['_group']
+    # The group index leads the first word, so integer division recovers it after the sort.
+    group = (pl.col(names[0]) // (sizes[0] // radices[0])).cast(index).alias('_group')
+    totals = []
+    for batch in _group_batches(groups, _REPORT_BATCH_ROWS):
+        first = batch.get_column(keys[0]).unique().implode()
+        rows = (frame.filter(pl.col(keys[0]).is_in(first, nulls_equal=True))
+                .join(batch.lazy().select(*keys, '_group'), on=keys, nulls_equal=True,
+                      maintain_order='left')
+                .select(*[word.alias(name) for word, name in zip(words, names, strict=True)],
+                        value)
+                .collect(engine='streaming'))
+        totals.append(rows.sort(names, maintain_order=True).group_by(group, maintain_order=True)
+                      .agg(pl.col(value).cum_sum().last().alias('mass')))
+        del rows
+    dtype = frame.select(pl.col(value).cum_sum()).collect_schema()[value]
+    totals = pl.concat(totals) if totals else pl.DataFrame(
+        schema={'_group': index, 'mass': dtype})
+    return groups.join(totals, on='_group').sort('_group').select(*keys, 'mass')
+
+
+def _native_totals(native, scale):
+    '''Fold exact Decimal sums and first pool divisors over ordered streamed batches.'''
+    exact = pl.col('_exact').cast(pl.Decimal(38, scale)).sum().alias('_raw')
+    stream = native.select(*REPORT_MASS_KEYS, '_exact', 'pool_divisor')
+    totals = pl.DataFrame(schema=stream.collect_schema()).group_by(REPORT_MASS_KEYS).agg(
+        exact, pl.col('pool_divisor').first())
+    batches = stream.collect_batches(chunk_size=_NATIVE_BATCH_ROWS, maintain_order=True,
+                                     engine='streaming', lazy=True)
+    try:
+        for batch in batches:
+            part = batch.group_by(REPORT_MASS_KEYS, maintain_order=True).agg(
+                exact, pl.col('pool_divisor').first())
+            # Earlier batches come first, so first() keeps the first row in source order.
+            totals = pl.concat([totals, part]).group_by(
+                REPORT_MASS_KEYS, maintain_order=True).agg(
+                    pl.col('_raw').sum(), pl.col('pool_divisor').first())
+    finally:
+        del batches
+    return totals
 
 
 def _public_mass_summaries(tables):
@@ -472,36 +567,54 @@ def _public_mass_summaries(tables):
     columns = [*REPORT_MASS_KEYS, *REPORT_UNIT_ORDER, 'pool_divisor', '_mass', '_exact']
     public = pl.concat([support.select(columns), replicates.select(columns)])
     native = public.filter(pl.col('view').eq('observed'))
+    # The scale is global: the longest fraction over every observed row of both sources.
     scale = native.select(pl.col('_exact').str.split('.').list.get(1, null_on_oob=True)
-                          .str.len_chars().max()).collect().item() or 0
-    native = native.group_by(REPORT_MASS_KEYS).agg(
-        pl.col('_exact').cast(pl.Decimal(38, scale)).sum().alias('_raw'),
-        pl.col('pool_divisor').first()).with_columns(
-            (pl.col('_raw').cast(pl.Float64) / pl.col('pool_divisor')).alias('mass'),
-            pl.col('_raw').cast(pl.String).str.replace(r'(\.\d*?)0+$', '${1}')
-            .str.replace(r'\.$', '').replace('-0', '0').alias('native_weight_sum_exact'))
-    allocated = (public.filter(pl.col('view').is_in(['allocated_county', 'allocated_msa']))
-        .sort([*REPORT_MASS_KEYS, *REPORT_UNIT_ORDER]).with_columns(
-            pl.col('_mass').cum_sum().over(REPORT_MASS_KEYS, order_by=REPORT_UNIT_ORDER)
-            .alias('_cumulative')).group_by(REPORT_MASS_KEYS).agg(
-                pl.col('_cumulative').last().alias('mass')).with_columns(
-                    pl.lit(None, dtype=pl.String).alias('native_weight_sum_exact')))
+                          .str.len_chars().max()).collect(engine='streaming').item() or 0
+    native = _native_totals(native, scale).with_columns(
+        (pl.col('_raw').cast(pl.Float64) / pl.col('pool_divisor')).alias('mass'),
+        pl.col('_raw').cast(pl.String).str.replace(r'(\.\d*?)0+$', '${1}')
+        .str.replace(r'\.$', '').replace('-0', '0').alias('native_weight_sum_exact'))
+    allocated = _ordered_totals(
+        public.filter(pl.col('view').is_in(['allocated_county', 'allocated_msa'])),
+        REPORT_MASS_KEYS, REPORT_UNIT_ORDER, '_mass').with_columns(
+            pl.lit(None, dtype=pl.String).alias('native_weight_sum_exact'))
     columns = [*REPORT_MASS_KEYS, 'mass', 'native_weight_sum_exact']
     return pl.concat([native.select(columns), allocated.select(columns)]).sort(
-        REPORT_MASS_KEYS).collect()
+        REPORT_MASS_KEYS)
+
+
+def _residual_partition(residuals):
+    '''Publish each residual group's two masses as fixed-order sums over all residual rows.
+
+    The groups are product_id, component_year, replicate and residual_type. For weighted_mass
+    and for fractional_support_mass, the published value is the sequential left-to-right
+    float64 sum, starting at 0.0, of the group's rows ordered by workplace_unit_type,
+    workplace_unit, code_unit_type and code_unit (Polars string order, nulls first). Rows with
+    equal order values keep table order. A null value adds 0, as the earlier sum() skipped
+    nulls. The rows are sorted by the group keys, nulls first. The order is fixed because an
+    unordered float sum() over the full residual table gave different bits between calls.
+    '''
+    columns = [
+        _ordered_totals(residuals.with_columns(pl.col(name).fill_null(0.0)), RESIDUAL_KEYS,
+                        RESIDUAL_ORDER, name).rename({'mass': name})
+        for name in ('weighted_mass', 'fractional_support_mass')
+    ]
+    return columns[0].join(columns[1], on=RESIDUAL_KEYS, nulls_equal=True,
+                           maintain_order='left').to_dicts()
+
+
+def _residual_masses(tables):
+    '''Sum each residual group's weighted mass in unit order (annual full, pooled replicates).'''
+    return _ordered_totals(
+        tables['allocation_residuals'].lazy().filter(
+            pl.col('component_year').eq(0) | pl.col('replicate').eq(0)),
+        RESIDUAL_KEYS, RESIDUAL_ORDER, 'weighted_mass')
 
 
 def _allocation_conservation(tables):
     '''Measure every conservation comparison reconstructible from serialized aggregates.'''
     summaries = _public_mass_summaries(tables)
-    residual_keys = ['product_id', 'component_year', 'replicate', 'residual_type']
-    residual_order = ['workplace_unit_type', 'workplace_unit', 'code_unit_type', 'code_unit']
-    residuals = tables['allocation_residuals'].lazy().filter(
-        pl.col('component_year').eq(0) | pl.col('replicate').eq(0)).sort(
-            [*residual_keys, *residual_order]).with_columns(
-                pl.col('weighted_mass').cum_sum().over(residual_keys, order_by=residual_order)
-                .alias('_cumulative')).group_by(residual_keys).agg(
-                    pl.col('_cumulative').last().alias('mass')).sort(residual_keys).collect()
+    residuals = _residual_masses(tables)
     residual_index = {(r['product_id'], r['component_year'], r['replicate'], r['residual_type']):
                       r['mass'] for r in residuals.iter_rows(named=True)}
     measurements, product_counts = [], []

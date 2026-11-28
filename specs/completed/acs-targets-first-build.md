@@ -1,6 +1,6 @@
 # ACS targets: first full build under a memory guard
 
-Status: APPROVED (2026-11-23, owner: "Approve, 48 h"). Written 2026-11-23.
+Status: COMPLETE (2026-11-28). Approved 2026-11-23 (owner: "Approve, 48 h"). Implemented by plan 24 (specs/plans/completed/24-acs-targets-first-build.md).
 
 This is the stage spec for Stage 9 of `specs/naics-evaluation-data-roadmap.md` (Track F,
 outcome O15). It does not replace the approved ACS targets spec `specs/acs-targets.md` or

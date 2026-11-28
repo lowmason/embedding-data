@@ -4,6 +4,7 @@ import json
 import math
 import re
 import shutil
+from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
@@ -449,67 +450,80 @@ def _aggregate_batches(frame):
 class _OrderedAggregateReader:
     '''Read and validate one complete fact key with a bounded unfinished carry.'''
 
+    _REFUSALS = {1: 'null aggregate join key', 2: 'duplicate aggregate join keys',
+                 3: 'aggregate input must be globally ordered by full grain',
+                 4: 'incomplete aggregate component/replicate membership'}
+
     def __init__(self, frame, keys, product):
         self.schema = frame.collect_schema()
         expected = {**{key: pl.String for key in keys},
                     'component_year': pl.Int64, 'replicate': pl.UInt8}
         if any(self.schema.get(key) != dtype for key, dtype in expected.items()):
             raise ValueError('aggregate join key types must match ordered aggregate schema')
-        self._keys = [self.schema.names().index(key) for key in keys]
-        self._grain = [*self._keys, self.schema.names().index('component_year'),
-                       self.schema.names().index('replicate')]
+        self._keys = list(keys)
+        self._grain = [*keys, 'component_year', 'replicate']
         self._components = sorted([0, *product.years])
         self._group_rows = len(self._components) * (REPLICATE_COUNT + 1)
         self._batches = _aggregate_batches(frame)
-        self._batch = None
-        self._offset = 0
-        self._previous = None
-        self._rows = []
+        self._carry = None      # validated rows of the unfinished group
+        self._anchor = None     # grain of the last row handed out
+        self._ready = deque()   # complete, validated (key, frame) groups
+        self._done = False
 
     def release(self):
         # The pinned Polars batch iterator has no public cancellation method.
         self._batches = None
-        self._batch = None
-        self._rows = []
+        self._carry = None
+        self._ready.clear()
 
-    def _take_row(self):
-        while self._batch is None or self._offset == self._batch.height:
-            self._batch = next(self._batches, None)
-            self._offset = 0
-            if self._batch is None:
-                return None
-        row = self._batch.row(self._offset)
-        self._offset += 1
-        return row
+    def _check(self, frame):
+        '''Refuse the earliest offending row, in the order the row-wise reader used.'''
+        null = pl.any_horizontal(pl.col(name).is_null() for name in self._grain)
+        less, tied = pl.lit(False), pl.lit(True)
+        for index, name in enumerate(self._grain):
+            before = pl.col(name).shift(1)
+            if self._anchor is not None:
+                before = before.fill_null(pl.lit(self._anchor[index], dtype=self.schema[name]))
+            less = less | (tied & pl.col(name).lt(before))
+            tied = tied & pl.col(name).eq(before)
+        group = pl.int_range(pl.len()) // self._group_rows
+        wrong_key = pl.any_horizontal(
+            pl.col(name).ne(pl.col(name).first().over(group)) for name in self._keys)
+        wrong_member = (~pl.col('component_year').is_in(self._components)
+                        | ~pl.col('replicate').is_between(0, REPLICATE_COUNT))
+        code = (pl.when(null).then(1).when(tied).then(2).when(less).then(3)
+                .when(wrong_key | wrong_member).then(4).otherwise(0))
+        codes = frame.select(code.alias('code')).get_column('code')
+        if codes.max():
+            raise ValueError(self._REFUSALS[codes[(codes > 0).arg_max()]])
+
+    def _fill(self):
+        batch = None if self._done else next(self._batches, None)
+        if batch is None:
+            self._done = True
+            if self._carry is not None and self._carry.height:
+                raise ValueError(self._REFUSALS[4])
+            return False
+        frame = batch if self._carry is None else pl.concat([self._carry, batch])
+        self._carry = None
+        if not frame.height:
+            return True
+        self._check(frame)
+        for index in range(frame.height // self._group_rows):
+            group = frame.slice(index * self._group_rows, self._group_rows)
+            self._ready.append((group.select(self._keys).row(0), group))
+        used = frame.height // self._group_rows * self._group_rows
+        if used:
+            self._anchor = tuple(frame.get_column(name)[used - 1] for name in self._grain)
+        if used < frame.height:
+            self._carry = frame.slice(used)
+        return True
 
     def next_group(self):
-        key = None
-        while len(self._rows) < self._group_rows:
-            row = self._take_row()
-            if row is None:
-                if self._rows:
-                    raise ValueError('incomplete aggregate component/replicate membership')
+        while not self._ready:
+            if not self._fill():
                 return None
-            grain = tuple(row[index] for index in self._grain)
-            if any(value is None for value in grain):
-                raise ValueError('null aggregate join key')
-            if self._previous is not None:
-                if grain == self._previous:
-                    raise ValueError('duplicate aggregate join keys')
-                if grain < self._previous:
-                    raise ValueError('aggregate input must be globally ordered by full grain')
-            self._previous = grain
-            row_key = grain[:-2]
-            if key is None:
-                key = row_key
-            if (row_key != key or grain[-2] not in self._components
-                    or not 0 <= grain[-1] <= REPLICATE_COUNT):
-                raise ValueError('incomplete aggregate component/replicate membership')
-            self._rows.append(row)
-        # C strictly increasing grains from C allowed members fill the complete grid.
-        frame = pl.DataFrame(self._rows, schema=self.schema, orient='row')
-        self._rows = []
-        return key, frame
+        return self._ready.popleft()
 
 
 def _append_estimate_fragment(output, path, schema, keys, row_count, first_key, last_key,

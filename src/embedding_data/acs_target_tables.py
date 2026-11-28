@@ -2,6 +2,7 @@
 
 import heapq
 import json
+import os
 import shutil
 import sys
 from contextlib import ExitStack
@@ -37,7 +38,11 @@ from embedding_data.acs_target_estimation import (
 )
 from embedding_data.acs_target_inputs import SelectedTargets
 from embedding_data.acs_target_membership import family_rows
-from embedding_data.acs_target_projection import _allocate_area_mix_spilled, canonical_rows
+from embedding_data.acs_target_projection import (
+    _allocate_area_mix_spilled,
+    _prepare_native_vectors,
+    canonical_rows,
+)
 from embedding_data.acs_target_rules import read_rules
 from embedding_data.acs_target_units import build_units
 from embedding_data.acs_target_weights import weighted_source
@@ -51,7 +56,10 @@ FOOTER_BYTES = 64 * 1024**2
 INPUT_GROUPS = 32768
 CHUNK_BYTES = 32 * 1024**2
 GROUP_BYTES = 64 * 1024**2
-GROUP_ROWS = 16384
+# Rows wider than 16 MiB / 65536 = 256 Arrow bytes reach the byte target first, so each
+# group's fixed footer reservation covers more rows. The cap still bounds narrower rows and
+# the INT32 storage of UInt8 list columns below CHUNK_BYTES.
+GROUP_ROWS = 65536
 # Earlier private flushing leaves room below the mandatory decoded/chunk maxima.
 # This target is not an encoded-size proof: witness preflight remains authoritative.
 GROUP_TARGET_BYTES = 16 * 1024**2
@@ -62,9 +70,11 @@ WRITER_GROUPS = 32768
 COLUMN_LAYOUT_BYTES = 256
 GROUP_LAYOUT_BYTES = 256
 FILE_LAYOUT_BYTES = 256
+# ZSTD keeps merged outputs compact (synthetic: 417 -> 11.5 B per replicate row). The witness
+# writes with these same options, so the footer reservation measures the codec it names.
 _WRITER_OPTIONS = dict(use_dictionary=False, write_statistics=False, write_page_index=False,
-    compression='NONE', column_encoding='PLAIN', data_page_version='1.0', store_schema=True,
-    write_page_checksum=False)
+    compression='ZSTD', compression_level=1, column_encoding='PLAIN', data_page_version='1.0',
+    store_schema=True, write_page_checksum=False)
 
 
 @dataclass(frozen=True)
@@ -211,12 +221,25 @@ class _Reader:
             self.close()
             raise
 
+    def next_batch(self):
+        '''Return the next bounded Arrow batch of the file, or None after the last one.'''
+        try:
+            batch = next(self.batches)
+        except StopIteration:
+            return None
+        if batch.num_rows > BATCH_ROWS:
+            _refuse('input-batch-rows')
+        size = batch.get_total_buffer_size()
+        _emit(self.telemetry, 'input-batch', rows=batch.num_rows, bytes=size)
+        if size > BATCH_BYTES:
+            _refuse('input-batch-backing-bytes')
+        return batch
+
     def next(self):
         if self.batch is None or self.position == self.batch.num_rows:
             self.batch = None
-            try:
-                batch = next(self.batches)
-            except StopIteration:
+            batch = self.next_batch()
+            if batch is None:
                 expected_last = self.record['last_key']
                 if (self.count != self.record['row_count']
                         or self.first != self.record['first_key']
@@ -224,12 +247,6 @@ class _Reader:
                         != expected_last):
                     raise ValueError('ordered-merge descriptor boundaries/count differ')
                 return None
-            if batch.num_rows > BATCH_ROWS:
-                _refuse('input-batch-rows')
-            size = batch.get_total_buffer_size()
-            _emit(self.telemetry, 'input-batch', rows=batch.num_rows, bytes=size)
-            if size > BATCH_BYTES:
-                _refuse('input-batch-backing-bytes')
             self.batch, self.position = batch, 0
         row = tuple(column[self.position].as_py() for column in self.batch.columns)
         self.position += 1
@@ -320,6 +337,9 @@ class _Writer:
             _refuse('python-output-staging-bytes')
         batch = pa.RecordBatch.from_pylist([dict(zip(self.schema, row, strict=True))
                                            for row in rows], schema=self.arrow_schema)
+        self._stage(batch)
+
+    def _stage(self, batch):
         size = batch.get_total_buffer_size()
         if size > BATCH_BYTES:
             _refuse('output-batch-backing-bytes')
@@ -330,6 +350,12 @@ class _Writer:
         self.batches.append(batch)
         self.batch_rows += batch.num_rows
         self.batch_bytes += size
+
+    def append_batch(self, batch):
+        '''Stage one already-validated Arrow batch under the same budgets as appended rows.'''
+        table = pa.Table.from_batches([batch]).cast(self.arrow_schema)
+        for staged in table.to_batches():
+            self._stage(staged)
 
     def flush(self):
         if not self.batches:
@@ -353,7 +379,8 @@ class _Writer:
                     column = metadata.row_group(0).column(index)
                     if (column.is_stats_set or column.has_dictionary_page
                             or column.has_column_index or column.has_offset_index
-                            or column.is_geo_stats_set or column.metadata):
+                            or column.is_geo_stats_set or column.metadata
+                            or column.compression != 'ZSTD'):
                         raise ValueError('ordered-merge unexpected writer metadata')
             reservation = footer + COLUMN_LAYOUT_BYTES * leaves + GROUP_LAYOUT_BYTES
             if self.footer_bound + reservation > FOOTER_BYTES:
@@ -452,6 +479,94 @@ def _merge_group(records, path, schema, keys, telemetry):
         raise
 
 
+def _descends(frame, keys):
+    '''True when any row sorts strictly before its predecessor (None first, as in _key).'''
+    less, tied = pl.lit(False), pl.lit(True)
+    for name in keys:
+        now, before = pl.col(name), pl.col(name).shift(1)
+        both = now.is_not_null() & before.is_not_null()
+        less = less | (tied & ((now.is_null() & before.is_not_null())
+                               | (both & now.lt(before))))
+        tied = tied & now.eq_missing(before)
+    return frame.select(less.any()).item()
+
+
+def _check_key_types(arrow_schema, keys):
+    for name in keys:
+        dtype = arrow_schema.field(name).type
+        if not (pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
+                or pa.types.is_integer(dtype)):
+            raise ValueError('ordered-merge unsupported key value')
+
+
+def _boundaries_proven(manifest, schema, keys):
+    '''True when the descriptors alone show each non-empty fragment sorts after the last.'''
+    previous = None
+    for record in _records(manifest, schema, keys):
+        if not record['row_count']:
+            continue
+        first, last = record['first_key'], record['last_key']
+        if (first is None or last is None or len(first) != len(keys) or len(last) != len(keys)
+                or (previous is not None and not _key(previous) < _key(first))):
+            return False
+        previous = last
+    return True
+
+
+def _checked_batches(record, schema, keys, telemetry, *, after=None):
+    '''Yield bounded Arrow batches of one file after vectorized order and descriptor checks.'''
+    reader = _Reader(record, schema, keys, telemetry)
+    try:
+        _check_key_types(reader.reader.schema_arrow, keys)
+        previous = first = None
+        count = 0
+        while (batch := reader.next_batch()) is not None:
+            columns = pl.from_arrow(pa.Table.from_batches([batch]).select(keys))
+            head = tuple(columns[name][0] for name in keys)
+            tail = tuple(columns[name][-1] for name in keys)
+            if previous is None and after is not None and _key(head) <= _key(after):
+                raise ValueError('ordered-merge input is not ordered')
+            if ((previous is not None and _key(head) < _key(previous))
+                    or _descends(columns, keys)):
+                raise ValueError('ordered-merge input is not ordered')
+            if first is None:
+                first = list(head)
+            previous = tail
+            count += batch.num_rows
+            yield batch
+        if (count != record['row_count'] or first != record['first_key']
+                or (list(previous) if previous is not None else None)
+                != record['last_key']):
+            raise ValueError('ordered-merge descriptor boundaries/count differ')
+    finally:
+        reader.close()
+
+
+def _concatenate_ordered(manifest, path, schema, keys, telemetry):
+    '''Copy proven-disjoint fragments in order; every row is still checked as it is read.'''
+    writer = None
+    try:
+        writer = _Writer(path, schema, keys, telemetry)
+        after = None
+        for record in _records(manifest, schema, keys):
+            for batch in _checked_batches(record, schema, keys, telemetry, after=after):
+                writer.append_batch(batch)
+            if record['row_count']:
+                after = tuple(record['last_key'])
+        merged = writer.finish()
+        final = dict(path=path, row_count=merged.row_count,
+                     first_key=list(merged.first_key) if merged.row_count else None,
+                     last_key=list(merged.last_key) if merged.row_count else None)
+        for _ in _checked_batches(final, schema, keys, telemetry):
+            pass
+        return merged
+    except BaseException:
+        if writer is not None:
+            writer.close()
+        path.unlink(missing_ok=True)
+        raise
+
+
 def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
     '''Consume a streamed manifest into one exact globally ordered compact file.'''
     manifest, destination = Path(manifest), Path(destination)
@@ -464,6 +579,14 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
     workspace.mkdir()
     current, level = manifest, 0
     try:
+        if _boundaries_proven(manifest, schema, keys):
+            _emit(telemetry, 'merge-path', path='concatenate')
+            result = _concatenate_ordered(manifest, workspace / 'concatenated.parquet',
+                                          schema, keys, telemetry)
+            os.link(result.path, destination)
+            return MergedFragment(destination, result.row_count, result.first_key,
+                                  result.last_key, result.schema)
+        _emit(telemetry, 'merge-path', path='heap')
         while True:
             next_manifest = workspace / f'level-{level:04d}.jsonl'
             emitted = 0
@@ -498,7 +621,6 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
                 finally:
                     reader.close()
                 # No-replacement publication of this operation's owned validated file.
-                import os
                 os.link(result.path, destination)
                 return MergedFragment(destination, result.row_count, result.first_key,
                                       result.last_key, result.schema)
@@ -516,6 +638,7 @@ def merge_fragments(manifest, destination, schema, keys, *, telemetry=None):
 
 TABLES = (*TARGET_TABLES, *AUXILIARY_SCHEMAS)
 _ASSEMBLY_ROW_GROUP_SIZE = 16384
+_CONSOLIDATION_FAN_IN = 1000
 _ASSEMBLY_PREFIXES = {
     **{name: ['source', 'family', 'unit_a_type', 'unit_a'] for name in TARGET_TABLES},
     'target_units': ['unit_type', 'unit'],
@@ -542,18 +665,111 @@ def _table_layout(name):
     return AUXILIARY_SCHEMAS[name], AUXILIARY_KEYS[name]
 
 
-def _sink_table_fragment(name, frame, destination):
+def _write_table_fragment(name, frame, destination, *, ordered):
     schema, keys = _table_layout(name)
     actual_schema = tuple(frame.collect_schema().items())
     if actual_schema != tuple(schema.items()):
         raise ValueError(name + ': fragment schema differs')
     safe_path(destination)
-    with destination.open('xb') as output:
-        frame.sort(keys, nulls_last=False).sink_parquet(
-            output, row_group_size=_ASSEMBLY_ROW_GROUP_SIZE, statistics=True,
-            maintain_order=True, engine='streaming')
-    rows = pl.scan_parquet(destination).select(pl.len()).collect().item()
+    created = False
+    try:
+        with destination.open('xb') as output:
+            created = True
+            (frame if ordered else frame.sort(keys, nulls_last=False)).sink_parquet(
+                output, row_group_size=_ASSEMBLY_ROW_GROUP_SIZE, statistics=True,
+                maintain_order=True, engine='streaming')
+        if ordered:
+            _require_ordered(pl.scan_parquet(destination), keys, name)
+        rows = pl.scan_parquet(destination).select(pl.len()).collect().item()
+    except BaseException:
+        if ordered and created:
+            destination.unlink(missing_ok=True)
+        raise
     return _TableFragment(name, destination, actual_schema, rows)
+
+
+def _sink_table_fragment(name, frame, destination):
+    return _write_table_fragment(name, frame, destination, ordered=False)
+
+
+def _sink_ordered_table_fragment(name, frame, destination):
+    '''Stream already-ordered input without a blocking sort, then prove the written order.'''
+    return _write_table_fragment(name, frame, destination, ordered=True)
+
+
+def _require_ordered(scan, keys, name):
+    '''One bounded pass: each chunk and each chunk boundary must be non-descending.'''
+    previous = None
+    for batch in _validation_batches(scan.select(keys)):
+        if not batch.height:
+            continue
+        if _descends(batch, keys) or (
+                previous is not None and _key(batch.row(0)) < previous):
+            raise ValueError(name + ': fragment is not ordered')
+        previous = _key(batch.row(-1))
+
+
+def _prefix_runs(path, prefix):
+    '''One bounded pass over the prefix columns: (values, offset, length) per maximal run.'''
+    offset, current = 0, None
+    changed = pl.any_horizontal(
+        [pl.int_range(pl.len()).eq(0)]
+        + [pl.col(key).eq_missing(pl.col(key).shift(1)).not_() for key in prefix])
+    for batch in _validation_batches(pl.scan_parquet(path).select(prefix)):
+        if not batch.height:
+            continue
+        starts = batch.with_row_index('row').filter(changed)
+        bounds = [*starts['row'].to_list(), batch.height]
+        for values, start, end in zip(starts.drop('row').iter_rows(), bounds, bounds[1:]):
+            if start == 0 and current is not None and current[0] == values:
+                current = (values, current[1], current[2] + end)  # The run crosses a batch.
+                continue
+            if current is not None:
+                yield current
+            current = (values, offset + start, end - start)
+        offset += batch.height
+    if current is not None:
+        yield current
+
+
+def _fragment_runs(record, prefix, name):
+    '''Prove that strictly increasing prefix runs partition one sorted fragment's rows.'''
+    runs, previous, covered = [], None, 0
+    for values, offset, length in _prefix_runs(record.path, prefix):
+        if previous is not None and not previous < _key(values):
+            raise ValueError(name + ': fragment prefixes are not contiguous and ordered')
+        if offset != covered or length < 1:
+            raise ValueError(name + ': fragment prefix runs do not partition its rows')
+        previous, covered = _key(values), covered + length
+        runs.append((values, offset, length))
+    if covered != record.rows:
+        raise ValueError(name + ': fragment prefix runs do not partition its rows')
+    return runs
+
+
+def _consolidate(name, ranges, directory):
+    '''Ordered disjoint range records to one ordered file, at most _CONSOLIDATION_FAN_IN a sink.'''
+    if _CONSOLIDATION_FAN_IN < 2:
+        raise ValueError(name + ': consolidation fan-in must be at least 2')
+    current, level = list(ranges), 0
+    while True:
+        final = len(current) <= _CONSOLIDATION_FAN_IN
+        written = []
+        for start in range(0, len(current), _CONSOLIDATION_FAN_IN):
+            chunk = current[start:start + _CONSOLIDATION_FAN_IN]
+            path = directory / ('table.parquet' if final else
+                                f'level-{level:02d}-{len(written):08d}.parquet')
+            record = _sink_ordered_table_fragment(
+                name, pl.concat([pl.scan_parquet(item.path) for item in chunk]), path)
+            if record.rows != sum(item.rows for item in chunk):
+                raise ValueError(name + ': consolidated rows differ')
+            written.append(record)
+        if level:
+            for record in current:  # Only this call's chunks; the range files stay.
+                record.path.unlink()
+        if final:
+            return written[0].path
+        current, level = written, level + 1
 
 
 def _assemble_table_spilled(name, fragments, workspace):
@@ -562,7 +778,11 @@ def _assemble_table_spilled(name, fragments, workspace):
     directory = workspace / name
     safe_path(directory)
     directory.mkdir()
+    consolidated, created = workspace / ('consolidated-' + name), False
     try:
+        safe_path(consolidated)
+        consolidated.mkdir()
+        created = True
         for record in fragments:
             safe_path(record.path)
             if record.name != name or record.schema != tuple(schema.items()):
@@ -570,30 +790,51 @@ def _assemble_table_spilled(name, fragments, workspace):
         frames = [pl.scan_parquet(record.path, use_statistics=True) for record in fragments]
         source = pl.concat(frames) if frames else pl.LazyFrame(schema=schema)
         prefix = _ASSEMBLY_PREFIXES[name]
+        # Each prefix is one row range per fragment, kept in fragment order.
+        ranges = {}
+        for record in fragments:
+            for values, offset, length in _fragment_runs(record, prefix, name):
+                ranges.setdefault(values, []).append((record.path, offset, length))
+        expected = iter(sorted(ranges, key=_key))
         registry = directory / 'prefixes.parquet'
         # Only actual aggregate prefixes are deduplicated; source rows stay untouched.
         with registry.open('xb') as output:
             source.select(prefix).unique().sort(prefix, nulls_last=False).sink_parquet(
                 output, maintain_order=True, engine='streaming')
-        paths = []
+        paths, missing = [], object()
         for batch in pl.scan_parquet(registry).collect_batches(
             chunk_size=1024, maintain_order=True, lazy=True, engine='streaming'
         ):
             for values in batch.iter_rows():
+                if next(expected, missing) != values:
+                    raise ValueError(name + ': prefix registry differs from fragment runs')
                 predicate = pl.all_horizontal([
                     pl.col(key).eq_missing(pl.lit(value, dtype=schema[key]))
                     for key, value in zip(prefix, values, strict=True)])
+                # The slice only narrows decoding; the unchanged predicate still selects rows.
+                sliced = pl.concat([
+                    pl.scan_parquet(path, use_statistics=True).slice(offset, length)
+                    for path, offset, length in ranges[values]])
                 path = directory / f'range-{len(paths):08d}.parquet'
-                _sink_table_fragment(name, source.filter(predicate), path)
-                paths.append(path)
+                written = _sink_table_fragment(name, sliced.filter(predicate), path)
+                if written.rows != sum(length for *_, length in ranges[values]):
+                    raise ValueError(name + ': prefix range rows differ from its runs')
+                paths.append(written)
+        if next(expected, missing) is not missing:
+            raise ValueError(name + ': prefix registry differs from fragment runs')
         if not paths:
-            path = directory / 'empty.parquet'
-            _sink_table_fragment(name, pl.LazyFrame(schema=schema), path)
-            paths.append(path)
-        # Disjoint leading prefixes make explicit range concatenation globally ordered.
-        return pl.concat([pl.scan_parquet(path) for path in paths])
+            paths.append(_sink_table_fragment(name, pl.LazyFrame(schema=schema),
+                                              directory / 'empty.parquet'))
+        # Disjoint leading prefixes make the range concatenation globally ordered; one file keeps
+        # every later prefix filter and key pass from rescanning every range file's footer.
+        return pl.scan_parquet(_consolidate(name, paths, consolidated))
     except BaseException:
-        shutil.rmtree(directory)
+        # Minor 3: a failed range removal still removes the owned consolidated directory.
+        try:
+            shutil.rmtree(directory)
+        finally:
+            if created:
+                shutil.rmtree(consolidated)
         raise
 
 
@@ -623,6 +864,9 @@ def _spill_product_outputs(aggregates, residuals, workspace):
                 schema, keys = _table_layout(name)
                 merged = merge_fragments(frame, destination, schema, keys)
                 records.append(_TableFragment(name, merged.path, merged.schema, merged.row_count))
+            elif name == 'allocation_residuals':
+                # Residuals are empty or appended as proven disjoint ordered projection fragments.
+                records.append(_sink_ordered_table_fragment(name, frame, destination))
             else:
                 records.append(_sink_table_fragment(name, frame, destination))
         # Every returned scan now reads its compact durable file, not estimator shards.
@@ -669,6 +913,7 @@ def derive_tables(
                         native, pl.LazyFrame(schema=RESIDUAL_SCHEMA), output
                     ):
                         outputs[record.name].append(record)
+                    shared = None
                     for projected in PRODUCTS:
                         if (projected.view == 'observed'
                             or observed_counterpart(projected) != product):
@@ -682,10 +927,13 @@ def derive_tables(
                                     canonical_rows(rows, nodes), projected_work)
                                 residuals = pl.LazyFrame(schema=RESIDUAL_SCHEMA)
                             else:
+                                if shared is None:
+                                    shared = _prepare_native_vectors(
+                                        native, product_work / ('native-' + product.product_id),
+                                        product_work)
                                 aggregates, residuals = _allocate_area_mix_spilled(
                                     native, factors, counties, projected, projected_work,
-                                    native_wide_root=(
-                                        product_work / ('native-' + product.product_id)))
+                                    native_vectors=shared)
                             for record in _spill_product_outputs(aggregates, residuals, output):
                                 outputs[record.name].append(record)
                         finally:
@@ -823,12 +1071,56 @@ def _check_denominator_sums(frame, keys, numerator, denominator, *, native, scal
         raise ValueError('identified cell sums differ from denominator')
 
 
+_VALIDATION_PASS_ROWS = 1 << 18
+
+
+def _validation_batches(cells):
+    return cells.collect_batches(chunk_size=_VALIDATION_PASS_ROWS, maintain_order=True,
+                                 engine='streaming', lazy=True)
+
+
+def _check_allocated_denominators(cells, denominators, keys):
+    '''One ordered pass: close each complete unit_a with the unchanged ordered-sum check.'''
+    prefix = ['unit_a_type', 'unit_a']
+    expected = denominators.collect()
+    previous = None
+    carry = None
+
+    def close(done):
+        nonlocal previous
+        parts = done.partition_by(prefix, maintain_order=True)
+        units = [part.select(prefix).row(0) for part in parts]
+        if units != sorted(units) or (previous is not None and units[0] <= previous):
+            raise ValueError('aggregate input must be globally ordered by full grain')
+        previous = units[-1]
+        for part in parts:
+            scoped = expected.join(part.select(prefix).unique(), on=prefix, how='semi')
+            joined = part.join(scoped, on=keys, how='left', validate='m:1')
+            _check_denominator_sums(joined, keys, 'mass', '_denominator', native=False)
+
+    for batch in _validation_batches(cells):
+        if not batch.height:
+            continue
+        frame = batch if carry is None else pl.concat([carry, batch])
+        tail = frame.select(prefix).row(-1)
+        is_tail = (pl.col(prefix[0]).eq_missing(tail[0])
+                   & pl.col(prefix[1]).eq_missing(tail[1]))
+        done, carry = frame.filter(~is_tail), frame.filter(is_tail)
+        if done.height:
+            close(done)
+    if carry is not None:
+        close(carry)
+
+
 def _validate_aggregate_denominators(aggregates):
     keys = ['unit_a_type', 'unit_a', 'component_year', 'replicate']
     native = aggregates.product.view in {'observed', 'canonical'}
     column = 'sum_exact' if native else 'mass'
     denominators = aggregates.denominators.select(*keys, pl.col(column).alias('_denominator'))
+    if not native:
+        _check_allocated_denominators(aggregates.cells, denominators, keys)
+        return
     joined = aggregates.cells.join(denominators, on=keys, how='left', validate='m:1')
-    scale = _denominator_scale(joined, column, '_denominator') if native else None
+    scale = _denominator_scale(joined, column, '_denominator')
     for (part,) in _validation_partitions([joined], ['unit_a_type', 'unit_a']):
-        _check_denominator_sums(part, keys, column, '_denominator', native=native, scale=scale)
+        _check_denominator_sums(part, keys, column, '_denominator', native=True, scale=scale)

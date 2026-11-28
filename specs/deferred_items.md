@@ -375,3 +375,35 @@
       `specs/naics-evaluation-data-stage-15-findings.md`. The BEA data work itself (O9 and
       O10) is the item in section `22-bea-input-output-tables`. Size: design. Revisit if:
       Stage 15 ticks in `specs/naics-evaluation-data-roadmap.md` with a verified BEA bundle.
+
+## 24-acs-targets-first-build — 2026-11-28
+- [ ] Hardening of the first ACS target bundle (plan 24, Task 10 note; the stage spec's
+      owner decision 1). `stage9_acs_targets_20261126_r5` has no replay, no `compare-runs`,
+      no independent reconciliation (`scripts/reconcile_stage9.py`) and no freeze and
+      preservation gate. The roadmap holds it as O27. A replay is a second 23.3 h build with a
+      peak footprint of 21.15 GiB against the 24 GiB limit. See
+      `specs/naics-evaluation-data-stage-9-findings.md`, section 5. Size: plan. Revisit if:
+      the owner schedules O27, or a reader needs the replay before using the bundle.
+- [ ] Cleanup of the r4 leftovers (owner-gated): `data/derived/acs/targets/stage9_acs_targets_20261125_r4.part`
+      (8.58 GiB) and `stage9_acs_targets_20261125_r4-scratch-o8es_rtt` (about 34.8 GiB). They
+      are the only full-scale test data of the memory defect. The r4 control directory
+      `stage9_acs_targets_20261125_r4-guard` stays. Size: quick-fix. Done when: the owner
+      approves the removal and it runs.
+- [ ] The guard's preserved inventory (`OLD_RUN_IDS`, `OLD_CONTROL_IDS` in
+      `scripts/stage9_guard.py`) covers r1 to r3 and the manifest only. The r4 paths and the
+      r5 run are in no inventory, so `post-checks` cannot see a change to them (final review,
+      Important). Adding them changes `preserved_equal` for the r5 `preserved-before.json`.
+      Size: plan. Revisit if: a later guarded run is planned (O27).
+- [ ] Final review, Declined to judge, deferred: (a) `post-checks` `names_written_path` can never
+      be true for derived paths, because manifest paths are relative to `raw/`, and the docstring
+      and findings disclose it. (b) A first SIGTERM that lands between the operation's return and
+      the `SIG_IGN` call in `guarded_main` (`scripts/stage9_guard.py`, about lines 654 to 664)
+      escapes as an uncaught `GuardStop`, with exit 1 after a published bundle. (c)
+      `diagnostic_partitions` in `acs_target_bundle._report` still uses an unordered `sum()`
+      on 20,425 rows. The commit measured identical bits in 20 calls at 1 and 14 threads. Any
+      fix touches a file of `SOFTWARE_FILES`, so it needs a fresh run ID. Size: quick-fix each.
+      Revisit if: the guard or the report step is changed again.
+- [ ] The Codex second-opinion seat of the Stage 9 final whole-branch review was not run,
+      because it sends the diff to OpenAI and no approval was given. Only the opus
+      code-reviewer seat ran. Size: quick-fix. Done when: the owner approves a Codex review of
+      the branch range and its findings are triaged, or the owner drops the seat.

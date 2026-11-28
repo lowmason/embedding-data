@@ -408,3 +408,66 @@ def test_unknown_endpoints_rejected_before_partition_filtering(monkeypatch, tabl
     monkeypatch.setattr(contract, '_validation_partitions', unexpected)
     with pytest.raises(ValueError, match='endpoint missing from unit registry'):
         contract.validate_cross_tables(data, contract.PRODUCTS)
+
+
+def allocated_tables(units=('a', 'b', 'c'), per_unit=5, replicates=(0, 1)):
+    from embedding_data.acs_target_estimation import AggregateSet
+
+    cells = pl.DataFrame([
+        {'unit_a_type': 'county', 'unit_a': a, 'unit_b_type': 'acs_industry_category',
+         'unit_b': f'{b:03}', 'component_year': 2024, 'replicate': r,
+         'mass': float(10 * b + r + 1)}
+        for a in units for b in range(per_unit) for r in replicates])
+    denominators = pl.DataFrame([
+        {'unit_a_type': 'county', 'unit_a': a, 'component_year': 2024, 'replicate': r,
+         'mass': float(sum(10 * b + r + 1 for b in range(per_unit)))}
+        for a in units for r in replicates])
+    product = next(p for p in contract.PRODUCTS if p.view == 'allocated_county')
+    return cells, denominators, AggregateSet(cells.lazy(), denominators.lazy(),
+                                             pl.LazyFrame(), product)
+
+
+def test_allocated_validation_is_one_ordered_pass(monkeypatch):
+    cells, _, aggregate = allocated_tables()
+    monkeypatch.setattr(assembly, '_validation_batches',
+                        lambda lazy: iter(cells.iter_slices(7)))
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('allocated validation must not filter the product once per unit')
+
+    monkeypatch.setattr(assembly, '_validation_partitions', forbidden)
+    seen = []
+    original = assembly._check_denominator_sums
+
+    def spy(frame, *args, **kwargs):
+        seen.append(frame.lazy().select(pl.col('unit_a').n_unique(), pl.len())
+                    .collect().row(0))
+        return original(frame, *args, **kwargs)
+
+    monkeypatch.setattr(assembly, '_check_denominator_sums', spy)
+    assembly._validate_aggregate_denominators(aggregate)
+    assert seen == [(1, 10)] * 3  # every unit closes once, complete, across 7-row chunks
+
+
+@pytest.mark.parametrize('defect', ['late_unit', 'missing_denominator'])
+def test_allocated_validation_detects_defect_in_last_unit(defect):
+    from dataclasses import replace
+
+    _, denominators, aggregate = allocated_tables()
+    if defect == 'late_unit':
+        broken = denominators.with_columns(pl.when(pl.col('unit_a').eq('c'))
+            .then(pl.col('mass') + 1.).otherwise(pl.col('mass')).alias('mass'))
+    else:
+        broken = denominators.filter(pl.col('unit_a').ne('c'))
+    with pytest.raises(ValueError, match='denominator'):
+        assembly._validate_aggregate_denominators(
+            replace(aggregate, denominators=broken.lazy()))
+
+
+def test_allocated_validation_rejects_a_unit_that_reappears_in_a_later_chunk(monkeypatch):
+    cells, _, aggregate = allocated_tables(units=('a', 'b'))
+    first = cells.filter(pl.col('unit_a').eq('a'))
+    batches = [first, cells.filter(pl.col('unit_a').eq('b')), first]
+    monkeypatch.setattr(assembly, '_validation_batches', lambda lazy: iter(batches))
+    with pytest.raises(ValueError, match='globally ordered'):
+        assembly._validate_aggregate_denominators(aggregate)
