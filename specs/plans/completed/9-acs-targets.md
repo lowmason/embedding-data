@@ -10,7 +10,7 @@
 
 **Tech Stack:** Python >=3.14, existing locked Polars >=2.0.0, Typer, pytest/Hypothesis and Behave; standard-library Decimal, gzip, CSV, XML and hashing. No dependency or test-configuration changes.
 
-**Spec:** [specs/acs-targets.md](../acs-targets.md), owner-approved complete written design on 2026-10-19 at `4b5d1965c0de04104fbfa1bd048b1748bd9f8a0a`.
+**Spec:** [specs/acs-targets.md](../../acs-targets.md), owner-approved complete written design on 2026-10-19 at `4b5d1965c0de04104fbfa1bd048b1748bd9f8a0a`.
 
 Roadmap: specs/embedding-evaluation-data-spec-roadmap.md, Stage 9 — on plan completion, tick the stage and re-validate later stages against what shipped.
 
@@ -130,15 +130,15 @@ Fresh read-only `guard_reinstallation_review` (inherited runtime; no Claude-mode
 
 ## Read before execution
 
-Read this plan and [the approved stage spec](../acs-targets.md), not the brainstorming dialogue. Read `AGENTS.md`/`CLAUDE.md` in this worktree. Source requirements are [R3.6–R3.11](../embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa), R7.1/R7.2/R7.4, R8/R9 and V12. Stage 9's reconciled Consumes are in [the roadmap](../embedding-evaluation-data-spec-roadmap.md).
+Read this plan and [the approved stage spec](../../acs-targets.md), not the brainstorming dialogue. Read `AGENTS.md`/`CLAUDE.md` in this worktree. Source requirements are [R3.6–R3.11](../../embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa), R7.1/R7.2/R7.4, R8/R9 and V12. Stage 9's reconciled Consumes are in [the roadmap](../embedding-evaluation-data-spec-roadmap.md).
 
 Shipped upstream contracts take precedence over provisional old task text:
 
-- [Plan 8 Handoff](completed/8-acs-codes-area-allocation.md#handoff-to-later-stages) and [Stage 8 actual APIs, complete ordered schemas and selected inventories](../findings/stage-8-acs-codes-area-allocation.md#handoff-to-later-stages--actual-apis).
+- [Plan 8 Handoff](completed/8-acs-codes-area-allocation.md#handoff-to-later-stages) and [Stage 8 actual APIs, complete ordered schemas and selected inventories](../../findings/stage-8-acs-codes-area-allocation.md#handoff-to-later-stages--actual-apis).
 - [Plan 4 Handoff](completed/4-code-tables-ita-naics-mapping.md#handoff-to-later-stages): `system:vintage:level:code`, complete candidate/path evidence, singleton-crosswalk uncertainty.
 - [Plan 5 Handoff](completed/5-geography-hierarchy-county-reference.md#handoff-to-later-stages): typed county/CBSA membership, metro/micro and missing-CBSA cases, separate frames.
 - [Plan 6 Handoff](completed/6-target-contract-ita-area-mix.md#handoff-to-later-stages): immutable generic writer and raw-to-target fixture seam; ITA weights/SEs supply no ACS defaults.
-- [Plan 7 Handoff](completed/7-ipums-extract-verification.md#handoff-to-later-stages) and [weight finding](../findings/stage-7-ipums-extract-verification.md#v7-csvddiparquet-weight-interpretation): literal CSV weights, exact lexical scan, negative replicates and separate converter-fidelity evidence.
+- [Plan 7 Handoff](completed/7-ipums-extract-verification.md#handoff-to-later-stages) and [weight finding](../../findings/stage-7-ipums-extract-verification.md#v7-csvddiparquet-weight-interpretation): literal CSV weights, exact lexical scan, negative replicates and separate converter-fidelity evidence.
 
 ### Selected identities (copy exactly)
 

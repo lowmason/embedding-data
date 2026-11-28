@@ -8,7 +8,9 @@ of plan 24 (`specs/plans/24-acs-targets-first-build.md`). The stage spec is
 Sections 4 to 6 were written on 2026-11-28 from the r5 run. The old finding `specs/findings/stage-9-acs-targets.md` stays
 unchanged.
 
-Every figure below comes from a source file and carries a citation `key:line`. Where a source
+Every figure in sections 1 to 3 comes from a source file and carries a citation `key:line`. The
+figures in section 4 come from the `result.json` and `report.json` files of the runs, named in
+each subsection. Where a source
 differs from the spec's "Measured facts" table, this file uses the source value and says so. No
 source row and no exception message appears here.
 
@@ -390,8 +392,10 @@ None of these entries carries a figure in sections 1 and 2.
 ### 4.1 r4: the fourth build failed in the report step
 
 Run `stage9_acs_targets_20261125_r4` ran at commit `c20b3d8` and stopped with `stop_reason`
-`footprint`. The guard sent SIGKILL after 81,815 s at a peak physical footprint of 25.94 GB.
-`escalated` was false.
+`footprint`. The guard sent SIGKILL after 81,815 s at a peak physical footprint of 24.16 GiB (25,939,607,472 B), 0.16 GiB
+over the limit. `escalated` was false. The run also recorded a maximum RSS of 18.07 GiB
+(19,401,457,664 B) and a disk low point of 367.2 GiB free (394,305,695,744 B). Source: the r4
+`result.json` in `data/derived/acs/target-controls/stage9_acs_targets_20261125_r4-guard/`.
 
 The `last_phase` field of its `result.json` named `compare_ordered`. That field comes from a
 60-second phase dump, so it was stale. Two timestamps give the true site. `inputs.json` was
@@ -399,22 +403,27 @@ written at 10:09:42 EST and the kill came at 10:09:57 EST. The build died in `_r
 every table was written and checked. The three earlier failures in section 1 died in earlier
 phases.
 
-Probes on the leftover `.part` directory measured the cause. `_public_mass_summaries` was killed
-at 25.1 GiB within 8 s. The residual running sum in `_allocation_conservation` (`cum_sum().over()`
-on 264,353,868 rows) peaked at 15.4 GiB in 270 s. Replaying the validation and all eight ordered
+Probes on the leftover `.part` directory measured the cause. Both figures below are `ps -o rss`
+readings, not physical footprint, and no log of them survives in the `diagnosis/` directory. They
+are observations of the controller. `_public_mass_summaries` was killed at 25.1 GiB RSS within 8 s.
+The residual running sum in `_allocation_conservation` (`cum_sum().over()` on the 90,293,708 rows
+that remain after its filter, from a table of 264,353,868 rows) peaked at 15.4 GiB RSS in 270 s. Replaying the validation and all eight ordered
 comparisons on the same `.part` passed at a peak of 2.1 GiB. `verify_bundle` also calls `_report`,
 so a `verify` of r4 would have failed the same way.
 
-The owner chose a reviewed fix and a new run. Two commits changed `acs_target_bundle.py`:
+The owner chose "Reviewed fix, new run" on 2026-11-26 after the failure report. Two commits changed `acs_target_bundle.py`:
 
 - `86a761b` replaced the whole-table sort and window with bounded ordered batches.
 - `b42a8de` fixed a second defect found during the work. The old residual partition used an
   unordered float sum, so its result could change between runs. It now uses fixed-order sums.
 
 New tests (`tests/test_acs_target_report_bounded.py`, 19 items) compare the new sums bit for bit
-with an oracle. The reviewer found no Critical or Important issue. The full suite passed on
-`b42a8de`. The r4 leftovers, `stage9_acs_targets_20261125_r4.part` (8.6 GB) and its scratch
-directory (35 GB), stay in place until the owner approves a cleanup.
+with an oracle. The reviewer found no Critical or Important issue. The full suite passed on `b42a8de` (the run commit). The controller did not record its totals.
+The full suite at the earlier commit `c20b3d8` had 10,401 passed (xdist, 18 min 46 s). On 2026-11-28,
+at the documentation commit on top of `b42a8de`, `ruff check .` passed, `uv lock --check` passed,
+Behave passed (2 scenarios, 10 steps), and `pyproject.toml` and `uv.lock` are unchanged against
+`origin/main`. The r4 leftovers, `stage9_acs_targets_20261125_r4.part` (8.58 GiB, 9,212,651,597 B) and its
+scratch directory (about 34.8 GiB), stay in place until the owner approves a cleanup.
 
 ### 4.2 r5: build and verify
 
@@ -455,16 +464,75 @@ only):
 
 `report.json` lists 50 products. None has an `empty_reason`.
 
+Target rows for each product, from `report.json` `products[]` (`product_id` is shortened to its
+first 8 characters):
+
+| # | Product | Family | Dimension | Evidence policy | View | Target rows |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `52407c90` | staffing_pattern | industry_occupation | strict | observed | 96,690 |
+| 2 | `0def1be0` | staffing_pattern | industry_occupation | strict | observed | 86,502 |
+| 3 | `fd42a6de` | staffing_pattern | industry_occupation | sensitivity | observed | 101,270 |
+| 4 | `1e4e346d` | staffing_pattern | industry_occupation | sensitivity | observed | 91,018 |
+| 5 | `62dc8d65` | area_mix | industry | strict | observed | 322,956 |
+| 6 | `2e0b2c37` | area_mix | industry | strict | observed | 287,632 |
+| 7 | `07adc49f` | area_mix | industry | sensitivity | observed | 357,096 |
+| 8 | `7c7240c1` | area_mix | industry | sensitivity | observed | 323,530 |
+| 9 | `ae8af693` | area_mix | occupation | strict | observed | 553,028 |
+| 10 | `1d7f8131` | area_mix | occupation | strict | observed | 467,088 |
+| 11 | `e5397795` | area_mix | occupation | sensitivity | observed | 613,194 |
+| 12 | `59bc8c5a` | area_mix | occupation | sensitivity | observed | 528,184 |
+| 13 | `8d38d5d4` | commuting_flow | flow | strict | observed | 90,546 |
+| 14 | `150b962c` | commuting_flow | flow | strict | observed | 79,216 |
+| 15 | `0642ada2` | commuting_flow | flow | sensitivity | observed | 99,072 |
+| 16 | `58c92380` | commuting_flow | flow | sensitivity | observed | 88,038 |
+| 17 | `8e01bf27` | staffing_pattern | industry_occupation | strict | canonical | 836 |
+| 18 | `ab24c89a` | staffing_pattern | industry_occupation | strict | canonical | 778 |
+| 19 | `54690d6c` | staffing_pattern | industry_occupation | sensitivity | canonical | 916 |
+| 20 | `066ffda4` | staffing_pattern | industry_occupation | sensitivity | canonical | 846 |
+| 21 | `b5e02fb1` | area_mix | industry | strict | canonical | 7,408 |
+| 22 | `81caaebe` | area_mix | industry | strict | canonical | 6,280 |
+| 23 | `3de1b026` | area_mix | industry | sensitivity | canonical | 8,092 |
+| 24 | `9a678be6` | area_mix | industry | sensitivity | canonical | 7,188 |
+| 25 | `03c4e852` | area_mix | occupation | strict | canonical | 391,910 |
+| 26 | `68b87ba1` | area_mix | occupation | strict | canonical | 329,280 |
+| 27 | `0cb6a144` | area_mix | occupation | sensitivity | canonical | 434,936 |
+| 28 | `b1f18161` | area_mix | occupation | sensitivity | canonical | 372,008 |
+| 29 | `1cf742bc` | area_mix | industry | strict | allocated_county | 960,078 |
+| 30 | `7c132924` | area_mix | industry | strict | allocated_county | 840,272 |
+| 31 | `84e8e357` | area_mix | industry | sensitivity | allocated_county | 1,071,596 |
+| 32 | `808375a8` | area_mix | industry | sensitivity | allocated_county | 958,296 |
+| 33 | `992f2e99` | area_mix | occupation | strict | allocated_county | 1,611,586 |
+| 34 | `60c853c1` | area_mix | occupation | strict | allocated_county | 1,325,698 |
+| 35 | `406d98d5` | area_mix | occupation | sensitivity | allocated_county | 1,800,716 |
+| 36 | `40fc9397` | area_mix | occupation | sensitivity | allocated_county | 1,515,686 |
+| 37 | `878a0c6d` | area_mix | industry | strict | allocated_msa | 146,918 |
+| 38 | `192e239b` | area_mix | industry | strict | allocated_msa | 134,488 |
+| 39 | `b21127f2` | area_mix | industry | sensitivity | allocated_msa | 157,180 |
+| 40 | `9fd97973` | area_mix | industry | sensitivity | allocated_msa | 145,530 |
+| 41 | `a5394408` | area_mix | occupation | strict | allocated_msa | 266,862 |
+| 42 | `57803b68` | area_mix | occupation | strict | allocated_msa | 232,994 |
+| 43 | `a59666bd` | area_mix | occupation | sensitivity | allocated_msa | 287,132 |
+| 44 | `a01d7aeb` | area_mix | occupation | sensitivity | allocated_msa | 254,868 |
+| 45 | `6dba2820` | migration_flow | flow | strict | observed | 63,304 |
+| 46 | `9c1a4689` | migration_flow | flow | strict | observed | 54,054 |
+| 47 | `746b9eae` | migration_flow | flow | sensitivity | observed | 82,698 |
+| 48 | `0ab18ab3` | migration_flow | flow | sensitivity | observed | 71,504 |
+| 49 | `46e6e74d` | migration_flow | flow | sensitivity | observed | 142,716 |
+| 50 | `c24782eb` | migration_flow | flow | sensitivity | observed | 123,970 |
+
 After the verify, the guard's `post-checks` printed `appended_lines` 0, `prefix_equal` true and
 `preserved_equal` true. `embedding-data audit --data-dir data` reported 0 raw provenance
 discrepancies. The two checks are structural. They show that the build and the verify wrote no
-raw manifest line and changed no preserved file. They are not a protection against a write.
+raw manifest line and changed no path of the preserved inventory (the r1 to r3 paths and the
+manifest). The r4 paths are not in that inventory, so the checks say nothing about them. They are
+not a protection against a write.
 
 ### 4.3 Timing and limits of the guard
 
 - The 48 h limit is fixed at launch (`Limits.deadline_seconds`). The build ran 23.3 h and the
-  verify 19.3 h, so both fit in the default. The longer limit for the build was a precaution that
-  the owner allowed.
+  verify 19.3 h, so both fit in the default. The longer limit for the build (`--deadline-seconds 345600`, 96 h) was a precaution. The owner
+  said on 2026-11-26 that more time could be added, and gave a go-ahead for the r5 build with that
+  limit on the same day.
 - The footprint probe has a grace limit (N1). After 3 consecutive probe failures the supervisor
   sends SIGTERM and then waits. During that grace period the footprint limit is blind. The disk
   floors and the final kill still hold. Both r5 commands had 0 probe failures, so this limit did

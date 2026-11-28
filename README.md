@@ -1603,6 +1603,18 @@ uv run --offline --locked python -m embedding_data.acs_targets verify RUN_ID --d
 uv run --offline --locked python -m embedding_data.acs_targets compare-runs FIRST_ID SECOND_ID --data-dir /Users/lowell/Projects/embedding-data/data --mapping-run MAPPING_ID --mapping-outputs-sha256 MAPPING_PIN
 ```
 
+A full-data build or verify runs through the guard, from a clean dedicated worktree, and
+takes the same options after the run ID. The guard stops the child at 24 GiB of physical
+footprint and on low disk or an expired wall-clock limit (48 h by default), and it writes
+`result.json` into `data/derived/acs/target-controls/RUN_ID-guard/`. Each production write
+needs the owner's go-ahead, and the guard refuses a dirty worktree and under 350 GiB of free
+disk. The two guarded commands of the selected run were:
+
+```bash
+.venv/bin/python scripts/stage9_guard.py build stage9_acs_targets_20261126_r5 --data-dir /Users/lowell/Projects/embedding-data/data --mapping-run stage8_acs_mapping_20261018_r7 --mapping-outputs-sha256 1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4 --codes-run stage4_v11_20261013_r2 --codes-outputs-sha256 15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a --geography-run stage5_geography_20261014 --geography-outputs-sha256 5584b122d45a3617e731f7179d53e9625eb67fd15515d0cd7a5dab366132290d --ipums-run stage7_ipums_verification_20261015_r2 --ipums-outputs-sha256 db129a788daa312408f793df1b94fa3f211190a5541fc17ae87b96e84df913dc --ipums-references-sha256 3163968dde603ba53f807976dd09b9e40d73235a98c6f36e4e02c67ec4239c9c --deadline-seconds 345600
+.venv/bin/python scripts/stage9_guard.py verify stage9_acs_targets_20261126_r5 --data-dir /Users/lowell/Projects/embedding-data/data --mapping-run stage8_acs_mapping_20261018_r7 --mapping-outputs-sha256 1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4 --outputs-sha256 674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26
+```
+
 Build emits aggregate success JSON with the detached `outputs_sha256`; save it outside
 the bundle. Verify authenticates that external target inventory pin before trusting
 bundle content and rederives all eight ordered tables. Compare checks exact ordered
