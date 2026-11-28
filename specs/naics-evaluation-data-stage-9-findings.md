@@ -1,11 +1,11 @@
 # ACS targets — Stage 9 findings: the failed builds and the first guarded build
 
-Status: Stage 9 in progress. The cause section is committed before the build starts.
+Status: the first guarded build r5 passed its guarded verify. Sections 1 to 3 were written before the build, and sections 4 to 6 record the run.
 
 This file records why the three full Stage 9 builds failed, what followed, and the guarded build
 of plan 24 (`specs/plans/24-acs-targets-first-build.md`). The stage spec is
 `specs/acs-targets-first-build.md`. Sections 1 to 3 were written on 2026-11-24, before the build.
-Sections 4 to 6 wait for the run. The old finding `specs/findings/stage-9-acs-targets.md` stays
+Sections 4 to 6 were written on 2026-11-28 from the r5 run. The old finding `specs/findings/stage-9-acs-targets.md` stays
 unchanged.
 
 Every figure below comes from a source file and carries a citation `key:line`. Where a source
@@ -387,12 +387,112 @@ None of these entries carries a figure in sections 1 and 2.
 
 ## 4. The run
 
-Pending the run.
+### 4.1 r4: the fourth build failed in the report step
+
+Run `stage9_acs_targets_20261125_r4` ran at commit `c20b3d8` and stopped with `stop_reason`
+`footprint`. The guard sent SIGKILL after 81,815 s at a peak physical footprint of 25.94 GB.
+`escalated` was false.
+
+The `last_phase` field of its `result.json` named `compare_ordered`. That field comes from a
+60-second phase dump, so it was stale. Two timestamps give the true site. `inputs.json` was
+written at 10:09:42 EST and the kill came at 10:09:57 EST. The build died in `_report`, after
+every table was written and checked. The three earlier failures in section 1 died in earlier
+phases.
+
+Probes on the leftover `.part` directory measured the cause. `_public_mass_summaries` was killed
+at 25.1 GiB within 8 s. The residual running sum in `_allocation_conservation` (`cum_sum().over()`
+on 264,353,868 rows) peaked at 15.4 GiB in 270 s. Replaying the validation and all eight ordered
+comparisons on the same `.part` passed at a peak of 2.1 GiB. `verify_bundle` also calls `_report`,
+so a `verify` of r4 would have failed the same way.
+
+The owner chose a reviewed fix and a new run. Two commits changed `acs_target_bundle.py`:
+
+- `86a761b` replaced the whole-table sort and window with bounded ordered batches.
+- `b42a8de` fixed a second defect found during the work. The old residual partition used an
+  unordered float sum, so its result could change between runs. It now uses fixed-order sums.
+
+New tests (`tests/test_acs_target_report_bounded.py`, 19 items) compare the new sums bit for bit
+with an oracle. The reviewer found no Critical or Important issue. The full suite passed on
+`b42a8de`. The r4 leftovers, `stage9_acs_targets_20261125_r4.part` (8.6 GB) and its scratch
+directory (35 GB), stay in place until the owner approves a cleanup.
+
+### 4.2 r5: build and verify
+
+Run ID `stage9_acs_targets_20261126_r5`, detached pin
+`674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, commit `b42a8de` with a clean
+worktree at launch and at exit for both commands. The pin that the supervisor computed equals the
+`shasum -a 256` of `outputs.json` that the controller computed separately, and the verify used
+that pin as its external input. The owner gave a go-ahead for the build and a second one for the
+verify. Both ran in the guard with the 24 GiB footprint limit. The build used
+`--deadline-seconds 345600`. The verify used the default 48 h.
+
+| Figure | Build | Verify |
+| --- | --- | --- |
+| Result | `ok` true, exit 0 | `ok` true, `verify_status` `verified`, exit 0 |
+| Wall time | 83,895 s (23.30 h) | 69,564 s (19.32 h) |
+| Peak physical footprint | 21.15 GiB (22,706,437,368 B) | 20.71 GiB (22,236,629,672 B) |
+| Maximum RSS | 18.68 GiB | 18.64 GiB |
+| Disk low point, data and temp (one volume) | 322.2 GiB free | 316.9 GiB free |
+| Footprint probe failures | 0 | 0 |
+
+The footprint limit was 24 GiB. The margin at the peak was 2.85 GiB for the build and 3.29 GiB for
+the verify. The phase of each peak is not recorded. The guard stores samples and 60-second phase
+dumps, and a later reader can align them. The margin is small, so a later plan that reuses this limit should keep it.
+
+The bundle holds 11 files and 9,216,276,423 bytes. Table row counts from `report.json` (aggregates
+only):
+
+| Table | Rows |
+| --- | --- |
+| `replicate_estimates` | 1,439,494,720 |
+| `allocation_residuals` | 264,353,868 |
+| `target_support` | 53,709,492 |
+| `targets_allocated_area_mix` | 11,709,900 |
+| `targets_observed` | 4,723,306 |
+| `targets_canonical` | 1,560,478 |
+| `target_units` | 8,443 |
+| `eligibility_diagnostics` | 20,425 |
+
+`report.json` lists 50 products. None has an `empty_reason`.
+
+After the verify, the guard's `post-checks` printed `appended_lines` 0, `prefix_equal` true and
+`preserved_equal` true. `embedding-data audit --data-dir data` reported 0 raw provenance
+discrepancies. The two checks are structural. They show that the build and the verify wrote no
+raw manifest line and changed no preserved file. They are not a protection against a write.
+
+### 4.3 Timing and limits of the guard
+
+- The 48 h limit is fixed at launch (`Limits.deadline_seconds`). The build ran 23.3 h and the
+  verify 19.3 h, so both fit in the default. The longer limit for the build was a precaution that
+  the owner allowed.
+- The footprint probe has a grace limit (N1). After 3 consecutive probe failures the supervisor
+  sends SIGTERM and then waits. During that grace period the footprint limit is blind. The disk
+  floors and the final kill still hold. Both r5 commands had 0 probe failures, so this limit did
+  not act.
+- Native (Rust and Polars) panic text goes straight to file descriptor 2. The Python hooks do not
+  scrub it. The supervisor keeps it in `child.stderr` in the control directory. The controller
+  reads that file before anyone shares it.
 
 ## 5. What is not claimed
 
-Pending the run.
+- No replay build, no `compare-runs`, no independent reconciliation with
+  `scripts/reconcile_stage9.py`, and no freeze or preservation gate of the old kind ran.
+- No scientific acceptance. The `verify` shows that the published bytes match the detached pin and
+  that the tables re-derive from the same inputs with the same software. It does not show that a
+  target is correct or representative.
+- Every target keeps `size_gate_pending`. No headline minimum count is set.
+- No output may feed embedder training, curriculum, hard-negative mining or model selection
+  (R8.4).
+- The run took no Stage 9 freeze window.
+- This finding does not tick the roadmap by itself. The roadmap tick follows the rule in the
+  plan completion protocol.
 
 ## 6. Limits that bind every reader
 
-Pending the run.
+Every reader is bound by the limits in `specs/acs-targets.md`, by reference, and by the `limits`
+block of `report.json`. In short: population allocation applies to workplace mixes only and does
+not infer individual location. Canonical products use supported scalar leaves with
+supported-subset denominators. Migration is domestic geographic movement and not a prior-job
+claim. Sampling standard errors are conditional on the allocation and exclude allocation and
+mapping uncertainty. Shares condition on identified eligible pairs. Micropolitan and no-CBSA
+residuals stay separate without renormalization. Only the core profile produces targets.

@@ -1557,9 +1557,10 @@ The [measured Stage 8 finding](specs/findings/stage-8-acs-codes-area-allocation.
 keeps the first-build timing-wrapper limit and distinguishes the immutable
 seal's historical `adoption=false` from completed repository adoption. Mapping
 outputs are evaluation inputs, never embedder training or model-selection data.
-Stage 9 provides the offline target software described below. Its first full-data
-attempt failed before publication; scientific acceptance remains incomplete, as
-recorded in the [Stage 9 finding](specs/findings/stage-9-acs-targets.md).
+Stage 9 provides the offline target software described below. Four full builds failed before
+publication. The fifth, `stage9_acs_targets_20261126_r5`, built and passed its guarded
+`verify`. Scientific acceptance remains incomplete, as recorded in the
+[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md).
 
 ### ACS target families (Stage 9 software)
 
@@ -1569,16 +1570,15 @@ consume authenticated Stage 8 mapping and Stage 4/5/7 selections in place. They 
 not acquire data, load environment files, rebuild upstreams or refresh selections.
 Stage 9 software readiness uses a tiny synthetic manifested raw CSV/DDI chain,
 unchanged conversion and real builders/selectors through four ACS families plus
-independent detached verification and exact replay. The first full-data build,
-`stage9_acs_targets_20261019_r1`, returned exit 137 after 5,084.62 seconds on
-2026-10-20, with no final bundle; replay and target acceptance gates were not run.
-A PID-matched macOS kernel record confirms a memory-pressure kill; the responsible
-source operator remains under diagnosis. Both selected Stage 8 public verifiers passed and all 8,020 pre-existing protected
-files/raw-manifest bytes remained unchanged, but full preservation failed because
-owned CSV scratch and an empty first `.part` remain. The [measured attempt](specs/findings/stage-9-acs-targets.md)
-records exact pins and open gates. Task 10 diagnosis/resolution and science acceptance
-remain in progress. Fixtures are software checks, never scientific acceptance or
-microdata publications.
+independent detached verification and exact replay. The first four full-data builds
+(`r1` to `r4`) failed with no final bundle. Their causes, and the fix of the `r4` report
+step, are in the [Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md). The
+guarded build `stage9_acs_targets_20261126_r5` (commit `b42a8de`) has detached pin
+`674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, took 23.3 h with a
+peak footprint of 21.15 GiB, and published 11 files (9,216,276,423 bytes). Its guarded
+`verify` returned `verified` in 19.3 h. No replay, `compare-runs` or independent
+reconciliation ran, and every target keeps `size_gate_pending`. Fixtures are software
+checks, never scientific acceptance or microdata publications.
 
 The explicit selected upstream identities are:
 
@@ -1590,8 +1590,10 @@ The explicit selected upstream identities are:
 | IPUMS verification | `stage7_ipums_verification_20261015_r2` | `db129a788daa312408f793df1b94fa3f211190a5541fc17ae87b96e84df913dc` |
 | IPUMS reference receipt | `stage7_ipums_references_20261015_r2` | `3163968dde603ba53f807976dd09b9e40d73235a98c6f36e4e02c67ec4239c9c` |
 
-These commands describe the software interface. Preserve the failed attempt paths
-and use fresh IDs/controls for subsequent reviewed execution. Substitute the recorded
+These commands describe the software interface. Run a full-data build and verify through
+`scripts/stage9_guard.py` (`build RUN_ID` and `verify RUN_ID` take the options below, and
+`post-checks RUN_ID --data-dir ROOT` follows). Preserve the failed attempt paths and use
+fresh IDs/controls for subsequent reviewed execution. Substitute the recorded
 identities above for uppercase
 upstream tokens, fresh explicit target IDs, and independently saved target pins:
 
