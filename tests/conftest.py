@@ -47,6 +47,13 @@ SLOW_TESTS = frozenset({
     'tests/test_stage9_guard.py::test_dry_run_guarded_build_and_verify',
     'tests/test_stage9_guard.py::test_dry_run_soft_stop_leaves_no_scratch',
     'tests/test_stage9_guard.py::test_dry_run_hard_stop_leaves_only_sigkill_paths',
+    # Stage 26 sampled reconciliation: the module-scoped `chain` fixture builds the synthetic
+    # V12 chain with the first and replay Stage 9 builds. 453 s of setup (charged to the first
+    # test that asks for it) in a serial run on 2026-11-28; each test below needs it.
+    'tests/test_acs_targets_sampled_reconciliation.py::test_identity_checks_pass_on_the_fixture',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_identity_refusals_exit_2_before_calculation',
+    'tests/test_acs_targets_sampled_reconciliation.py::test_changed_software_is_refused',
 })
 
 
