@@ -180,6 +180,9 @@
       (Stage 12). Size: design. Done when: profile tables in the
       feature-for-`unit_b` schema and ASEC state-to-state flows with the
       job-related subset are built on real data.
+      → revisited 2026-11-28 (owner): Stages 9 and 11 of
+      `specs/naics-evaluation-data-roadmap.md` ticked, so the ACS and CPS helpers exist.
+      It stays deferred, because no outcome of that roadmap asks for it.
 - [ ] Full build, size gate and comparators (old Stage 13): the V9 headline
       minimum count for all families, the complete eight-family V12 offline
       contract test, the five-year and 2022 vintage comparators, and IPUMS
@@ -191,6 +194,9 @@
       Size: design. Done when: a recorded decision sets the minimum count for the
       remaining families, V12 covers all eight families offline, the comparators
       are built, and IPUMS citations appear in README and the output manifests.
+      → revisited 2026-11-28 (owner): the minimum counts for the ACS targets and the
+      CPS job-change flows moved to `specs/naics-evaluation-data-roadmap.md` as O29 and
+      O30. The rest stays deferred, because no outcome of that roadmap asks for it.
 
 ## naics-evaluation-data-roadmap — 2026-11-16
 - [ ] Co-visitation evidence (Track B, O11): no free source records visit
@@ -384,6 +390,11 @@
       peak footprint of 21.15 GiB against the 24 GiB limit. See
       `specs/naics-evaluation-data-stage-9-findings.md`, section 5. Size: plan. Revisit if:
       the owner schedules O27, or a reader needs the replay before using the bundle.
+      → revisited 2026-11-28 (owner): O27 is redefined as a sampled independent
+      reconciliation (Stage 26 of `specs/naics-evaluation-data-roadmap.md`). The full replay
+      and `compare-runs` stay deferred here, because r5's `verify` already rebuilt all eight
+      tables and matched them in order (`src/embedding_data/acs_target_bundle.py:384-391`).
+      Revisit if: a reader needs a second published bundle.
 - [ ] Cleanup of the r4 leftovers (owner-gated): `data/derived/acs/targets/stage9_acs_targets_20261125_r4.part`
       (8.58 GiB) and `stage9_acs_targets_20261125_r4-scratch-o8es_rtt` (about 34.8 GiB). They
       are the only full-scale test data of the memory defect. The r4 control directory
