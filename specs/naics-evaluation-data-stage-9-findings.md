@@ -3,8 +3,8 @@
 Status: the first guarded build r5 passed its guarded verify. Sections 1 to 3 were written before the build, and sections 4 to 6 record the run.
 
 This file records why the three full Stage 9 builds failed, what followed, and the guarded build
-of plan 24 (`specs/plans/24-acs-targets-first-build.md`). The stage spec is
-`specs/acs-targets-first-build.md`. Sections 1 to 3 were written on 2026-11-24, before the build.
+of plan 24 (`specs/plans/completed/24-acs-targets-first-build.md`). The stage spec is
+`specs/completed/acs-targets-first-build.md`. Sections 1 to 3 were written on 2026-11-24, before the build.
 Sections 4 to 6 were written on 2026-11-28 from the r5 run. The old finding `specs/findings/stage-9-acs-targets.md` stays
 unchanged.
 
@@ -37,7 +37,7 @@ Git-tracked files, cited at this branch's HEAD:
 | --- | --- |
 | `old-finding` | `specs/findings/stage-9-acs-targets.md` |
 | `plan10` | `specs/plans/completed/10-acs-targets.md` |
-| `spec` | `specs/acs-targets-first-build.md` |
+| `spec` | `specs/completed/acs-targets-first-build.md` |
 
 Gitignored ledgers in the Codex worktree, read only on 2026-11-24. The root is
 `/Users/lowell/.codex/worktrees/acs-targets-design/embedding-data/.sdd/`. The SHA-256 is that of
@@ -288,7 +288,7 @@ Open risks that these probes left, as the ledgers estimate them:
 - **Disk.** Without D1, a full build needs about 725 GiB `first-launch:77`, `disk-design:102`.
   With 386 GiB free on 2026-10-30, D1 fits if real data compresses better than about 2 times
   `disk-design:104`, `disk-design:105`. The spec gives 409 GiB free on 2026-11-23
-  `specs/acs-targets-first-build.md:276`, a newer figure that no ledger holds.
+  `specs/completed/acs-targets-first-build.md:276`, a newer figure that no ledger holds.
 - **Time.** One build is about 20.4–25.1 h, extrapolated from the probes `first-launch:102`.
 
 ## 3. Evidence that is lost

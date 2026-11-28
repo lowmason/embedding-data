@@ -214,3 +214,13 @@ Differences from the design:
 Closed earlier deferred items:
 - "Clarify the 2026 ASEC industry code `9890` before Stage 11 mapping. The" (deferred by 7-ipums-extract-verification).
 - "CPS panel linkage and job-change flows (old Stage 11): CPS codes mapped" (deferred by embedding-evaluation-data-spec-roadmap).
+
+## 24-acs-targets-first-build — 2026-11-28
+Plan: specs/plans/completed/24-acs-targets-first-build.md · Spec: specs/completed/acs-targets-first-build.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 9
+
+Differences from the design:
+- Ruling (Task 2): the lost-path list covers only paths that the brief's named ledgers cite, and the file says so — a path with no cited ledger stays unlisted.
+- Ruling (Task 4): a dump thread replaces `dump_traceback_later` (a measured hang), the child ignores SIGINT and SIGHUP, and `CHILD_TOKEN` is held in a file, not in argv — the token would show in a process listing if wrong.
+- Ruling (Task 5): the footprint probe stops the child by an in-loop SIGTERM after 3 consecutive failures, not by a raise, so the footprint limit stays blind during that grace period. The findings name the limit.
+- Deviation (Task 8): build r4 failed at the 24 GiB footprint limit in `_report`. The owner chose a reviewed fix and a new run. Task 8b changed `acs_target_bundle.py` (`86a761b`, `b42a8de`) and r5 built and verified. Source: plan, Task 8.
+- Deferred: 5 items. Source: specs/deferred_items.md, § 24-acs-targets-first-build.

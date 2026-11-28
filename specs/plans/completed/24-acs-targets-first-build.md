@@ -1,5 +1,7 @@
 # ACS targets, first full build under a memory guard: Implementation Plan
 
+**Status: COMPLETE (2026-11-28)** — executed via subagent-driven-development; deferred items in specs/deferred_items.md, section `24-acs-targets-first-build — 2026-11-28`
+
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 9
@@ -10,7 +12,7 @@
 
 **Tech Stack:** Python 3.14 standard library (`subprocess`, `signal`, `os.wait4`, `ctypes` on `libproc`, `faulthandler`, `argparse`), pytest, the existing `embedding_data.acs_target_bundle` and `tests/acs_target_fixtures.py`.
 
-**Spec:** `specs/acs-targets-first-build.md` (approved 2026-11-23). The targets themselves are governed by `specs/acs-targets.md`, which this plan does not change.
+**Spec:** `specs/completed/acs-targets-first-build.md` (approved 2026-11-23). The targets themselves are governed by `specs/acs-targets.md`, which this plan does not change.
 
 ## Global Constraints
 
@@ -71,7 +73,7 @@ Branch `feat/stage-9-acs-first-build`, development worktree `.worktrees/stage-9-
 - Consumes: branch `codex/acs-targets-design` at `1a6377d`; the untracked `specs/plans/10-acs-targets.md` in the Codex worktree.
 - Produces: branch `feat/stage-9-acs-first-build` whose history contains `6a30106`…`1a6377d`.
 
-- [ ] **Step 1: Check the host and create the worktree.** Run the `pgrep` check. In the main checkout run `git branch --show-current`, `git status --short` and `git reflog -5` and touch nothing there. Then:
+- [x] **Step 1: Check the host and create the worktree.** Run the `pgrep` check. In the main checkout run `git branch --show-current`, `git status --short` and `git reflog -5` and touch nothing there. Then:
 
 ```bash
 git -C /Users/lowell/Projects/embedding-data fetch
@@ -81,7 +83,7 @@ cd /Users/lowell/Projects/embedding-data/.worktrees/stage-9-build && uv sync --l
 
 Expected: `git rev-parse codex/acs-targets-design` prints `1a6377d…`.
 
-- [ ] **Step 2: Merge the Codex branch unchanged.** In the development worktree:
+- [x] **Step 2: Merge the Codex branch unchanged.** In the development worktree:
 
 ```bash
 git merge --no-ff codex/acs-targets-design -m "Merge codex/acs-targets-design: plan 10 cost fixes for the Stage 9 build"
@@ -89,7 +91,7 @@ git merge --no-ff codex/acs-targets-design -m "Merge codex/acs-targets-design: p
 
 Expected: no conflict. The merge-commit hook runs the full suite (about 20 minutes) and passes. Do not edit any `.py` file while it runs.
 
-- [ ] **Step 3: Verify the merge (spec Verification 1, local part).**
+- [x] **Step 3: Verify the merge (spec Verification 1, local part).**
 
 ```bash
 git merge-base --is-ancestor 1a6377d HEAD && echo ancestor
@@ -100,11 +102,11 @@ git rev-parse codex/acs-targets-design
 
 Expected: `ancestor`; both diffs empty; `1a6377d…` unchanged. `tests/conftest.py` keeps the line that `1a6377d` added.
 
-- [ ] **Step 4: Copy plan 10 under a status line.** Copy the Codex worktree's `specs/plans/10-acs-targets.md` byte for byte to `specs/plans/completed/10-acs-targets.md`, then insert two lines at the top: a status line and a blank line. Wording (builder may adjust; the date is the execution date): `**Status: SHIPPED (<YYYY-MM-DD>)** — its tasks shipped in commits 6a30106…1a6377d, merged into main by plan 24. Plan 24 (specs/plans/24-acs-targets-first-build.md) replaces its open checkpoints.`
+- [x] **Step 4: Copy plan 10 under a status line.** Copy the Codex worktree's `specs/plans/10-acs-targets.md` byte for byte to `specs/plans/completed/10-acs-targets.md`, then insert two lines at the top: a status line and a blank line. Wording (builder may adjust; the date is the execution date): `**Status: SHIPPED (<YYYY-MM-DD>)** — its tasks shipped in commits 6a30106…1a6377d, merged into main by plan 24. Plan 24 (specs/plans/completed/24-acs-targets-first-build.md) replaces its open checkpoints.`
 
 Check: `tail -n +3 specs/plans/completed/10-acs-targets.md | cmp - /Users/lowell/.codex/worktrees/acs-targets-design/embedding-data/specs/plans/10-acs-targets.md` prints nothing.
 
-- [ ] **Step 5: Commit** (docs-only, so the hooks skip the tests).
+- [x] **Step 5: Commit** (docs-only, so the hooks skip the tests).
 
 ```bash
 git add specs/plans/completed/10-acs-targets.md
@@ -122,16 +124,16 @@ git commit -m "docs(specs): record plan 10 as shipped by the Codex merge"
 - Consumes (read only): `specs/findings/stage-9-acs-targets.md`; in the Codex worktree, `.sdd/9-acs-targets/progress.md`, `.sdd/10-acs-targets/progress.md`, `first-launch-proposal.md`, `disk-design-proposal.md`, and `probe*-result.md`, `probe*-launch-authorization.md`, `probe-report.md` in `.sdd/10-acs-targets/`.
 - Produces: sections 1–3 of the findings file, and headings for sections 4–6 that say "Pending the run" (Task 9 fills them).
 
-- [ ] **Step 1: Write sections 1–3** in the structure of spec section 4:
+- [x] **Step 1: Write sections 1–3** in the structure of spec section 4:
   1. *Cause of the three failed builds*, one subsection per run (r1, r2, r3): guard, outcome, evidence, and what stays unproven. Restate every figure in the spec's "Measured facts" table from its source, with file and line. Cite ledger files by path, line and the SHA-256 of the file at the time of reading (`shasum -a 256`), because they are gitignored. Keep "the exact operator is unproven" where the spec says so.
   2. *What followed*: plan 10 Tasks 1–5, the fixes (`55921b5`, `520d49f`, `65e7896`, `6a6e14a`, `4fb8868`, `1a6377d`) and probes 1–8, with each probe's outcome, wall time and peak where the source gives them.
   3. *Evidence that is lost*: every `/private/tmp` path that the old finding or the ledgers cite and no longer exists (check with `test -e`), what it held, and the dates it went (2026-10-28, 2026-11-01 partial deletions; 2026-11-20 reboot).
 
   Top status line: `Status: Stage 9 in progress. The cause section is committed before the build starts.` Write prose to the plain-technical-English rule. No source rows, no exception messages.
 
-- [ ] **Step 2: Check every figure has a source.** Each of these strings appears in the file next to a citation: `5,084.6`, `26,600,947,712`, `52,441`, `9.26`, `24.19`, `218.9`, `24.03`, `221.9`, `530`, `16.45`, `25.11`, `17,316`, `14.90`, `17.78`, `24.54`, `5,973`, `14,020`, `16,766`, `11,302`, `17.34`, `96.79`, `5,465`, `3.18`. Where a source gives a different value from the spec, the findings use the source value and say that the spec differs.
+- [x] **Step 2: Check every figure has a source.** Each of these strings appears in the file next to a citation: `5,084.6`, `26,600,947,712`, `52,441`, `9.26`, `24.19`, `218.9`, `24.03`, `221.9`, `530`, `16.45`, `25.11`, `17,316`, `14.90`, `17.78`, `24.54`, `5,973`, `14,020`, `16,766`, `11,302`, `17.34`, `96.79`, `5,465`, `3.18`. Where a source gives a different value from the spec, the findings use the source value and say that the spec differs.
 
-- [ ] **Step 3: Commit** (docs-only).
+- [x] **Step 3: Commit** (docs-only).
 
 ```bash
 git add specs/naics-evaluation-data-stage-9-findings.md
@@ -161,7 +163,7 @@ git commit -m "docs(findings): write the cause of the three failed Stage 9 build
   - `bundle_size(directory: Path) -> dict` — `{'files': int, 'bytes': int}`, exact byte sum.
   - `last_phase(phase_log: Path) -> dict | None` — parses the last `faulthandler` dump in the file; returns `{'frames': [{'file', 'line', 'function'}, …], 'innermost_embedding_data': {'file', 'line', 'function'} | None}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```python
 def test_footprint_grows_with_allocation():
@@ -197,13 +199,13 @@ def test_watched_volumes_records_both(tmp_path):
         'data', 'temp', 'same_device'}
 ```
 
-- [ ] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v` → FAIL with `ModuleNotFoundError: No module named 'stage9_guard'`.
+- [x] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v` → FAIL with `ModuleNotFoundError: No module named 'stage9_guard'`.
 
-- [ ] **Step 3: Implement the functions above.** Standard library only. `faulthandler` writes the innermost frame first under "most recent call first", so `innermost_embedding_data` is the first frame of the last block whose path contains `/embedding_data/`.
+- [x] **Step 3: Implement the functions above.** Standard library only. `faulthandler` writes the innermost frame first under "most recent call first", so `innermost_embedding_data` is the first frame of the last block whose path contains `/embedding_data/`.
 
-- [ ] **Step 4: Run them and see them pass.** Same command → PASS.
+- [x] **Step 4: Run them and see them pass.** Same command → PASS.
 
-- [ ] **Step 5: Commit** (`pgrep` check first; the commit hook runs the fast suite).
+- [x] **Step 5: Commit** (`pgrep` check first; the commit hook runs the fast suite).
 
 ```bash
 git add scripts/stage9_guard.py tests/test_stage9_guard.py
@@ -236,7 +238,7 @@ git commit -m "feat(stage9): add guard measurement primitives"
   - The script's `__main__` dispatches `child` to `child_main(sys.argv[2:])`.
   - `tests/stage9_guard_children.py MODE [ignored argv…]` — stand-in children that use the real child helpers: `sleep` (blocks 60 s), `scratch DIR` (creates `DIR/x.part` and a `TemporaryDirectory(dir=DIR)`, then loops; removes `x.part` in `finally`), `stubborn` (catches `GuardStop` and sleeps), `alloc BYTES` (allocates and touches, then sleeps), `ok JSON` (prints JSON, exits 0), and `child-leak SENTINEL CONTROL_DIR REPOSITORY` (patches `stage9_guard.parse_operation` to return a closure that emits a warning, raises in a worker thread, triggers an unraisable `__del__` error and then raises in the main thread, all with the sentinel in the message, and then calls the real `run_child` with `TEST_TOKEN`). Each other mode writes `failure.json` on `BaseException` the way `run_child` does. Stand-ins are started with `TEST_TOKEN` in their argv.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```python
 def test_child_options_match_cli():
@@ -304,13 +306,13 @@ def test_child_refuses_dirty_repository(tmp_path):
     # no embedding_data module was imported (check sys.modules in a subprocess)
 ```
 
-- [ ] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v -k "child or sigterm or supervisor_dies or message or errno or guard_stop"` → FAIL on missing names.
+- [x] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v -k "child or sigterm or supervisor_dies or message or errno or guard_stop"` → FAIL on missing names.
 
-- [ ] **Step 3: Implement the child interfaces above.** Use `traceback.extract_tb` and keep only `filename`, `lineno`, `name`.
+- [x] **Step 3: Implement the child interfaces above.** Use `traceback.extract_tb` and keep only `filename`, `lineno`, `name`.
 
-- [ ] **Step 4: Run them and see them pass.** Same command → PASS. Then `uv run --locked pytest tests/test_stage9_guard.py -v` → all PASS.
+- [x] **Step 4: Run them and see them pass.** Same command → PASS. Then `uv run --locked pytest tests/test_stage9_guard.py -v` → all PASS.
 
-- [ ] **Step 5: Commit** (`pgrep` check first).
+- [x] **Step 5: Commit** (`pgrep` check first).
 
 ```bash
 git add scripts/stage9_guard.py tests/stage9_guard_children.py tests/test_stage9_guard.py
@@ -342,7 +344,7 @@ git commit -m "feat(stage9): add the guarded child with a message-free failure r
   - `post_checks(run_id: str, data_dir: Path) -> dict` — reads the build control's `launch.json` (for the manifest prefix taken before the child started) and `preserved-before.json`; returns one flat dict: the keys of `check_manifest_prefix` (with `written` = the run directory, `.part`, scratch and both control directories) plus `'preserved_equal': bool`. Writes nothing.
   - CLI: `stage9_guard.py build RUN_ID <the acs_targets build options>`, `stage9_guard.py verify RUN_ID <the acs_targets verify options>`, `stage9_guard.py post-checks RUN_ID --data-dir D`, plus `--repository` (default: the script's repository root), `--preflight-only` (print `preflight` JSON, write nothing) and one override flag per `Limits` field. The supervisor prints `result.json`'s content as one JSON line. Exit 0 if `ok`, 1 otherwise, 2 on `GuardRefusal` (one line `Stage 9 guard refused: <reason>` on stderr).
 
-- [ ] **Step 1: Write the failing tests** (stand-in children through `child_prefix=[sys.executable, CHILDREN, MODE, …]` and `token=TEST_TOKEN`; small `Limits` with all disk limits 0 unless forced; a fake `free_bytes` where needed).
+- [x] **Step 1: Write the failing tests** (stand-in children through `child_prefix=[sys.executable, CHILDREN, MODE, …]` and `token=TEST_TOKEN`; small `Limits` with all disk limits 0 unless forced; a fake `free_bytes` where needed).
 
 ```python
 def test_footprint_limit_kills_at_once(tmp_path):
@@ -407,13 +409,13 @@ def test_post_checks_detect_manifest_rewrite_and_preservation_change(tmp_path):
     # change one old .part file's size → preserved_equal False
 ```
 
-- [ ] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v` → new tests FAIL on missing names.
+- [x] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v` → new tests FAIL on missing names.
 
-- [ ] **Step 3: Implement the supervisor interfaces above.** Reap with `os.wait4(pid, os.WNOHANG)` on each tick. `ru_maxrss` is in bytes on macOS. Read the child's `phase.log` through `last_phase` after reaping.
+- [x] **Step 3: Implement the supervisor interfaces above.** Reap with `os.wait4(pid, os.WNOHANG)` on each tick. `ru_maxrss` is in bytes on macOS. Read the child's `phase.log` through `last_phase` after reaping.
 
-- [ ] **Step 4: Run them and see them pass.** `uv run --locked pytest tests/test_stage9_guard.py -v` → PASS. Then `uv run --locked ruff check scripts/stage9_guard.py tests/` → no findings.
+- [x] **Step 4: Run them and see them pass.** `uv run --locked pytest tests/test_stage9_guard.py -v` → PASS. Then `uv run --locked ruff check scripts/stage9_guard.py tests/` → no findings.
 
-- [ ] **Step 5: Commit** (`pgrep` check first).
+- [x] **Step 5: Commit** (`pgrep` check first).
 
 ```bash
 git add scripts/stage9_guard.py tests/test_stage9_guard.py tests/stage9_guard_children.py
@@ -433,7 +435,7 @@ git commit -m "feat(stage9): add the guard supervisor, stop rules and post-check
 - Fact measured at planning (2026-11-23): a fresh process cannot build the seeded fixture (`ipums_references` refuses the original), because the fixture patches five registries in-process. Restoring them in the child makes both `build` and `verify_bundle` pass (about 3.5 min on all cores). The five are `REGISTRY` of `embedding_data.acs_mapping_references`, `code_references`, `geography_references` and `ipums_references`, and `CT_REGISTRY` of `acs_mapping_references`.
 - Produces: `tests/stage9_guard_fixture_child.py STATE_PICKLE child TEST_TOKEN …` — loads the pickle, sets each `(module, attribute)` to its value, then calls `stage9_guard.run_child(sys.argv[3:], expected_token=TEST_TOKEN)`, the same path as production `child_main`. It lives under `tests/` only, and `scripts/stage9_guard.py` never imports it. The dry run passes `child_prefix=[sys.executable, FIXTURE_CHILD, str(state_pickle)]` and `token=TEST_TOKEN`, so its minutes-long children stay invisible to other sessions' `pgrep` checks.
 
-- [ ] **Step 1: Write the failing tests.** A module-scoped fixture seeds the chain once under `pytest.MonkeyPatch.context()`, pickles every `REGISTRY`/`CT_REGISTRY` attribute of each loaded `embedding_data.*` module, and makes a clean throwaway git repository to pass as `repository`. Tests use `Limits(launch_floor_bytes=0, disk_soft_bytes=0, disk_hard_bytes=0, phase_interval=0.5)` with the production footprint, deadline and grace values, except where a stop is forced, and `token=TEST_TOKEN`.
+- [x] **Step 1: Write the failing tests.** A module-scoped fixture seeds the chain once under `pytest.MonkeyPatch.context()`, pickles every `REGISTRY`/`CT_REGISTRY` attribute of each loaded `embedding_data.*` module, and makes a clean throwaway git repository to pass as `repository`. Tests use `Limits(launch_floor_bytes=0, disk_soft_bytes=0, disk_hard_bytes=0, phase_interval=0.5)` with the production footprint, deadline and grace values, except where a stop is forced, and `token=TEST_TOKEN`.
 
 ```python
 def test_dry_run_guarded_build_and_verify(seeded):
@@ -465,13 +467,13 @@ def test_dry_run_hard_stop_leaves_only_sigkill_paths(seeded, stop):
 
 Each forced-stop test uses its own run ID in the same seeded root. Each test also asserts, for its own run, that the raw manifest prefix from its `launch.json` holds; the module fixture's teardown asserts that `preserved_inventory` of the seeded root is unchanged (no reliance on test order under xdist).
 
-- [ ] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v -k dry_run` → FAIL (no shim).
+- [x] **Step 2: Run them and see them fail.** `uv run --locked pytest tests/test_stage9_guard.py -v -k dry_run` → FAIL (no shim).
 
-- [ ] **Step 3: Write the shim** to the interface above. Add the four dry-run test node IDs (with the parametrized ones by base name) to `SLOW_TESTS` in `tests/conftest.py`.
+- [x] **Step 3: Write the shim** to the interface above. Add the four dry-run test node IDs (with the parametrized ones by base name) to `SLOW_TESTS` in `tests/conftest.py`.
 
-- [ ] **Step 4: Run them and see them pass.** Same command → PASS. Record the wall time of the whole module in the task report. Then `uv run --locked pytest -m 'not network and not slow' tests/test_stage9_guard.py` deselects the dry run.
+- [x] **Step 4: Run them and see them pass.** Same command → PASS. Record the wall time of the whole module in the task report. Then `uv run --locked pytest -m 'not network and not slow' tests/test_stage9_guard.py` deselects the dry run.
 
-- [ ] **Step 5: Commit** (`pgrep` check first).
+- [x] **Step 5: Commit** (`pgrep` check first).
 
 ```bash
 git add tests/stage9_guard_fixture_child.py tests/test_stage9_guard.py tests/conftest.py
@@ -484,7 +486,7 @@ git commit -m "test(stage9): dry-run the guard on the synthetic V12 chain"
 
 **Files:** none changed. This task fixes the run commit.
 
-- [ ] **Step 1: Repository checks on the run commit** (spec section 3 step 1). In the development worktree, with a clean `git status --porcelain`, and after the `pgrep` check:
+- [x] **Step 1: Repository checks on the run commit** (spec section 3 step 1). In the development worktree, with a clean `git status --porcelain`, and after the `pgrep` check:
 
 ```bash
 uv run --locked pytest
@@ -496,9 +498,9 @@ git diff --stat origin/main HEAD -- pyproject.toml uv.lock
 
 Expected: every pytest test passes (the `network` canary deselected), every Behave scenario passes, Ruff prints nothing, the lock check passes, the diff is empty. Record `RUN_COMMIT=$(git rev-parse HEAD)` and the pytest totals.
 
-- [ ] **Step 2: Confirm the cause section is in git** (Verification 4): `git log -1 --format='%H %cI' -- specs/naics-evaluation-data-stage-9-findings.md` names a commit that is an ancestor of `RUN_COMMIT`.
+- [x] **Step 2: Confirm the cause section is in git** (Verification 4): `git log -1 --format='%H %cI' -- specs/naics-evaluation-data-stage-9-findings.md` names a commit that is an ancestor of `RUN_COMMIT`.
 
-- [ ] **Step 3: Create the run worktree.**
+- [x] **Step 3: Create the run worktree.**
 
 ```bash
 git -C /Users/lowell/Projects/embedding-data worktree add --detach .worktrees/stage-9-run "$RUN_COMMIT"
@@ -507,7 +509,7 @@ cd /Users/lowell/Projects/embedding-data/.worktrees/stage-9-run && uv sync --loc
 
 Expected: `git status --porcelain` prints nothing. Nothing writes into this worktree from now on: no `nohup.out`, no log, no test run.
 
-- [ ] **Step 4: Preflight without writing.** Choose `RUN_ID=stage9_acs_targets_$(date +%Y%m%d)_r4`, or the next free `rN` if `preflight` reports it occupied.
+- [x] **Step 4: Preflight without writing.** Choose `RUN_ID=stage9_acs_targets_$(date +%Y%m%d)_r4`, or the next free `rN` if `preflight` reports it occupied.
 
 ```bash
 STAGE9_DATA=/Users/lowell/Projects/embedding-data/data
@@ -533,11 +535,13 @@ Shell state does not persist between tool calls, so repeat these assignments (an
 
 ### Task 8: Guarded build, then guarded verify (two owner gates)
 
+> Deviation: build `stage9_acs_targets_20261125_r4` failed at the 24 GiB footprint limit in `_report`. The owner chose "Reviewed fix, new run" (2026-11-26). Task 8b (commits `86a761b`, `b42a8de`) fixed `acs_target_bundle.py`, and `stage9_acs_targets_20261126_r5` built and verified at `b42a8de`. The build used `--deadline-seconds 345600`, which the owner allowed on 2026-11-26.
+
 **Files:** none in git. Writes under `data/derived/acs/` only after each go-ahead.
 
-- [ ] **Step 1: Gate 1, the build.** Run the `pgrep` check and read any hit. Ask the owner, in one message: the run ID, `RUN_COMMIT`, the preflight free space, that no other session runs a full-data build or an acquisition, and that the run takes no Stage 9 freeze window. Wait for a clear go-ahead.
+- [x] **Step 1: Gate 1, the build.** Run the `pgrep` check and read any hit. Ask the owner, in one message: the run ID, `RUN_COMMIT`, the preflight free space, that no other session runs a full-data build or an acquisition, and that the run takes no Stage 9 freeze window. Wait for a clear go-ahead.
 
-- [ ] **Step 2: Launch detached** from the run worktree, so the run outlives this session and the app (the child stops if its supervisor dies). The launch log goes outside both worktrees and `/private/tmp`:
+- [x] **Step 2: Launch detached** from the run worktree, so the run outlives this session and the app (the child stops if its supervisor dies). The launch log goes outside both worktrees and `/private/tmp`:
 
 ```bash
 mkdir -p "$HOME/Library/Logs/embedding-data"
@@ -547,11 +551,11 @@ nohup caffeinate -i -s .venv/bin/python scripts/stage9_guard.py build "$RUN_ID" 
 
 Expected within a minute: `pgrep -fl 'embedding_data\.acs_targets'` shows the child, and `data/derived/acs/target-controls/$RUN_ID-guard/samples.jsonl` grows. Then wait for `result.json` (a Monitor until-loop on its existence, or the owner resumes the session). Commit nothing and run no full suite meanwhile.
 
-- [ ] **Step 3: Read the outcome.** From `result.json`: `ok`, `stop_reason`, `last_phase`, `failure`, the measurements and `outputs_sha256`. Check the pin independently: `shasum -a 256 "$STAGE9_DATA/derived/acs/targets/$RUN_ID/outputs.json"` equals `outputs_sha256`. If `ok` is false, skip to Task 9 (failure path): no second attempt and no fix (decision 2).
+- [x] **Step 3: Read the outcome.** From `result.json`: `ok`, `stop_reason`, `last_phase`, `failure`, the measurements and `outputs_sha256`. Check the pin independently: `shasum -a 256 "$STAGE9_DATA/derived/acs/targets/$RUN_ID/outputs.json"` equals `outputs_sha256`. If `ok` is false, skip to Task 9 (failure path): no second attempt and no fix (decision 2).
 
-- [ ] **Step 4: Gate 2, the verify.** Ask the owner for the second go-ahead, with the build's figures, the bundle size and the current free space of the data and temp volumes next to the 350 GiB launch figure (verify re-derives every table in the temp volume).
+- [x] **Step 4: Gate 2, the verify.** Ask the owner for the second go-ahead, with the build's figures, the bundle size and the current free space of the data and temp volumes next to the 350 GiB launch figure (verify re-derives every table in the temp volume).
 
-- [ ] **Step 5: Launch the verify detached**, the same way:
+- [x] **Step 5: Launch the verify detached**, the same way:
 
 ```bash
 nohup caffeinate -i -s .venv/bin/python scripts/stage9_guard.py verify "$RUN_ID" --data-dir "$STAGE9_DATA" --mapping-run "$STAGE9_MAPPING" --mapping-outputs-sha256 "$STAGE9_MAPPING_PIN" --outputs-sha256 "$STAGE9_PIN" > "$HOME/Library/Logs/embedding-data/$RUN_ID-verify-guard.launch.log" 2>&1 < /dev/null &
@@ -569,7 +573,7 @@ nohup caffeinate -i -s .venv/bin/python scripts/stage9_guard.py verify "$RUN_ID"
 
 This task runs on success and on failure (spec section 3, last paragraph).
 
-- [ ] **Step 1: Light checks** (spec section 3 step 6, Verifications 7 and 8), from the run worktree:
+- [x] **Step 1: Light checks** (spec section 3 step 6, Verifications 7 and 8), from the run worktree:
 
 ```bash
 .venv/bin/python scripts/stage9_guard.py post-checks "$RUN_ID" --data-dir "$STAGE9_DATA"
@@ -578,15 +582,15 @@ uv run --locked embedding-data audit --data-dir "$STAGE9_DATA"
 
 Expected: `prefix_equal: true`, `names_written_path: false`, `preserved_equal: true`; the audit exits 0 with zero discrepancies. Run `git -C .worktrees/stage-9-run status --porcelain` once more: empty.
 
-- [ ] **Step 2: Fill findings sections 4–6** in the development worktree. Section 4 gives the run ID, the detached pin, `RUN_COMMIT` with its clean status, and for build and `verify` the wall time, maximum RSS, peak physical footprint and disk low point (data and temp), the bundle's file count and exact bytes, and the per-product target row counts from `report.json` (aggregates only). Section 5 states what is not claimed: no replay, no `compare-runs`, no independent reconciliation, no preservation gate, no scientific acceptance, every target `size_gate_pending`, no training use (R8.4). Section 6 binds every reader to the limits of `specs/acs-targets.md` by reference. Change the status line.
+- [x] **Step 2: Fill findings sections 4–6** in the development worktree. Section 4 gives the run ID, the detached pin, `RUN_COMMIT` with its clean status, and for build and `verify` the wall time, maximum RSS, peak physical footprint and disk low point (data and temp), the bundle's file count and exact bytes, and the per-product target row counts from `report.json` (aggregates only). Section 5 states what is not claimed: no replay, no `compare-runs`, no independent reconciliation, no preservation gate, no scientific acceptance, every target `size_gate_pending`, no training use (R8.4). Section 6 binds every reader to the limits of `specs/acs-targets.md` by reference. Change the status line.
 
   On failure: section 4 instead gives the run ID, the stop reason, `escalated`, the last phase, the failure class and `errno`, the measurements, and the paths the run left (names and sizes, read-only). Then ask the owner to choose: a reviewed fix and a new run, retiring plan 9, or a redesign. Record the choice in the findings. Leftover scratch stays until the owner says otherwise.
 
-- [ ] **Step 3: Update `CLAUDE.md` and `README.md`.** Replace the Stage 9 text that says "Task 10 remains in progress" (`CLAUDE.md`, "ACS target software (Stage 9)"; `README.md` near lines 1387–1428) with: the run ID, its detached pin, the guarded build and verify invocations (`stage9_guard.py` with `STAGE9_BUILD_ARGS` written out), a pointer to the new findings file, and the sentence that Stage 9's first build took no freeze window. Keep the r1 history as one sentence pointing at the findings file.
+- [x] **Step 3: Update `CLAUDE.md` and `README.md`.** Replace the Stage 9 text that says "Task 10 remains in progress" (`CLAUDE.md`, "ACS target software (Stage 9)"; `README.md` near lines 1387–1428) with: the run ID, its detached pin, the guarded build and verify invocations (`stage9_guard.py` with `STAGE9_BUILD_ARGS` written out), a pointer to the new findings file, and the sentence that Stage 9's first build took no freeze window. Keep the r1 history as one sentence pointing at the findings file.
 
-- [ ] **Step 4: Retire plan 9.** `git mv specs/plans/9-acs-targets.md specs/plans/completed/9-acs-targets.md` and add a status line under its title: plan 24 (`specs/plans/24-acs-targets-first-build.md`) replaced its Tasks 10 and 11. Re-point any relative link the move breaks. The move does not retire `specs/acs-targets.md`: it stays in `specs/`, because the findings (section 6), `CLAUDE.md` and the deferred old Stages 12–13 bind to it. Plan 9 gets no history entry or deferral scan of its own: its status note points at this plan, whose history entry covers it.
+- [x] **Step 4: Retire plan 9.** `git mv specs/plans/9-acs-targets.md specs/plans/completed/9-acs-targets.md` and add a status line under its title: plan 24 (`specs/plans/completed/24-acs-targets-first-build.md`) replaced its Tasks 10 and 11. Re-point any relative link the move breaks. The move does not retire `specs/acs-targets.md`: it stays in `specs/`, because the findings (section 6), `CLAUDE.md` and the deferred old Stages 12–13 bind to it. Plan 9 gets no history entry or deferral scan of its own: its status note points at this plan, whose history entry covers it.
 
-- [ ] **Step 5: Commit** (`pgrep` check first, after the guarded runs have exited).
+- [x] **Step 5: Commit** (`pgrep` check first, after the guarded runs have exited).
 
 ```bash
 git add specs/naics-evaluation-data-stage-9-findings.md CLAUDE.md README.md specs/plans/
@@ -597,6 +601,8 @@ git commit -m "docs(stage9): record the first guarded ACS target build"
 
 ### Task 10: One PR, merged with a merge commit
 
+> Note: Steps 1 to 3 run after the protocol commits and are ticked in the PR's merge, not here.
+
 Run the Plan Completion Protocol first (tick the steps, deferred items, the roadmap tick and stamp, history, retire this plan), so the PR carries those commits. Tick Stage 9 only if `verify` passed, or the owner retired plan 9 and the findings say so (spec Rollout). Add a deferred item for the hardening (replay, `compare-runs`, `scripts/reconcile_stage9.py`, freeze and preservation), to become a Track F outcome before O20 at the next roadmap resume.
 
 - [ ] **Step 1: Push and open the PR.** `pgrep` check, then `git push -u origin feat/stage-9-acs-first-build` (the pre-push hook runs the full suite). Open the PR with a body that names the 12 Codex commits and the run. Expected: GitHub shows `6a30106`…`1a6377d` in the PR's commits.
@@ -604,3 +610,9 @@ Run the Plan Completion Protocol first (tick the steps, deferred items, the road
 - [ ] **Step 2: Merge with a merge commit** under the pr-lifecycle rule, using `--merge`, never `--squash` or `--rebase`. Then confirm Verification 1 on `origin/main`: `git merge-base --is-ancestor 1a6377d origin/main` and `git rev-parse codex/acs-targets-design` is still `1a6377d…`.
 
 - [ ] **Step 3: Clean up** this session's worktrees from the main checkout after the merge: `.worktrees/stage-9-run` and `.worktrees/stage-9-build` (`git worktree remove`), the local feature branch, and `git fetch --prune`. Leave the Codex worktree and branch, and every worktree this session did not create.
+
+## Handoff to later stages
+
+- **O20 (ACS protocol section, design sessions).** Consumes the bundle `derived/acs/targets/stage9_acs_targets_20261126_r5/` (11 files, 9,216,276,423 bytes), detached pin `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, built from the Stage 8 run `stage8_acs_mapping_20261018_r7` at commit `b42a8de`. `verify` returned `verified`. Every target keeps `size_gate_pending`. `report.json` holds the 50 products and their row counts, which the findings file copies. The spec of the stage differs from the roadmap's Produces only in that it adds the guard `scripts/stage9_guard.py`. See `specs/naics-evaluation-data-stage-9-findings.md`.
+- **O27 (ACS targets hardening, Track F).** The first build has no replay, no `compare-runs`, no independent reconciliation and no freeze and preservation gate. A replay is a second full build of 23.3 h with a peak footprint of 21.15 GiB against the 24 GiB limit, so the margin is small. Any change to a file in `acs_target_inputs.SOFTWARE_FILES` makes `verify` refuse r5 and needs a fresh run ID. The guard's preserved inventory covers r1 to r3 and the manifest only, and not the r4 paths. Deferred items: section `24-acs-targets-first-build — 2026-11-28`.
+- **Old Stages 12 and 13 (worker profiles, full build, size gate, comparators; parked).** Consume the same bundle. The guard `scripts/stage9_guard.py` is the way to run any further full-data ACS target build, with the 24 GiB footprint limit and the disk floors.
