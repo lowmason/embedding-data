@@ -40,9 +40,9 @@
 
 ## Decisions
 
-None.
+- **D1** (owner, plan review, 2026-11-28): approve the plan as written, with the six settled defaults below (owner: "Approve"). Applied in: Global Constraints, Tasks 1–8.
 
-Defaults that the spec left to the builder, settled here for the owner's review:
+Defaults that the spec left to the builder, settled here and approved by D1:
 
 - **Request file:** `specs/findings/stage-26-r5-request.json` holds the seven values of README line 1614 (Task 6).
 - **Path:** the in-memory path (`complete_components`, `allocation`, `finalize`) on the subset. The disk path exists for full-data scale, and a sample does not need it.
