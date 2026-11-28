@@ -6,7 +6,7 @@
 
 **Goal:** A committed script, `scripts/reconcile_stage9_sample.py`, that recomputes a seeded sample of denominator groups from all 50 products of `stage9_acs_targets_20261126_r5` without `embedding_data` code. It compares them with r5 in both directions, checks the full group-key census, and backs a committed acceptance finding.
 
-**Architecture:** The new script wraps the existing independent calculation (`scripts/stage9_independent_estimates.py`, `scripts/stage9_independent_io.py`) and changes neither file. It filters each product's eligible frame (from `calc._native_plans`) to the sampled `unit_a` values. Then it runs the existing in-memory `complete_components` / `allocation` / `finalize` path and compares only the sampled groups with r5 rows that it reads through row-group-pruned filters. A parent process supervises a child that does the work. The parent enforces the 16 GiB footprint stop and the 4 h wall limit, and it removes the person-level scratch copy on every exit.
+**Architecture:** The new script wraps the existing independent calculation (`scripts/stage9_independent_estimates.py`, `scripts/stage9_independent_io.py`) and changes neither file. It filters each product's eligible frame (from `calc._native_plans`) to the sampled `unit_a` values. Then it runs the existing in-memory `complete_components` / `allocation` / `finalize` path and compares only the sampled groups with r5 rows that it reads through row-group-pruned filters. A parent process owns every check and every output. It creates the control directory, runs the identity checks, supervises a child that only calculates and compares, enforces the 16 GiB footprint stop and the 4 h wall limit, and then re-authenticates r5 and rechecks the software. It is the only writer of `result.json`, `mismatch-values.json` and the fixed stderr line, and it removes the person-level scratch copy on every exit.
 
 **Tech Stack:** Python 3.14, Polars (lazy), Typer, `decimal`, pytest. Memory sampling reuses `phys_footprint` from `scripts/stage9_guard.py`.
 
@@ -24,7 +24,7 @@
 - Seed `20261128`. `k >= 5` for every product. Target `k = 30`.
 - Tolerances: the existing ones, through `reconcile_stage9._field_equal` (shares `1e-12` absolute; allocated values and SEs `1e-8` absolute plus `1e-12` relative; everything else exact).
 - Limits: a stop at 16 GiB physical footprint, and 4 h (14,400 s) of wall time for each run. Budget target 2 h and 8 GiB (an estimate, which the pilot tests).
-- Exit codes: 0 equal, 1 unequal, 2 refused. A refusal prints only `Stage 26 sampled reconciliation failed: <reason>; run <run_id>; path <path>` to stderr.
+- Exit codes: 0 equal, 1 unequal, 2 refused. A refusal prints only `Stage 26 sampled reconciliation failed: <reason>; run <run_id>; path <path>` to stderr. The refusal rule is the same everywhere: a `control_dir` refusal writes nothing. Every later refusal leaves exactly one file in the control directory, `result.json` = `{'status': 'refused', 'reason', 'run_id', 'wall_seconds', 'max_footprint_bytes'}`. It leaves no `mismatch-values.json` and no scratch.
 - Control directory: `data/derived/acs/target-controls/stage26_acs_sampled_reconciliation_<YYYYMMDD>_rN/`, new for each run. Scratch: `<control_dir>.scratch/` beside it, removed on every exit.
 - Host rule before every commit, every full pytest run and every real-data command: `pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'` and `pgrep -fl 'embedding_data|embedding-data'`. Stop on a real hit (read it first: another session's shell wrapper can match). Run one full-data job at a time (Stage 27's runs count). Each real-data run needs the owner's go-ahead.
 - Do not edit any `.py` file while a full pytest run is in progress.
@@ -74,7 +74,8 @@ Defaults that the spec left to the builder, settled here for the owner's review:
 - Consumes: `io.stage8.authenticate_bundle(directory, pin) -> dict` (returns `inputs.json`), `io.target_directory(data_dir, run_id) -> Path`, `io.MEMBERS`, `io.REQUEST_FIELDS`, `io.selected_mapping(data_dir, mapping_run, pin, request) -> (directory, inputs, upstreams, files, compatibility)`, `io.stage8.record(path) -> dict` (`sha256`, `size`).
 - Produces:
   - Constants `ROOT`, `DEFAULT_SEED = 20261128`, `MIN_K = 5`, `MEMORY_LIMIT_BYTES = 16 * 2**30`, `WALL_LIMIT_SECONDS = 14_400`, `MISMATCH_CAP = 10_000`, `TABLES_COMPARED = ('target_support', 'replicate_estimates', 'targets', 'allocation_residuals')`.
-  - `class Refusal(Exception)` with attributes `reason: str` and `path: Path`. Reasons: `control_dir`, `pin`, `membership`, `run_identity`, `mapping_identity`, `request_identity`, `software`, `product_mapping`, `products`, `memory_limit`, `wall_limit`, `input`.
+  - `class Refusal(Exception)` with attributes `reason: str` and `path: Path`. Reasons: `control_dir`, `pin`, `membership`, `run_identity`, `mapping_identity`, `request_identity`, `software`, `product_mapping`, `products`, `value_leak`, `memory_limit`, `wall_limit`, `input`.
+  - `refuse(control_dir: Path, error: Refusal, run_id: str, *, wall_seconds: float, max_footprint_bytes: int) -> int`: writes the refused `result.json` (Global Constraints), prints the fixed line and returns 2. Only the parent calls it.
   - `software_check(recorded: dict[str, dict], checkout_root: Path) -> list[str]`: the sorted names whose file is missing, or whose SHA-256 or size differs.
   - `identity_checks(data_dir: Path, run_id: str, outputs_sha256: str, *, mapping_run: str, mapping_outputs_sha256: str, request: dict[str, str], checkout_root: Path = ROOT) -> tuple[Path, dict, dict]`: returns `(r5_directory, r5_inputs, identity_record)`. `identity_record` has `pin`, `membership`, `run_identity`, `mapping_identity`, `request_identity` (each `'pass'`), `software_files_checked: int`, and `environment` (`python_matches: bool`, `distributions_differing: list[str]`, information only). The checks run in the spec's order (pin and membership, then mapping and request, then software), so a wrong Stage 8 pin is reported as `mapping_identity`, not as a Stage 8 authentication failure.
   - `new_control_dir(control_dir: Path) -> Path`: refuses (`control_dir`) an existing path, a symlink at any level below `data_dir`, or an existing `<control_dir>.scratch`. It creates both directories exclusively.
@@ -108,7 +109,8 @@ def test_identity_refusals_exit_2_before_calculation(chain, tmp_path, case, reas
     #   in one file (called through sample.identity_checks; the CLI case is the first three).
     # CLI cases: exit_code == 2, stderr is exactly
     #   f'Stage 26 sampled reconciliation failed: {reason}; run first; path {path}\n'
-    # and the control directory holds no result.json (refused before calculation).
+    # and the control directory holds exactly result.json with status 'refused' and that
+    # reason, and no '<control>.scratch' exists (refused before any calculation).
 
 def test_existing_or_symlinked_control_dir_is_refused(chain, tmp_path):
     # an existing directory, a symlink, and an existing '<dir>.scratch' each raise
@@ -122,7 +124,7 @@ Expected: FAIL (`scripts/reconcile_stage9_sample.py` is missing).
 
 - [ ] **Step 3: Implement the constants, `Refusal`, `software_check`, `identity_checks`, `new_control_dir` and the CLI shell in `scripts/reconcile_stage9_sample.py`**
 
-Load `stage9_independent_io`, `stage9_independent_estimates` and `reconcile_stage9` with the `sibling()` loader. Map `ValueError` from `authenticate_bundle` to `Refusal('pin')`. Compare the member set with `io.MEMBERS` (`membership`) and `inputs['run_id']` with `run_id` (`run_identity`). The `reconcile` command calls a `run()` stub for now. Task 5 replaces it with the supervisor.
+Load `stage9_independent_io`, `stage9_independent_estimates` and `reconcile_stage9` with the `sibling()` loader. Map `ValueError` from `authenticate_bundle` to `Refusal('pin')`. Compare the member set with `io.MEMBERS` (`membership`) and `inputs['run_id']` with `run_id` (`run_identity`). The `reconcile` command runs `new_control_dir`, then `identity_checks` in the parent, and maps a `Refusal` to `refuse(...)`. Task 5 wires the success path (the child and the post-checks). Until then, Task 1's tests use the command only for refusals.
 
 - [ ] **Step 4: Run the tests to verify they pass, and time the module fixture**
 
@@ -150,7 +152,7 @@ git commit -m "feat(scripts): add Stage 26 sampled reconciliation identity check
   - `class Group(NamedTuple)`: `unit_a_type: str`, `unit_a: str`.
   - `class SampledGroup(NamedTuple)`: `group: Group`, `roles: tuple[str, ...]` (a sorted subset of `('largest', 'random', 'smallest', 'undefined')`).
   - `group_rank(seed: int, product_id: str, group: Group) -> str`: `hashlib.sha256(f'{seed}:{product_id}:{group.unit_a_type}:{group.unit_a}'.encode()).hexdigest()`.
-  - `group_summary(support: pl.LazyFrame, product_ids: Sequence[str]) -> pl.DataFrame`: one row for each `(product_id, unit_a_type, unit_a)`, with `pooled_denominator_n` (the max of `denominator_n_unweighted` over rows with `component_year == 0`) and `undefined: bool` (any row with `point_status != 'defined'` or `se_status != 'defined'`). It reads only those columns of r5's `target_support`, filtered on `product_id`.
+  - `group_summary(support: pl.LazyFrame, product_ids: Sequence[str]) -> pl.DataFrame`: one row for each `(product_id, unit_a_type, unit_a)`, with `pooled_denominator_n` (the max of `denominator_n_unweighted` over rows with `component_year == 0`) and `undefined: bool` (any row with `se_status != 'defined'`, which covers `undefined_point` and `undefined_replicates`; `point_status` is not used, because `no_positive_cell_mass` still has a point and usually a defined SE). It reads only those columns of r5's `target_support`, filtered on `product_id`.
   - `draw_sample(summary: pl.DataFrame, *, seed: int, k: int) -> dict[str, list[SampledGroup]]`: for each product, the `k` lowest ranks are `random`. Then come the largest and the smallest `pooled_denominator_n` (ties go to the lowest rank) and the lowest-ranked `undefined` group, where one exists. A group drawn twice merges its roles. A product with at most `k + 3` groups has every group, each with the roles it earns. The output is sorted by rank inside each product.
 
 - [ ] **Step 1: Write the failing tests** (pure, on small synthetic `pl.DataFrame`s; no fixture)
@@ -276,15 +278,17 @@ git commit -m "feat(scripts): recompute sampled ACS groups and the group census"
 - Produces:
   - `target_selector(registry: list[dict]) -> dict[str, tuple[str, dict[str, str]]]`: `product_id -> (table, {'family', 'vintage', 'sample_set', 'universe'})`. The table is `targets_<view>`, or `targets_allocated_area_mix` for both allocated views, and `universe` is `base_universe + ':' + evidence_policy`. It refuses (`product_mapping`) unless the map is one-to-one across the 50 products.
   - `read_r5_rows(directory: Path, product: dict, groups: set[Group], selector, origins: set[str] | None) -> dict[str, list[dict]]`: lazy scans filtered on `view` (support and replicates) or on the selector fields (targets), and on `unit_a_type` / `unit_a` in `groups`. For `allocated_msa`, it also reads `allocation_residuals` filtered on `product_id` and `workplace_unit` in `origins`. Keys: `target_support`, `replicate_estimates`, `targets`, `allocation_residuals`.
-  - `compare_table(table: str, product_id: str, actual: list[dict], expected: list[dict], keys: Sequence[str]) -> tuple[list[dict], list[dict], int]`: returns `(mismatches, values, rows_compared)`. A mismatch is `{'table', 'product_id', 'key': {name: value for the key fields}, 'field', 'kind'}`, with `kind` one of `value`, `missing_in_r5`, `extra_in_r5`, `duplicate_key`. Its `field` is `None` unless the kind is `value`. The value record at the same index adds `r5` and `independent`. Keys are `KEYS['target_support']`, `KEYS['replicate_estimates']`, `TARGET_KEYS` (`targets`) and `KEYS['allocation_residuals']`. Equality uses `_field_equal(table_name, ...)`, passing `targets_allocated_area_mix` as the name for allocated targets.
+  - `compare_table(table: str, product_id: str, actual: list[dict], expected: list[dict], keys: Sequence[str]) -> tuple[list[dict], list[dict], int]`: returns `(mismatches, values, rows_compared)`. A mismatch is `{'table', 'product_id', 'key': {name: value for the key fields}, 'field', 'kind'}`, with `kind` one of `value`, `missing_in_r5`, `extra_in_r5`, `duplicate_key`. Its `field` is `None` unless the kind is `value`. The value record at the same index adds `r5` and `independent`. Keys are `KEYS['target_support']`, `KEYS['replicate_estimates']`, `[n for n in TARGET_KEYS if n != 'se_method']` (`targets`, as `reconcile_stage9.reconcile` keys them, so an `se_method` change is a `value` mismatch) and `KEYS['allocation_residuals']`. Equality uses `_field_equal(table_name, ...)`, passing `targets_allocated_area_mix` as the name for allocated targets.
   - `census_mismatches(product_id: str, independent: set[Group], r5: set[Group]) -> list[dict]`: `{'table': 'census', 'product_id', 'key': {'unit_a_type', 'unit_a'}, 'field': None, 'kind'}`.
-  - `reconcile(data_dir: Path, run_id: str, outputs_sha256: str, control_dir: Path, scratch: Path, *, mapping_run: str, mapping_outputs_sha256: str, request: dict, seed: int, k: int, products: Sequence[str] | None = None, checkout_root: Path = ROOT) -> dict`: the child's whole job, in this order: identity checks, `io.selected_mapping`, `prepare_core`, `reference_facts`, the summary and draw, the census and comparison per product, then the final `authenticate_bundle` and `software_check`. It records the wall seconds of each phase in `phases`. It writes `result.json` and `mismatch-values.json` exclusively (`io.write_exclusive`) and returns the result. Unknown product IDs in `products` refuse (`products`). `result.json` keys: `status` (`equal` / `unequal`), `scope` (`full` when all 50 products ran, else `pilot`), `run_id`, `outputs_sha256`, `identity`, `seed`, `k`, `products` (for each product: `sampled` as a list of `{unit_a_type, unit_a, roles}`, `census_size_independent`, `census_size_r5`, `rows_compared` by table), `mismatch_count`, `mismatches` (capped at `MISMATCH_CAP`), `phases`, `wall_seconds`. The parent adds `max_footprint_bytes` in Task 5.
+  - `calculate_and_compare(data_dir: Path, r5_directory: Path, scratch: Path, *, mapping_run: str, mapping_outputs_sha256: str, request: dict, seed: int, k: int, products: Sequence[str] | None = None) -> tuple[dict, list[dict]]`: the child's whole job, with no identity check and no write outside `scratch`. Order: `io.selected_mapping`, `prepare_core`, `reference_facts`, the summary and the draw, then the census and the comparison for each product. It returns `(body, values)`. `body` keys: `status` (`equal` / `unequal`), `scope` (`full` when all 50 products ran, else `pilot`), `seed`, `k`, `products` (for each product: `sampled` as a list of `{unit_a_type, unit_a, roles}`, `census_size_independent`, `census_size_r5`, `rows_compared` by table, `finalize_seconds` by group), `mismatch_count`, `mismatches` (capped at `MISMATCH_CAP`) and `phases` (wall seconds of each phase). `values` is capped the same way. Unknown product IDs in `products` refuse (`products`).
+  - `value_leaks(result: dict) -> list[str]`: the JSON paths of leaks. A leak is a numeric leaf whose last path part is not in `NUMERIC_FIELDS`, or that lies outside `rows_compared`, `phases` and `finalize_seconds`. A string leaf that matches `^-?[0-9]+(\.[0-9]+)?$` is a leak too. Exact sums are strings, and pins and unit IDs do not match the pattern. `NUMERIC_FIELDS = {'seed', 'k', 'mismatch_count', 'census_size_independent', 'census_size_r5', 'wall_seconds', 'max_footprint_bytes', 'software_files_checked', 'component_year', 'replicate'}`.
+  - `write_outputs(control_dir: Path, result: dict, values: list[dict]) -> None`: refuses (`value_leak`) when `value_leaks(result)` is not empty. Otherwise it writes `result.json` and `mismatch-values.json` exclusively (`io.write_exclusive`). Only the parent calls it (Task 5).
 
 - [ ] **Step 1: Write the failing tests** (fixture; each mutation uses `repinned`)
 
 ```python
 def test_fixture_reconciles_equal(chain, tmp_path):
-    # V1 end to end: reconcile(..., k=5) -> status 'equal', mismatch_count 0, scope 'full',
+    # V1 end to end: calculate_and_compare(..., k=5) -> status 'equal', mismatch_count 0, scope 'full',
     # every product has >= min(5, its group count) groups with role 'random'
 
 @pytest.mark.parametrize('table, column, view', [
@@ -295,9 +299,9 @@ def test_fixture_reconciles_equal(chain, tmp_path):
 ])
 def test_mutation_is_named_by_field(chain, tmp_path, table, column, view):
     # V2. Pick the row from a group that draw_sample(k=5) draws for its product, change it
-    # (share + 0.01, estimate + 0.01, se + 1, n + 1), re-pin, reconcile -> exit status unequal,
-    # and result['mismatches'] contains {'table': <table or 'targets'>, 'field': column,
-    # 'kind': 'value'} for that product
+    # (share + 0.01, estimate + 0.01, se + 1, n + 1), re-pin, run calculate_and_compare ->
+    # body['status'] == 'unequal' and body['mismatches'] contains
+    # {'table': <table or 'targets'>, 'field': column, 'kind': 'value'} for that product
 
 def test_removed_group_is_caught_by_the_census(chain, tmp_path):
     # remove every target_support row of one group of an observed product, re-pin:
@@ -307,25 +311,29 @@ def test_product_mapping_must_be_one_to_one():
     # two registry entries with the same (view table, family, vintage, sample_set, universe)
     # -> Refusal('product_mapping')
 
-def test_result_json_holds_no_value_and_values_file_holds_both(chain, tmp_path):
+def test_result_holds_no_value_and_values_file_holds_both(chain, tmp_path):
     # V6. Mutate cell_weight_sum_exact on a support row with n_unweighted == 1 in a drawn group
-    # (assert the fixture has one). Walk result.json: every numeric leaf's path ends in one of
-    # {'seed', 'k', 'mismatch_count', 'census_size_independent', 'census_size_r5',
-    #  'wall_seconds', 'max_footprint_bytes', 'software_files_checked', 'component_year',
-    #  'replicate'} or lies under 'rows_compared' or 'phases'; no string leaf equals either
-    # side's value. mismatch-values.json holds both values for that key and field.
+    # (assert the fixture has one). body passes value_leaks(body) == []; no string leaf equals
+    # either side's value; after write_outputs, mismatch-values.json holds both values for that
+    # key and field, and result.json holds neither.
 
-def test_mismatch_on_denominator_status_row_keeps_null_keys(chain, tmp_path):
+def test_value_leaks_flags_numbers_and_decimal_strings():
+    # value_leaks({'mismatches': [{'key': {'unit_a': 'x', 'component_year': 0}}],
+    #              'rows_compared': {'targets': 3}}) == []
+    # {'cell': 1.5} -> ['cell']; {'key': {'sum': '12.50'}} -> ['key.sum'];
+    # write_outputs on a leaking result raises Refusal('value_leak') and writes nothing
+
+def test_mismatch_on_denominator_status_row_keeps_null_keys():
     # compare_table on synthetic rows whose unit_b_type/unit_b are None: the mismatch key
     # holds None for both (json null), not '' or a dropped field
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "equal or mutation or removed or one_to_one or no_value or null_keys" -v`
-Expected: FAIL (`AttributeError: ... 'reconcile'`).
+Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "equal or mutation or removed or one_to_one or no_value or leaks or null_keys" -v`
+Expected: FAIL (`AttributeError: ... 'calculate_and_compare'`).
 
-- [ ] **Step 3: Implement `target_selector`, `read_r5_rows`, `compare_table`, `census_mismatches` and `reconcile`**
+- [ ] **Step 3: Implement `target_selector`, `read_r5_rows`, `compare_table`, `census_mismatches`, `calculate_and_compare`, `value_leaks` and `write_outputs`**
 
 The r5 census reads only `product_id`, `unit_a_type` and `unit_a` of `target_support`, and takes the distinct pairs for each product in one pass. Drop the `view` key field from expected target rows (target tables have no `view`). Compare `allocation_residuals` only for `allocated_msa`.
 
@@ -349,24 +357,41 @@ git commit -m "feat(scripts): compare sampled ACS groups with r5 without publish
 - Test: `tests/test_acs_targets_sampled_reconciliation.py`
 
 **Interfaces:**
-- Consumes: `reconcile` (Task 4), `new_control_dir` (Task 1), `phys_footprint(pid: int) -> int` from the sibling-loaded `scripts/stage9_guard.py`.
+- Consumes: `new_control_dir`, `identity_checks`, `software_check`, `refuse` (Task 1); `calculate_and_compare`, `value_leaks`, `write_outputs` (Task 4); `phys_footprint(pid: int) -> int` from the sibling-loaded `scripts/stage9_guard.py`, which imports no `embedding_data` at module level.
 - Produces:
-  - `supervise(child_argv: list[str], *, control_dir: Path, scratch: Path, run_id: str, memory_limit_bytes: int, wall_limit_seconds: float, poll_seconds: float = 1.0) -> int`: starts the child with `subprocess.Popen([sys.executable, __file__, '_child', ...])`. Once a second it samples `phys_footprint(child.pid)` and the elapsed time, and keeps the maximum. At a limit it sends SIGKILL and waits. When the child exits it removes `scratch` (`shutil.rmtree`) in every case. On a limit stop or a child that exits nonzero without a `result.json`, it removes any partial child output from `control_dir` and writes `result.json` as `{'status': 'refused', 'reason': 'memory_limit' | 'wall_limit' | 'input', 'run_id', 'wall_seconds', 'max_footprint_bytes'}`. Otherwise it adds `max_footprint_bytes` to the child's `result.json` by rewriting it once. It returns 0, 1 or 2. On SIGINT and SIGTERM it kills the child and takes the same refusal path.
-  - The hidden `_child` command runs `reconcile` with the same options plus `--scratch`. It maps a `Refusal` to exit 2 and the fixed diagnostic.
-  - The `reconcile` command calls `new_control_dir`, then `supervise`.
+  - `supervise(child_argv: list[str], *, scratch: Path, memory_limit_bytes: int, wall_limit_seconds: float, poll_seconds: float = 1.0) -> Outcome`, where `class Outcome(NamedTuple)` has `returncode: int | None`, `stop: str | None` (`'memory_limit'`, `'wall_limit'`, `'interrupted'` or `None`), `wall_seconds: float` and `max_footprint_bytes: int`. It starts `child_argv` with `subprocess.Popen`. Every `poll_seconds` it samples `phys_footprint(pid)` and the elapsed time, and keeps the maximum. At a limit, or on SIGINT or SIGTERM, it sends SIGKILL and waits. It never writes into the control directory.
+  - `run(data_dir, run_id, outputs_sha256, control_dir, *, mapping_run, mapping_outputs_sha256, request, seed, k, products, memory_limit_bytes, wall_limit_seconds, checkout_root=ROOT) -> int`. The parent's whole job:
+    1. `new_control_dir`, then `identity_checks`.
+    2. `supervise` the `_child` command.
+    3. Read the child's `scratch/child-body.json` and `scratch/child-values.json`, or its `scratch/child-refusal.json` (`{'reason'}`).
+    4. Re-authenticate r5's pin and rerun `software_check`. Record them as `post_checks: {'pin': 'pass', 'software_differing': []}`.
+    5. Remove `scratch` in a `finally`.
+    6. On a stop, a child refusal, a nonzero exit without a body, or a failed post-check: call `refuse(...)` with the matching reason (`input` for an unexplained child failure).
+    7. Otherwise: `write_outputs(control_dir, body | {'run_id', 'outputs_sha256', 'identity', 'post_checks', 'wall_seconds', 'max_footprint_bytes'}, values)`. Return 0 when `status == 'equal'`, else 1.
+  - The hidden `_child` command takes the calculation options plus `--scratch`. It runs `calculate_and_compare` and writes only the three `child-*.json` files in scratch. A `Refusal` becomes `child-refusal.json` and exit 2, with no stderr line.
+  - The `reconcile` command calls `run`. `--memory-limit-gib` is a `float`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_command_exits_0_on_the_fixture_and_leaves_no_scratch(chain, tmp_path, cli_runner):
+def test_supervise_stops_at_the_wall_limit():
+    # child_argv = [sys.executable, '-c', 'import time; time.sleep(60)'],
+    # wall_limit_seconds=0.5, poll_seconds=0.05 -> stop == 'wall_limit', returncode < 0
+
+def test_supervise_stops_at_the_memory_limit():
+    # a child that allocates bytearray(256 * 2**20) and sleeps; memory_limit_bytes=64 * 2**20
+    # -> stop == 'memory_limit', max_footprint_bytes >= 64 * 2**20
+
+def test_limit_stop_removes_scratch_and_records_refusal(chain, tmp_path, monkeypatch):
+    # monkeypatch the script's supervise to return Outcome(None, 'wall_limit', 1.0, 1) after
+    # writing a dummy file into scratch: run(...) returns 2, '<control>.scratch' is gone,
+    # the control dir holds only result.json with status 'refused', reason 'wall_limit'
+
+def test_command_exits_0_on_the_fixture_and_leaves_no_scratch(chain, tmp_path):
     # subprocess run of the script's reconcile command with --random-groups 5 -> returncode 0;
     # control dir holds exactly {'result.json', 'mismatch-values.json'};
-    # '<control>.scratch' does not exist; result['max_footprint_bytes'] > 0
-
-def test_limit_stop_removes_scratch_and_records_refusal(chain, tmp_path):
-    # --wall-limit-seconds 1 -> returncode 2, stderr is the fixed line with 'wall_limit',
-    # no '<control>.scratch', result.json == {'status': 'refused', 'reason': 'wall_limit', ...}
-    # and no mismatch-values.json; the same with --memory-limit-gib 0.001 -> 'memory_limit'
+    # '<control>.scratch' does not exist; result['max_footprint_bytes'] > 0;
+    # result['post_checks'] == {'pin': 'pass', 'software_differing': []}
 
 def test_running_child_is_visible_to_the_host_pgrep(chain, tmp_path):
     # while the child runs, `pgrep -f 'reconcile_stage9'` lists the child pid
@@ -374,10 +399,10 @@ def test_running_child_is_visible_to_the_host_pgrep(chain, tmp_path):
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "command_exits or limit_stop or pgrep" -v`
+Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "supervise or limit_stop or command_exits or pgrep" -v`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `supervise`, the `_child` command and the final `reconcile` command**
+- [ ] **Step 3: Implement `Outcome`, `supervise`, `run`, the `_child` command and the final `reconcile` command**
 
 - [ ] **Step 4: Run the whole new test file, then lint**
 
@@ -389,12 +414,7 @@ Expected: all PASS, ruff clean. Update `SLOW_TESTS`.
 Run: `uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files`
 Expected: PASS (every test except the deselected `network` canary).
 
-- [ ] **Step 6: Check r5's software list against the checkout**
-
-Run: `uv run --offline --locked python -c "import importlib.util,json,pathlib,sys; ..."`. It loads the script, calls `software_check(json.load(open('/Users/lowell/Projects/embedding-data/data/derived/acs/targets/stage9_acs_targets_20261126_r5/inputs.json'))['software']['files'], ROOT)` and prints the list.
-Expected: `[]`.
-
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py tests/conftest.py
@@ -436,7 +456,7 @@ Expected: exit 0 or 1 with `scope: pilot`, or exit 2 with a fixed reason.
 
 - [ ] **Step 4: Measure and set `k`**
 
-From `phases`, take the fixed cost (identity, `selected_mapping`, `prepare_core`), the cost of one product scan, the cost of finalizing one group, and the cost of the r5 reads. Estimate the full run as fixed + 50 scans + 50 × (k + 3) groups, and set the largest `k` up to 30 that fits 2 h and 8 GiB.
+From `phases`, take the fixed cost (identity, `selected_mapping`, `prepare_core`), the cost of one product scan, the cost of finalizing one group, and the cost of the r5 reads. Estimate the full run as fixed + 50 scans + 50 × (k + 3) groups, using the largest group's `finalize_seconds` for the edge groups, and set the largest `k` up to 30 that fits 2 h and 8 GiB. If the scans dominate, one cost lever is open: let each observed scan also serve its two allocated products, by adding their origin PUMAs as whole groups and comparing only the sampled ones. That removes 16 of the 50 scans, and it is a reviewed code change with its own fixture test.
 - A mismatch: triage it now (Task 7, Step 3) before you go on.
 - If `k = 5` cannot fit 4 h: STOP and report the figures to the owner (spec, Run sequence).
 - Otherwise: report the measured cost and the chosen `k` to the owner. This is the go / no-go.
@@ -471,7 +491,7 @@ A fourth rerun needs a new go-ahead.
 
 - [ ] **Step 4: Post-run checks** (V8)
 
-Rerun the command of Task 5, Step 6 (expected `[]`). Then authenticate r5's pin once more:
+Read `post_checks` in the selected `result.json` (expected `{'pin': 'pass', 'software_differing': []}`). Then authenticate r5's pin once more, outside the script:
 
 ```bash
 uv run --offline --locked python -c "import hashlib; print(hashlib.sha256(open('/Users/lowell/Projects/embedding-data/data/derived/acs/targets/stage9_acs_targets_20261126_r5/outputs.json','rb').read()).hexdigest())"
@@ -499,12 +519,12 @@ Expected: `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`. Al
 uv run --offline --locked python -c "import json; from embedding_data import acs_target_inputs as a; r=set(json.load(open('/Users/lowell/Projects/embedding-data/data/derived/acs/targets/stage9_acs_targets_20261126_r5/inputs.json'))['software']['files']); s={str(p) for p in a.SOFTWARE_FILES}; print(len(r), len(s), sorted(r ^ s))"
 ```
 
-Check the type of `SOFTWARE_FILES` first, and normalize its entries to repo-relative POSIX strings if they are `Path`s.
+`SOFTWARE_FILES` is a tuple of repo-relative POSIX strings (`src/embedding_data/acs_target_inputs.py:19`).
 Expected: `66 66 []`.
 
 - [ ] **Step 2: Copy the result and record the hashes**
 
-Copy the selected `result.json` byte for byte. Record the SHA-256 of `result.json` and of `mismatch-values.json` (the latter only as a hash).
+Run `value_leaks` on the selected `result.json` (expected `[]`; the parent already refused a leak, so this is the check of the copy). Copy it byte for byte. Record the SHA-256 of `result.json` and of `mismatch-values.json` (the latter only as a hash).
 
 - [ ] **Step 3: Write the finding**
 
