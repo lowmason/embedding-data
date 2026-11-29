@@ -1,6 +1,7 @@
 '''Stage 26 sampled reconciliation: identity checks, refusals and the CLI shell.'''
 
 import ast
+import functools
 import hashlib
 import importlib.util
 import json
@@ -1318,8 +1319,10 @@ def test_supervise_returns_the_exit_and_keeps_the_child_off_the_parent_streams(
     assert capfd.readouterr() == ('', '')
 
 
+# Supervise a child that sleeps `sys.argv[3]` seconds; print its pid at the first sample, then
+# the outcome and whether SIGHUP is still ignored afterwards.
 SUPERVISE_UNTIL_SIGNALED = """
-import importlib.util, json, sys
+import importlib.util, json, signal, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('supervisor', sys.argv[1])
 supervisor = importlib.util.module_from_spec(spec)
@@ -1332,20 +1335,28 @@ def probe(pid):
     return real(pid)
 supervisor.phys_footprint = probe
 outcome = supervisor.supervise(
-    [sys.executable, '-c', 'import time; time.sleep(60)'], scratch=Path(sys.argv[2]),
-    memory_limit_bytes=2**40, wall_limit_seconds=60, poll_seconds=0.05)
-print(json.dumps(outcome._asdict()), flush=True)
+    [sys.executable, '-c', 'import sys, time; time.sleep(float(sys.argv[1]))', sys.argv[3]],
+    scratch=Path(sys.argv[2]), memory_limit_bytes=2**40, wall_limit_seconds=60,
+    poll_seconds=0.05)
+hup_ignored = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+print(json.dumps(outcome._asdict() | {'hup_ignored': hup_ignored}), flush=True)
 """
+
+
+def supervising_wrapper(tmp_path, seconds, *, launcher=()):
+    return subprocess.Popen(
+        [*launcher, sys.executable, '-c', SUPERVISE_UNTIL_SIGNALED, str(SUPERVISOR),
+         str(tmp_path), str(seconds)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize('number', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 def test_supervise_kills_the_child_on_a_stop_signal(tmp_path, number):
     # The signal goes to a supervising subprocess, never to the pytest process.
-    wrapper = subprocess.Popen(
-        [sys.executable, '-c', SUPERVISE_UNTIL_SIGNALED, str(SUPERVISOR), str(tmp_path)],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
+    wrapper = supervising_wrapper(tmp_path, 60)
     try:
         child = int(wrapper.stdout.readline())
         wrapper.send_signal(number)
@@ -1359,6 +1370,67 @@ def test_supervise_kills_the_child_on_a_stop_signal(tmp_path, number):
     assert outcome['stop'] == 'interrupted' and outcome['returncode'] < 0
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
+
+
+def test_supervise_keeps_an_inherited_sighup_ignore(tmp_path):
+    # Long runs start under `nohup`, so SIGHUP arrives ignored. The supervisor must keep it
+    # ignored, and so must the child, which inherits the ignore across exec.
+    wrapper = supervising_wrapper(tmp_path, 2, launcher=('nohup',))
+    try:
+        child = int(wrapper.stdout.readline())
+        wrapper.send_signal(signal.SIGHUP)
+        os.kill(child, signal.SIGHUP)
+        output, _ = wrapper.communicate(timeout=30)
+    finally:
+        if wrapper.poll() is None:
+            wrapper.kill()
+            wrapper.wait()
+    assert wrapper.returncode == 0
+    outcome = json.loads(output.splitlines()[-1])
+    assert (outcome['stop'], outcome['returncode'], outcome['hup_ignored']) == (None, 0, True)
+
+
+def always_failing_probe(pids):
+    def probe(pid):
+        pids.append(pid)
+        raise PermissionError(1, 'Operation not permitted')
+
+    return probe
+
+
+def test_supervise_stops_when_the_footprint_probe_keeps_failing(sample, tmp_path, monkeypatch):
+    # Without the probe, the footprint limit cannot hold, so a live child is stopped after
+    # `FOOTPRINT_PROBE_LIMIT` failures in a row (the limit of `stage9_guard.py`).
+    pids = []
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', always_failing_probe(pids))
+    outcome = sample.supervise(
+        [sys.executable, '-c', 'import time; time.sleep(60)'],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=60,
+        poll_seconds=0.05,
+    )
+    assert sample.supervisor.FOOTPRINT_PROBE_LIMIT == 3
+    assert outcome.stop == 'footprint_probe'
+    assert outcome.returncode < 0 and outcome.max_footprint_bytes == 0
+    assert outcome.wall_seconds < 30
+    assert len(pids) == 3
+    with pytest.raises(ProcessLookupError):
+        os.kill(pids[0], 0)
+
+
+def test_probe_errors_on_a_child_that_ended_are_harmless(sample, tmp_path, monkeypatch):
+    # The child exits at once. A pass of 2 s leaves the probe one failure before the child ends,
+    # and the next poll reaps it, so its exit code stands.
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', always_failing_probe([]))
+    outcome = sample.supervise(
+        [sys.executable, '-c', 'import sys; sys.exit(4)'],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=60,
+        poll_seconds=2.0,
+    )
+    assert (outcome.returncode, outcome.stop) == (4, None)
 
 
 def parent_options(sample, **changes):
@@ -1444,6 +1516,7 @@ CHILD_FAILURES = {
         'wall_limit',
     ),
     'interrupted': ({}, (-9, 'interrupted', 2.0, 3), 'interrupted'),
+    'footprint_probe': ({}, (-9, 'footprint_probe', 2.0, 3), 'footprint_probe'),
     'child_refusal': ({'child-refusal.json': {'reason': 'product_mapping'}}, (2, None, 2.0, 3),
                       'product_mapping'),
     'child_claims_a_parent_reason': ({'child-refusal.json': {'reason': 'pin'}},
@@ -1577,6 +1650,30 @@ sys.exit(sample.run(
     mapping_outputs_sha256='1' * 64, request={}, seed=sample.DEFAULT_SEED, k=5, products=None,
     memory_limit_bytes=sample.MEMORY_LIMIT_BYTES, wall_limit_seconds=sample.WALL_LIMIT_SECONDS))
 """
+
+
+def test_failing_footprint_probe_is_refused_without_scratch(
+    sample, tmp_path, monkeypatch, capsys
+):
+    # The real supervisor runs a sleeping stand-in for the child, and every probe fails.
+    fake_identity(sample, tmp_path, monkeypatch, {})
+    pids = []
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', always_failing_probe(pids))
+    monkeypatch.setattr(
+        sample, 'supervise', functools.partial(sample.supervisor.supervise, poll_seconds=0.05)
+    )
+    sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
+    monkeypatch.setattr(sample, 'child_command', lambda *args, **kwargs: sleeper)
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    code = sample.run(
+        tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
+    )
+    assert code == 2
+    result = refused(control, 'footprint_probe')
+    assert result['max_footprint_bytes'] == 0
+    assert capsys.readouterr().err == diagnostic_line('footprint_probe', control)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pids[0], 0)
 
 
 def test_stop_signal_outside_the_child_is_refused_and_removes_scratch(tmp_path):

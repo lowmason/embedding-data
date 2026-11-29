@@ -66,6 +66,7 @@ REASONS = (
     'products',
     'value_leak',
     'memory_limit',
+    'footprint_probe',
     'wall_limit',
     'interrupted',
     'input',

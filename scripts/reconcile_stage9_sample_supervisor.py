@@ -25,7 +25,11 @@ def sibling(name):
     return module
 
 
-phys_footprint = sibling('stage9_guard').phys_footprint
+guard = sibling('stage9_guard')
+phys_footprint = guard.phys_footprint
+# This many footprint probe errors in a row on a live child stop it, as in `stage9_guard.py`:
+# without the probe, the footprint limit cannot hold.
+FOOTPRINT_PROBE_LIMIT = guard.FOOTPRINT_PROBE_LIMIT
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -33,8 +37,8 @@ class Outcome(NamedTuple):
     '''How the supervised child ended.
 
     `returncode` is its exit code, negative after a signal. `stop` is `memory_limit`,
-    `wall_limit`, `interrupted` or `None`. `wall_seconds` runs from its start to its reaping,
-    and `max_footprint_bytes` is its largest sampled physical footprint.
+    `footprint_probe`, `wall_limit`, `interrupted` or `None`. `wall_seconds` runs from its
+    start to its reaping, and `max_footprint_bytes` is its largest sampled physical footprint.
     '''
 
     returncode: int | None
@@ -69,14 +73,21 @@ class StopSignals:
 def stop_signals(handler: Callable) -> Iterator[None]:
     '''Handle SIGINT, SIGTERM and SIGHUP with `handler`, then restore the earlier handlers.
 
-    Python runs signal handlers on the main thread only, so on another thread this does nothing.
+    A signal that is already ignored stays ignored. Under `nohup`, SIGHUP must not stop the
+    run, and the child keeps an ignore across exec, where a caught signal returns to its
+    default. Python runs signal handlers on the main thread only, so on another thread this
+    does nothing.
     '''
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    previous = {number: signal.getsignal(number) for number in STOP_SIGNALS}
+    previous = {
+        number: earlier
+        for number in STOP_SIGNALS
+        if (earlier := signal.getsignal(number)) != signal.SIG_IGN
+    }
     try:
-        for number in STOP_SIGNALS:
+        for number in previous:
             signal.signal(number, handler)
         yield
     finally:
@@ -96,11 +107,13 @@ def supervise(
     '''Run `child_argv` in `scratch` and stop it at a limit or on a stop signal.
 
     The child's standard streams are `DEVNULL`, so nothing it prints reaches the parent's. Each
-    pass reaps the child if it has ended, then samples its footprint and the elapsed time. At or
-    over `memory_limit_bytes` (`memory_limit`), at or past `wall_limit_seconds` (`wall_limit`),
-    or after SIGINT, SIGTERM or SIGHUP (`interrupted`), it sends SIGKILL and waits. A stop
-    signal during the last pass still makes the stop `interrupted`. Otherwise the pass sleeps
-    `poll_seconds`. It writes no file.
+    pass reaps the child if it has ended, then samples its footprint and the elapsed time. It
+    sends SIGKILL and waits after a caught SIGINT, SIGTERM or SIGHUP (`interrupted`), after
+    `FOOTPRINT_PROBE_LIMIT` probe errors in a row on a child that is still running
+    (`footprint_probe`), at or over `memory_limit_bytes` (`memory_limit`), or at or past
+    `wall_limit_seconds` (`wall_limit`). A probe error on a child that has ended is harmless,
+    because the next poll reaps it. A stop signal during the last pass still makes the stop
+    `interrupted`. Otherwise the pass sleeps `poll_seconds`. It writes no file.
     '''
     received = []
     with stop_signals(lambda number, frame: received.append(number)):
@@ -112,15 +125,19 @@ def supervise(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        peak, stop = 0, None
+        peak, stop, failures = 0, None, 0
         try:
             while stop is None and process.poll() is None:
                 try:
                     peak = max(peak, phys_footprint(process.pid))
+                    failures = 0
                 except OSError:
-                    pass  # The child ended after the poll, and the next poll reaps it.
+                    failures += 1
                 if received:
                     stop = 'interrupted'
+                elif failures >= FOOTPRINT_PROBE_LIMIT:
+                    # A child that has ended is reaped by the loop, and is not stopped.
+                    stop = 'footprint_probe' if process.poll() is None else None
                 elif peak >= memory_limit_bytes:
                     stop = 'memory_limit'
                 elif time.monotonic() - started >= wall_limit_seconds:
