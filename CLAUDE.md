@@ -349,8 +349,9 @@ of the 50 products, plus the largest, the smallest and one undefined-SE group) w
 group-key census. It imports no `embedding_data` module and writes nothing into r5's run
 directory. Exit codes: 0 equal, 1 unequal, 2 refused. Each run needs a new control directory under
 `data/derived/acs/target-controls/` and the owner's go-ahead, and it runs under a 16 GiB and 4 h
-limit. The selected run is `stage26_acs_sampled_reconciliation_20261129_r2` (commit `af8cc34`,
-`dirty: false`): `status: equal`, 0 mismatches, 1,492 groups. The committed copy of its
+limit. The selected run is `stage26_acs_sampled_reconciliation_20261129_r2` (launched from commit
+`af8cc34`; `result.json` does not record the tree state, and the scripts are byte-identical
+between `af8cc34` and `4819274`, before the control-directory fix): `status: equal`, 0 mismatches, 1,492 groups. The committed copy of its
 `result.json` has SHA-256 `f46643b808464f76bcfb71fe219f33240c5cef27ac427e079e4b6c66bdbb4d62`. The
 [Stage 26 finding](specs/findings/stage-26-acs-targets-sampled-reconciliation.md) records the
 commands, the counts, the cost and the limits. This is a sample. No full replay,

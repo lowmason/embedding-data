@@ -133,10 +133,15 @@ def test_identity_checks_pass_on_the_fixture(chain, sample):
     assert set(record['environment']) == {'python_matches', 'distributions_differing'}
 
 
+def chain_control(chain):
+    # A control directory must lie under the data directory, outside `raw` and the targets.
+    return chain['data_dir'] / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
+
+
 def run_cli(sample, cli_runner, chain, tmp_path, *, pin=None, mapping_pin=None, request=None):
     request_file = tmp_path / 'request.json'
     request_file.write_text(json.dumps(request or chain['request']))
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = chain_control(chain)
     result = cli_runner.invoke(
         sample.app,
         [
@@ -277,6 +282,69 @@ def test_existing_or_symlinked_control_dir_is_refused(sample, tmp_path, cli_runn
 def test_new_control_dir_creates_both_directories(sample, tmp_path):
     control = sample.new_control_dir(tmp_path / 'a' / 'b', tmp_path)
     assert control.is_dir() and (tmp_path / 'a' / 'b.scratch').is_dir()
+
+
+@pytest.mark.parametrize(
+    'relative',
+    ['derived/acs/targets/run_r5/controls/c1', 'derived/acs/targets/c1', 'raw/acs/c1'],
+)
+def test_control_dir_inside_immutable_trees_is_refused(sample, tmp_path, relative):
+    (tmp_path / 'derived/acs/targets/run_r5').mkdir(parents=True)
+    (tmp_path / 'raw/acs').mkdir(parents=True)
+    before = sorted(tmp_path.rglob('*'))
+    with pytest.raises(sample.Refusal) as refusal:
+        sample.new_control_dir(tmp_path / relative, tmp_path)
+    assert refusal.value.reason == 'control_dir'
+    assert sorted(tmp_path.rglob('*')) == before
+
+
+def test_control_dir_outside_data_dir_is_refused(sample, tmp_path):
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    outside = tmp_path / 'public' / 'c1'
+    with pytest.raises(sample.Refusal) as refusal:
+        sample.new_control_dir(outside, data_dir)
+    assert refusal.value.reason == 'control_dir'
+    assert not (tmp_path / 'public').exists()
+    assert sorted(data_dir.rglob('*')) == []
+
+
+def test_control_dir_mkdir_permission_error_is_refused_and_leaves_nothing(
+    sample, tmp_path, monkeypatch
+):
+    control = tmp_path / 'a' / 'b' / 'c1'
+    real_mkdir = sample.Path.mkdir
+
+    def failing(self, *args, **kwargs):
+        if self == control:
+            real_mkdir(self.parent, parents=True)
+            raise PermissionError('read-only')
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(sample.Path, 'mkdir', failing)
+    with pytest.raises(sample.Refusal) as refusal:
+        sample.new_control_dir(control, tmp_path)
+    assert refusal.value.reason == 'control_dir'
+    assert sorted(tmp_path.rglob('*')) == []
+
+
+def test_control_dir_created_by_a_racing_process_is_refused_and_kept(
+    sample, tmp_path, monkeypatch
+):
+    control = tmp_path / 'a' / 'c1'
+    real_mkdir = sample.Path.mkdir
+
+    def racing(self, *args, **kwargs):
+        if self == control:
+            os.makedirs(self)
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(sample.Path, 'mkdir', racing)
+    with pytest.raises(sample.Refusal) as refusal:
+        sample.new_control_dir(control, tmp_path)
+    assert refusal.value.reason == 'control_dir'
+    # The other process owns the directory, so it stays.
+    assert sorted(tmp_path.rglob('*')) == [tmp_path / 'a', control]
 
 
 def summary_frame(rows):
@@ -2326,7 +2394,7 @@ def test_limit_stop_removes_scratch_and_records_refusal(
     monkeypatch.setattr(
         sample, 'supervise', fake_child(sample, {}, (None, 'wall_limit', 1.0, 1), calls)
     )
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = chain_control(chain)
     assert run_on_chain(sample, chain, control) == 2
     assert len(calls) == 1
     assert not control.with_name(control.name + '.scratch').exists()
@@ -2339,7 +2407,7 @@ def test_command_exits_0_on_the_fixture_and_leaves_no_scratch(chain, sample, tmp
     before = bundle_hashes(chain['bundle'])
     request_file = tmp_path / 'request.json'
     request_file.write_text(json.dumps(chain['request']))
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = chain_control(chain)
     done = subprocess.run(
         [
             sys.executable, str(SCRIPT), 'reconcile', 'first',
@@ -2385,7 +2453,7 @@ def test_running_child_is_visible_to_the_host_pgrep(chain, sample, tmp_path, mon
         return real(pid)
 
     monkeypatch.setattr(sample.supervisor, 'phys_footprint', probe)
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = chain_control(chain)
     assert run_on_chain(sample, chain, control) == 0
     [(pid, found)] = listed
     assert all(str(pid) in pids for pids in found)
@@ -2424,7 +2492,7 @@ def test_child_marks_each_phase_and_the_parent_profiles_them(chain, sample, tmp_
     monkeypatch.setattr(
         sample, 'supervise', functools.partial(sample.supervisor.supervise, poll_seconds=poll)
     )
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = chain_control(chain)
     assert run_on_chain(sample, chain, control) == 0
     result = json.loads((control / 'result.json').read_text())
     profile = result['phases_profile']

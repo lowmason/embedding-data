@@ -85,6 +85,10 @@ SLOW_TESTS = frozenset({
     # takes 2.8 s: the sampled calculation directly, then once more under the parent.
     'tests/test_acs_targets_sampled_reconciliation.py::'
     'test_child_marks_each_phase_and_the_parent_profiles_them',
+    # The one-group-at-a-time test needs the same `chain` (about 450 s of setup in a serial run
+    # on 2026-11-29). Its own call reads r5 once per sampled group on the fixture, in seconds.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_r5_rows_are_read_one_sampled_group_at_a_time',
 })
 
 

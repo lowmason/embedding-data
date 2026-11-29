@@ -307,15 +307,31 @@ def scratch_for(control_dir: Path) -> Path:
     return control_dir.with_name(control_dir.name + '.scratch')
 
 
+def confined(control_dir: Path, data_dir: Path) -> bool:
+    '''Whether the control directory is under `data_dir`, outside its immutable trees.'''
+    data = data_dir.resolve()
+    control = control_dir.resolve()
+    if control == data or data not in control.parents:
+        return False
+    return not any(
+        root == control or root in control.parents
+        for root in (data / 'derived' / 'acs' / 'targets', data / 'raw')
+    )
+
+
 def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
     '''Create the control directory and its scratch directory exclusively.
 
     Refuse an existing path, a symlink at or above the control directory (below `data_dir`, when
-    given) and an existing scratch directory. A refusal creates and changes nothing.
+    given), an existing scratch directory, and (with `data_dir`) a control directory outside
+    `data_dir` or inside its `derived/acs/targets` or `raw` trees. A failing `mkdir` is a refusal
+    too. A refusal changes nothing that existed and leaves nothing it created.
     '''
     control_dir = Path(control_dir)
     scratch = scratch_for(control_dir)
     stop = Path(data_dir) if data_dir is not None else None
+    if stop is not None and not confined(control_dir, stop):
+        raise Refusal('control_dir', control_dir)
     for path in (control_dir, *control_dir.parents):
         if path == stop or (stop is None and path != control_dir):
             break
@@ -323,7 +339,19 @@ def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
             raise Refusal('control_dir', control_dir)
     if control_dir.exists() or scratch.exists() or scratch.is_symlink():
         raise Refusal('control_dir', control_dir)
-    control_dir.mkdir(parents=True)
+    missing = [p for p in (control_dir, *control_dir.parents) if not p.exists()]
+    try:
+        control_dir.mkdir(parents=True)
+    except OSError:
+        # A control directory that another process made stays, with its parents. Otherwise
+        # remove the empty parents made here, deepest first.
+        if not control_dir.exists():
+            for path in missing[1:]:
+                try:
+                    path.rmdir()
+                except OSError:
+                    break
+        raise Refusal('control_dir', control_dir) from None
     try:
         scratch.mkdir()
     except OSError:

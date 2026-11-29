@@ -13,7 +13,7 @@ The run is a sample. It does not replace the full replay or `compare-runs`, whic
 | Item | Value |
 | --- | --- |
 | Script | `scripts/reconcile_stage9_sample.py` (supervisor `scripts/reconcile_stage9_sample_supervisor.py`) |
-| Executing commit | `af8cc34` (`dirty: false`) |
+| Executing commit | `af8cc34`. `result.json` does not record the tree state. The scripts are byte-identical between `af8cc34` and `4819274`, before the control-directory fix |
 | Control directory | `data/derived/acs/target-controls/stage26_acs_sampled_reconciliation_20261129_r2/` |
 | Result | `status: equal`, `scope: full`, `seed: 20261128`, `k: 30`, `mismatch_count: 0` |
 | Committed copy of `result.json` | `specs/findings/stage-26-acs-targets-sampled-reconciliation-result.json` (a byte copy) |
@@ -81,7 +81,7 @@ The selected run has none. Earlier executions:
 
 | Control ID | Commit | Outcome | Triage |
 | --- | --- | --- | --- |
-| `..._20261128_r1` pilot | `3f3c705` | refused `memory_limit`, 202 s, 18.2 GB | Design finding: the sink of the horizontal concat of the core frame was not bounded |
+| `..._20261128_r1` pilot | `214be03` | refused `memory_limit`, 202 s, 18.2 GB | Design finding: the sink of the horizontal concat of the core frame was not bounded |
 | `..._20261128_r2` pilot | `3f3c705` | refused `memory_limit`, 199 s, 19.7 GB | Profiled: `prepare_core:sink` 18.35 GiB, `prepare_core:sources` 4.64 GiB |
 | `..._20261128_r3` pilot (limit 24 GiB) | `3f3c705` | refused `memory_limit`, 205 s, 26.8 GB | A higher limit did not help: the sink took what the limit gave. Task 5c |
 | `..._20261128_r4` pilot | `aa21055` | `unequal`, 1,370 mismatches, 244 s, 7.5 GB | Kind 3 (spec silent). All mismatches were the `flags` of `target_support` rows with `n_unweighted == 0`: r5 holds `size_gate_pending`, the independent calculation held none. Owner ruling 2026-11-29: r5 is right. Task 5d |
