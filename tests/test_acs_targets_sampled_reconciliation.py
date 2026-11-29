@@ -4,7 +4,10 @@ import ast
 import hashlib
 import importlib.util
 import json
+import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -18,6 +21,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'reconcile_stage9_sample.py'
+SUPERVISOR = ROOT / 'scripts' / 'reconcile_stage9_sample_supervisor.py'
+# The host check of CLAUDE.md.
+HOST_PATTERN = r'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'
 
 
 def load_script(name):
@@ -101,10 +107,11 @@ def test_script_imports_no_production_package_in_a_fresh_interpreter():
     )
     modules = json.loads(done.stdout.splitlines()[-1])
     assert not [m for m in modules if m == 'embedding_data' or m.startswith('embedding_data.')]
-    tree = ast.parse(SCRIPT.read_text())
-    imported = [n.module or '' for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
-    imported += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
-    assert not any(m.startswith('embedding_data') for m in imported)
+    for file in (SCRIPT, SUPERVISOR):
+        tree = ast.parse(file.read_text())
+        imported = [n.module or '' for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        imported += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+        assert not any(m.startswith('embedding_data') for m in imported), file.name
 
 
 def test_identity_checks_pass_on_the_fixture(chain, sample):
@@ -132,6 +139,7 @@ def run_cli(sample, cli_runner, chain, tmp_path, *, pin=None, mapping_pin=None, 
     result = cli_runner.invoke(
         sample.app,
         [
+            'reconcile',
             'first',
             '--data-dir', str(chain['data_dir']),
             '--control-dir', str(control),
@@ -254,7 +262,7 @@ def test_existing_or_symlinked_control_dir_is_refused(sample, tmp_path, cli_runn
     before = tree(tmp_path)
     result = cli_runner.invoke(
         sample.app,
-        ['first', '--data-dir', str(tmp_path), '--control-dir', str(occupied),
+        ['reconcile', 'first', '--data-dir', str(tmp_path), '--control-dir', str(occupied),
          '--outputs-sha256', '0' * 64, '--mapping-run', 'mapping',
          '--mapping-outputs-sha256', '1' * 64, '--request', str(request_file)],
     )  # fmt: skip
@@ -1259,3 +1267,493 @@ def test_unknown_or_empty_products_are_refused_before_any_read(sample, tmp_path)
             )
         assert caught.value.reason == 'products'
     assert list(tmp_path.iterdir()) == []
+
+
+# Task 5: the supervisor, the limits, the parent and the command.
+
+def test_supervise_stops_at_the_wall_limit(sample, tmp_path):
+    outcome = sample.supervise(
+        [sys.executable, '-c', 'import time; time.sleep(60)'],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=0.5,
+        poll_seconds=0.05,
+    )
+    assert outcome.stop == 'wall_limit'
+    assert outcome.returncode < 0
+    assert 0.5 <= outcome.wall_seconds < 30
+
+
+def test_supervise_stops_at_the_memory_limit(sample, tmp_path):
+    outcome = sample.supervise(
+        [sys.executable, '-c', 'import time; block = bytearray(256 * 2**20); time.sleep(60)'],
+        scratch=tmp_path,
+        memory_limit_bytes=64 * 2**20,
+        wall_limit_seconds=60,
+        poll_seconds=0.05,
+    )
+    assert outcome.stop == 'memory_limit'
+    assert outcome.max_footprint_bytes >= 64 * 2**20
+    assert outcome.returncode < 0
+
+
+def test_supervise_returns_the_exit_and_keeps_the_child_off_the_parent_streams(
+    sample, tmp_path, capfd
+):
+    # The child runs in scratch, and what it prints reaches neither of the parent's streams.
+    code = (
+        'import sys, time; open("marker", "w").close(); print("out 12.5");'
+        ' print("err 12.5", file=sys.stderr); time.sleep(0.3); sys.exit(3)'
+    )
+    outcome = sample.supervise(
+        [sys.executable, '-c', code],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=60,
+        poll_seconds=0.05,
+    )
+    assert (outcome.returncode, outcome.stop) == (3, None)
+    assert outcome.max_footprint_bytes > 0
+    assert (tmp_path / 'marker').is_file()
+    assert capfd.readouterr() == ('', '')
+
+
+SUPERVISE_UNTIL_SIGNALED = """
+import importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('supervisor', sys.argv[1])
+supervisor = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(supervisor)
+real, seen = supervisor.phys_footprint, []
+def probe(pid):
+    if not seen:
+        seen.append(pid)
+        print(pid, flush=True)
+    return real(pid)
+supervisor.phys_footprint = probe
+outcome = supervisor.supervise(
+    [sys.executable, '-c', 'import time; time.sleep(60)'], scratch=Path(sys.argv[2]),
+    memory_limit_bytes=2**40, wall_limit_seconds=60, poll_seconds=0.05)
+print(json.dumps(outcome._asdict()), flush=True)
+"""
+
+
+@pytest.mark.parametrize('number', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_supervise_kills_the_child_on_a_stop_signal(tmp_path, number):
+    # The signal goes to a supervising subprocess, never to the pytest process.
+    wrapper = subprocess.Popen(
+        [sys.executable, '-c', SUPERVISE_UNTIL_SIGNALED, str(SUPERVISOR), str(tmp_path)],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        child = int(wrapper.stdout.readline())
+        wrapper.send_signal(number)
+        output, _ = wrapper.communicate(timeout=30)
+    finally:
+        if wrapper.poll() is None:
+            wrapper.kill()
+            wrapper.wait()
+    assert wrapper.returncode == 0
+    outcome = json.loads(output.splitlines()[-1])
+    assert outcome['stop'] == 'interrupted' and outcome['returncode'] < 0
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+
+
+def parent_options(sample, **changes):
+    return {
+        'mapping_run': 'mapping',
+        'mapping_outputs_sha256': '1' * 64,
+        'request': {},
+        'seed': sample.DEFAULT_SEED,
+        'k': 5,
+        'products': None,
+        'memory_limit_bytes': sample.MEMORY_LIMIT_BYTES,
+        'wall_limit_seconds': sample.WALL_LIMIT_SECONDS,
+    } | changes
+
+
+def refused(control, reason):
+    '''Assert the one refused `result.json` and no scratch; return the result.'''
+    assert [f.name for f in control.iterdir()] == ['result.json']
+    result = json.loads((control / 'result.json').read_text())
+    assert set(result) == {'status', 'reason', 'run_id', 'wall_seconds', 'max_footprint_bytes'}
+    assert (result['status'], result['reason'], result['run_id']) == ('refused', reason, 'first')
+    assert not control.with_name(control.name + '.scratch').exists()
+    return result
+
+
+def diagnostic_line(reason, path):
+    return f'Stage 26 sampled reconciliation failed: {reason}; run first; path {path}\n'
+
+
+@pytest.mark.parametrize(
+    'changes, reason, path',
+    [
+        ({'k': 4}, 'input', 'k=4'),
+        ({'products': ['0' * 64]}, 'products', '0' * 64),
+        ({'products': []}, 'products', 'products'),
+    ],
+)
+def test_parent_refuses_k_and_products_before_any_check(
+    sample, tmp_path, monkeypatch, capsys, cli_runner, changes, reason, path
+):
+    calls = []
+    monkeypatch.setattr(sample, 'identity_checks', lambda *a, **kw: calls.append('identity'))
+    monkeypatch.setattr(sample, 'supervise', lambda *a, **kw: calls.append('supervise'))
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    code = sample.run(tmp_path, 'first', '0' * 64, control, **parent_options(sample, **changes))
+    assert code == 2 and calls == []
+    refused(control, reason)
+    assert capsys.readouterr().err == diagnostic_line(reason, path)
+    if 'k' not in changes:
+        return
+    # The command has no option check of its own, so it refuses the same way.
+    request_file = tmp_path / 'request.json'
+    request_file.write_text('{}')
+    control = tmp_path / 'controls' / 'stage26_test_r2'
+    result = cli_runner.invoke(
+        sample.app,
+        ['reconcile', 'first', '--data-dir', str(tmp_path), '--control-dir', str(control),
+         '--outputs-sha256', '0' * 64, '--mapping-run', 'mapping',
+         '--mapping-outputs-sha256', '1' * 64, '--request', str(request_file),
+         '--random-groups', '4'],
+    )  # fmt: skip
+    assert result.exit_code == 2 and calls == []
+    assert result.stderr == diagnostic_line('input', 'k=4')
+    refused(control, 'input')
+
+
+BODY = {
+    'status': 'equal',
+    'scope': 'pilot',
+    'seed': 20261128,
+    'k': 5,
+    'products': {},
+    'mismatch_count': 0,
+    'mismatches': [],
+    'phases': {'sample': 0.5},
+}
+# Each case: what the fake child leaves in scratch, its outcome and the parent's refusal.
+CHILD_FAILURES = {
+    'memory_limit': ({}, (None, 'memory_limit', 2.0, 3), 'memory_limit'),
+    'wall_limit_after_a_body': (
+        {'child-body.json': BODY, 'child-values.json': []},
+        (-9, 'wall_limit', 2.0, 3),
+        'wall_limit',
+    ),
+    'interrupted': ({}, (-9, 'interrupted', 2.0, 3), 'interrupted'),
+    'child_refusal': ({'child-refusal.json': {'reason': 'product_mapping'}}, (2, None, 2.0, 3),
+                      'product_mapping'),
+    'child_claims_a_parent_reason': ({'child-refusal.json': {'reason': 'pin'}},
+                                     (2, None, 2.0, 3), 'input'),
+    'crash_without_files': ({}, (1, None, 2.0, 3), 'input'),
+    'nonzero_exit_with_a_body': (
+        {'child-body.json': BODY, 'child-values.json': []}, (1, None, 2.0, 3), 'input'
+    ),
+    'body_without_values': ({'child-body.json': BODY}, (0, None, 2.0, 3), 'input'),
+    'malformed_body': (
+        {'child-body.json': 'not json', 'child-values.json': []}, (0, None, 2.0, 3), 'input'
+    ),
+    'post_check_pin': (
+        {'child-body.json': BODY, 'child-values.json': []}, (0, None, 2.0, 3), 'pin'
+    ),
+    'post_check_software': (
+        {'child-body.json': BODY, 'child-values.json': []}, (0, None, 2.0, 3), 'software'
+    ),
+}
+
+
+def fake_child(sample, files, outcome, calls):
+    '''A `supervise` that leaves a person-level file and the given child files in scratch.'''
+
+    def supervised(child_argv, *, scratch, memory_limit_bytes, wall_limit_seconds):
+        calls.append({'argv': child_argv, 'scratch': scratch, 'limits': (
+            memory_limit_bytes, wall_limit_seconds)})
+        (scratch / 'core.parquet').write_bytes(b'person-level rows')
+        for name, value in files.items():
+            text = value if isinstance(value, str) else json.dumps(value)
+            (scratch / name).write_text(text)
+        return sample.Outcome(*outcome)
+
+    return supervised
+
+
+def fake_identity(sample, tmp_path, monkeypatch, software):
+    record = {'pin': 'pass', 'software_files_checked': len(software)}
+
+    def identity_checks(data_dir, run_id, outputs_sha256, **options):
+        return tmp_path / 'r5', {'software': {'files': software}}, record
+
+    monkeypatch.setattr(sample, 'identity_checks', identity_checks)
+    return record
+
+
+@pytest.mark.parametrize('case', list(CHILD_FAILURES))
+def test_child_failures_and_post_checks_are_refused_without_scratch(
+    sample, tmp_path, monkeypatch, capsys, case
+):
+    files, outcome, reason = CHILD_FAILURES[case]
+    software = {'missing.py': {'sha256': '0' * 64, 'size': 1}} if case.endswith('software') else {}
+    fake_identity(sample, tmp_path, monkeypatch, software)
+    if case == 'post_check_software':
+        monkeypatch.setattr(sample.io.stage8, 'authenticate_bundle', lambda *a: {})
+    calls = []
+    monkeypatch.setattr(sample, 'supervise', fake_child(sample, files, outcome, calls))
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    code = sample.run(
+        tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
+    )
+    assert code == 2 and len(calls) == 1
+    result = refused(control, reason)
+    assert result['max_footprint_bytes'] == 3
+    path = {'pin': tmp_path / 'r5', 'software': tmp_path}.get(reason, control)
+    assert capsys.readouterr().err == diagnostic_line(reason, path)
+
+
+@pytest.mark.parametrize('status, expected', [('equal', 0), ('unequal', 1)])
+def test_parent_writes_the_result_from_the_child_body(
+    sample, tmp_path, monkeypatch, capsys, status, expected
+):
+    identity = fake_identity(sample, tmp_path, monkeypatch, {})
+    monkeypatch.setattr(sample.io.stage8, 'authenticate_bundle', lambda *a: {})
+    body = BODY | {'status': status}
+    values = [{'r5': 1.5, 'independent': 1.25}]
+    calls = []
+    monkeypatch.setattr(
+        sample,
+        'supervise',
+        fake_child(
+            sample, {'child-body.json': body, 'child-values.json': values}, (0, None, 2.0, 7),
+            calls,
+        ),
+    )
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    # The parent refuses unknown product IDs, so these are two of the registry's.
+    products = [p['product_id'] for p in sample.estimates.products()[:2]]
+    options = parent_options(sample, products=products, wall_limit_seconds=100.0)
+    code = sample.run(tmp_path, 'first', 'ab' * 32, control, checkout_root=tmp_path, **options)
+    assert code == expected
+    assert capsys.readouterr() == ('', '')
+    assert sorted(f.name for f in control.iterdir()) == ['mismatch-values.json', 'result.json']
+    assert not control.with_name(control.name + '.scratch').exists()
+    result = json.loads((control / 'result.json').read_text())
+    assert {n: result[n] for n in body if n != 'phases'} == {
+        n: v for n, v in body.items() if n != 'phases'
+    }
+    assert result['run_id'] == 'first' and result['outputs_sha256'] == 'ab' * 32
+    assert result['identity'] == identity
+    assert result['post_checks'] == {'pin': 'pass', 'software_differing': []}
+    assert result['max_footprint_bytes'] == 7 and result['wall_seconds'] > 0
+    assert result['phases']['sample'] == 0.5
+    assert {'identity', 'child', 'post_checks'} <= set(result['phases'])
+    assert sample.value_leaks(result) == []
+    assert json.loads((control / 'mismatch-values.json').read_text()) == values
+    [call] = calls
+    argv = call['argv']
+    assert argv[:4] == [sys.executable, str(SCRIPT), '_child', 'first']
+    assert re.search(HOST_PATTERN, ' '.join(argv))
+    assert argv[argv.index('--scratch') + 1] == str(call['scratch'])
+    assert argv[argv.index('--products') + 1] == ','.join(products)
+    memory, wall = call['limits']
+    assert memory == sample.MEMORY_LIMIT_BYTES and 0 < wall <= 100.0
+
+
+INTERRUPTED_IDENTITY = """
+import importlib.util, os, signal, sys, time
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('reconcile_stage9_sample', sys.argv[1])
+sample = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sample)
+def identity_checks(*args, **kwargs):
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(10)
+    raise AssertionError('the stop signal did not interrupt the parent')
+sample.identity_checks = identity_checks
+root = Path(sys.argv[2])
+sys.exit(sample.run(
+    root, 'first', '0' * 64, root / 'controls' / 'stage26_test_r1', mapping_run='mapping',
+    mapping_outputs_sha256='1' * 64, request={}, seed=sample.DEFAULT_SEED, k=5, products=None,
+    memory_limit_bytes=sample.MEMORY_LIMIT_BYTES, wall_limit_seconds=sample.WALL_LIMIT_SECONDS))
+"""
+
+
+def test_stop_signal_outside_the_child_is_refused_and_removes_scratch(tmp_path):
+    # SIGTERM reaches the parent during its identity checks, in a subprocess of its own.
+    done = subprocess.run(
+        [sys.executable, '-c', INTERRUPTED_IDENTITY, str(SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    assert done.returncode == 2, done.stderr
+    assert done.stderr == diagnostic_line('interrupted', control)
+    refused(control, 'interrupted')
+
+
+def child_argv(sample, tmp_path, scratch):
+    return sample.child_command(
+        tmp_path,
+        'first',
+        scratch,
+        mapping_run='mapping',
+        mapping_outputs_sha256='1' * 64,
+        request={'codes_run': 'c'},
+        seed=7,
+        k=5,
+        products=['p', 'q'],
+    )
+
+
+def test_child_command_writes_only_the_body_and_values(sample, tmp_path, monkeypatch, cli_runner):
+    calls = []
+    values = [{'r5': 1.5, 'independent': 1.25}]
+
+    def calculated(data_dir, r5_directory, scratch, **options):
+        calls.append((data_dir, r5_directory, scratch, options))
+        return BODY, values
+
+    monkeypatch.setattr(sample, 'calculate_and_compare', calculated)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    argv = child_argv(sample, tmp_path, scratch)
+    assert argv[:3] == [sys.executable, str(SCRIPT), '_child']
+    # The arguments after the interpreter and the script, `_child` first.
+    result = cli_runner.invoke(sample.app, argv[2:])
+    assert result.exit_code == 0, result.output
+    assert (result.stdout, result.stderr) == ('', '')
+    assert sorted(f.name for f in scratch.iterdir()) == ['child-body.json', 'child-values.json']
+    assert json.loads((scratch / 'child-body.json').read_text()) == BODY
+    assert json.loads((scratch / 'child-values.json').read_text()) == values
+    [(data_dir, r5_directory, got, options)] = calls
+    assert (data_dir, got) == (tmp_path, scratch)
+    assert r5_directory == tmp_path / 'derived/acs/targets/first'
+    assert options == {
+        'mapping_run': 'mapping',
+        'mapping_outputs_sha256': '1' * 64,
+        'request': {'codes_run': 'c'},
+        'seed': 7,
+        'k': 5,
+        'products': ['p', 'q'],
+    }
+
+
+@pytest.mark.parametrize(
+    'error, reason',
+    [
+        ('refusal', 'products'),
+        ('value_error', 'input'),
+        ('key_error', 'input'),
+    ],
+)
+def test_child_command_turns_a_failure_into_a_refusal_file(
+    sample, tmp_path, monkeypatch, cli_runner, error, reason
+):
+    # A failed conservation or preparation check raises ValueError, whose message may hold a
+    # value; the child writes only the reason, and nothing to its streams.
+    raised = {
+        'refusal': sample.Refusal('products', Path('0' * 64)),
+        'value_error': ValueError('sampled allocation does not conserve 12.5'),
+        'key_error': KeyError('12.5'),
+    }[error]
+
+    def calculated(*args, **kwargs):
+        raise raised
+
+    monkeypatch.setattr(sample, 'calculate_and_compare', calculated)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    result = cli_runner.invoke(sample.app, child_argv(sample, tmp_path, scratch)[2:])
+    assert result.exit_code == 2
+    assert (result.stdout, result.stderr) == ('', '')
+    assert [f.name for f in scratch.iterdir()] == ['child-refusal.json']
+    assert json.loads((scratch / 'child-refusal.json').read_text()) == {'reason': reason}
+
+
+def run_on_chain(sample, chain, control, **changes):
+    options = {
+        'mapping_run': chain['mapping_run'],
+        'mapping_outputs_sha256': chain['mapping_pin'],
+        'request': chain['request'],
+        'seed': sample.DEFAULT_SEED,
+        'k': 5,
+        'products': None,
+        'memory_limit_bytes': sample.MEMORY_LIMIT_BYTES,
+        'wall_limit_seconds': sample.WALL_LIMIT_SECONDS,
+    } | changes
+    return sample.run(chain['data_dir'], 'first', chain['pin'], control, **options)
+
+
+def test_limit_stop_removes_scratch_and_records_refusal(
+    chain, sample, tmp_path, monkeypatch, capsys
+):
+    # The fake supervisor leaves a person-level file in scratch and reports a wall-limit stop.
+    calls = []
+    monkeypatch.setattr(
+        sample, 'supervise', fake_child(sample, {}, (None, 'wall_limit', 1.0, 1), calls)
+    )
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    assert run_on_chain(sample, chain, control) == 2
+    assert len(calls) == 1
+    assert not control.with_name(control.name + '.scratch').exists()
+    result = refused(control, 'wall_limit')
+    assert result['max_footprint_bytes'] == 1
+    assert capsys.readouterr().err == diagnostic_line('wall_limit', control)
+
+
+def test_command_exits_0_on_the_fixture_and_leaves_no_scratch(chain, sample, tmp_path):
+    before = bundle_hashes(chain['bundle'])
+    request_file = tmp_path / 'request.json'
+    request_file.write_text(json.dumps(chain['request']))
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    done = subprocess.run(
+        [
+            sys.executable, str(SCRIPT), 'reconcile', 'first',
+            '--data-dir', str(chain['data_dir']),
+            '--control-dir', str(control),
+            '--outputs-sha256', chain['pin'],
+            '--mapping-run', chain['mapping_run'],
+            '--mapping-outputs-sha256', chain['mapping_pin'],
+            '--request', str(request_file),
+            '--random-groups', '5',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert (done.stdout, done.stderr) == ('', '')
+    assert {f.name for f in control.iterdir()} == {'result.json', 'mismatch-values.json'}
+    assert not control.with_name(control.name + '.scratch').exists()
+    assert bundle_hashes(chain['bundle']) == before
+    result = json.loads((control / 'result.json').read_text())
+    assert result['status'] == 'equal' and result['scope'] == 'full'
+    assert result['max_footprint_bytes'] > 0
+    assert result['post_checks'] == {'pin': 'pass', 'software_differing': []}
+    assert result['identity']['pin'] == 'pass'
+    assert sample.value_leaks(result) == []
+    assert json.loads((control / 'mismatch-values.json').read_text()) == []
+
+
+def test_running_child_is_visible_to_the_host_pgrep(chain, sample, tmp_path, monkeypatch):
+    # The first footprint sample comes right after the child starts, so the child is alive.
+    real, listed = sample.supervisor.phys_footprint, []
+
+    def probe(pid):
+        if not listed:
+            found = [
+                subprocess.run(
+                    ['pgrep', '-f', pattern], capture_output=True, text=True, timeout=30
+                ).stdout.split()
+                for pattern in ('reconcile_stage9', HOST_PATTERN)
+            ]
+            listed.append((pid, found))
+        return real(pid)
+
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', probe)
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    assert run_on_chain(sample, chain, control) == 0
+    [(pid, found)] = listed
+    assert all(str(pid) in pids for pids in found)

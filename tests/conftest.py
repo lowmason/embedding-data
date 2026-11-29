@@ -72,6 +72,15 @@ SLOW_TESTS = frozenset({
     'test_removed_group_is_caught_by_the_census',
     'tests/test_acs_targets_sampled_reconciliation.py::'
     'test_result_holds_no_value_and_values_file_holds_both',
+    # Task 5 tests need the same `chain` (453 s of setup in a serial run on 2026-11-28). The
+    # command and pgrep calls run the supervised reconciliation in about 2.3 s each. The
+    # supervisor, parent and child tests without the chain take under 1 s and are not listed.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_limit_stop_removes_scratch_and_records_refusal',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_command_exits_0_on_the_fixture_and_leaves_no_scratch',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_running_child_is_visible_to_the_host_pgrep',
 })
 
 

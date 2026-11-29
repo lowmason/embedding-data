@@ -1,9 +1,11 @@
 '''Stage 26 sampled reconciliation of the r5 ACS targets; independent of `embedding_data`.
 
 This module holds the constants, the refusal rule, the identity checks, the sample draw, the
-subset calculation, the group census, the comparison with r5, the result files and the CLI
-shell. It loads the Stage 9 reconciliation scripts as siblings, and none of them imports a
-production module.
+subset calculation, the group census, the comparison with r5, the result files, the parent's
+`run` and the CLI. `reconcile` runs the parent, which supervises this file's hidden `_child`
+command through `scripts/reconcile_stage9_sample_supervisor.py`. It loads the Stage 9
+reconciliation scripts and the supervisor as siblings, and none of them imports a production
+module.
 '''
 
 import copy
@@ -15,6 +17,7 @@ import platform
 import re
 import resource
 import shutil
+import sys
 import time
 from collections import defaultdict
 from collections.abc import Sequence
@@ -35,6 +38,9 @@ def sibling(name):
 io = sibling('stage9_independent_io')
 estimates = sibling('stage9_independent_estimates')
 reconcile_stage9 = sibling('reconcile_stage9')
+supervisor = sibling('reconcile_stage9_sample_supervisor')
+# `run` calls the module global, so a test can replace it.
+Outcome, supervise = supervisor.Outcome, supervisor.supervise
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SEED = 20261128
@@ -61,8 +67,15 @@ REASONS = (
     'value_leak',
     'memory_limit',
     'wall_limit',
+    'interrupted',
     'input',
 )
+# The child's only outputs, in scratch. The body is written last.
+CHILD_BODY = 'child-body.json'
+CHILD_VALUES = 'child-values.json'
+CHILD_REFUSAL = 'child-refusal.json'
+# The reasons that a child may report. The parent owns every other check.
+CHILD_REASONS = frozenset({'products', 'product_mapping', 'input'})
 # The allocated-to-observed match of `reconcile_stage9.calculate`, where it is a local tuple.
 COMPARISON_FIELDS = (
     'family',
@@ -231,6 +244,11 @@ def identity_checks(
     return directory, inputs, record
 
 
+def scratch_for(control_dir: Path) -> Path:
+    '''The scratch directory beside the control directory.'''
+    return control_dir.with_name(control_dir.name + '.scratch')
+
+
 def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
     '''Create the control directory and its scratch directory exclusively.
 
@@ -238,7 +256,7 @@ def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
     given) and an existing scratch directory. A refusal creates and changes nothing.
     '''
     control_dir = Path(control_dir)
-    scratch = control_dir.with_name(control_dir.name + '.scratch')
+    scratch = scratch_for(control_dir)
     stop = Path(data_dir) if data_dir is not None else None
     for path in (control_dir, *control_dir.parents):
         if path == stop or (stop is None and path != control_dir):
@@ -821,6 +839,19 @@ def compare_product(
     return record, phases
 
 
+def product_scope(registry: list[dict], products: Sequence[str] | None) -> list[dict]:
+    '''The registry entries that `products` names, all of them for `None`.
+
+    Unknown or no product IDs refuse, naming the first unknown ID.
+    '''
+    known = {p['product_id'] for p in registry}
+    named = known if products is None else set(products)
+    unknown = sorted(named - known)
+    if unknown or not named:
+        raise Refusal('products', Path(unknown[0] if unknown else 'products'))
+    return [p for p in registry if p['product_id'] in named]
+
+
 def calculate_and_compare(
     data_dir: Path,
     r5_directory: Path,
@@ -841,11 +872,7 @@ def calculate_and_compare(
     '''
     registry = estimates.products()
     selector = target_selector(registry)
-    named = set(selector) if products is None else set(products)
-    unknown = sorted(named - set(selector))
-    if unknown or not named:
-        raise Refusal('products', Path(unknown[0] if unknown else 'products'))
-    scope = [p for p in registry if p['product_id'] in named]
+    scope = product_scope(registry, products)
     phases = {}
     clock = time.monotonic()
 
@@ -962,8 +989,238 @@ def write_outputs(control_dir: Path, result: dict, values: list[dict]) -> None:
 
 
 def peak_footprint_bytes() -> int:
-    '''Peak resident size of this process (bytes on macOS); the child's figure comes later.'''
+    '''Peak resident size of this process (bytes on macOS), for a refusal before the child runs.
+
+    Once the child has run, a result or refusal carries the child's sampled footprint instead.
+    '''
     return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+
+
+def read_request(request_file: Path) -> dict:
+    '''The request file's JSON object; anything else refuses as `input`.'''
+    try:
+        request = json.loads(Path(request_file).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        raise Refusal('input', request_file) from None
+    if not isinstance(request, dict):
+        raise Refusal('input', request_file)
+    return request
+
+
+def checked_options(k: int, products: Sequence[str] | None, request: dict | Path) -> dict:
+    '''Refuse `k < MIN_K` and unknown products before any read, then return the request.
+
+    A request given as a file is read here, after the control directory exists, so a bad file
+    leaves a refused `result.json`.
+    '''
+    if k < MIN_K:
+        raise Refusal('input', Path(f'k={k}'))
+    if products is not None:
+        product_scope(estimates.products(), products)
+    return read_request(request) if isinstance(request, Path) else request
+
+
+def product_list(value: str | None) -> list[str] | None:
+    '''The product IDs of a `--products` value; `None` names every product.'''
+    if value is None:
+        return None
+    return [p.strip() for p in value.split(',') if p.strip()]
+
+
+def child_command(
+    data_dir: Path,
+    run_id: str,
+    scratch: Path,
+    *,
+    mapping_run: str,
+    mapping_outputs_sha256: str,
+    request: dict,
+    seed: int,
+    k: int,
+    products: Sequence[str] | None,
+) -> list[str]:
+    '''The `_child` command line. It runs this file, so it holds `reconcile_stage9` for `pgrep`.
+
+    The paths are absolute, because the child runs in scratch.
+    '''
+    argv = [
+        sys.executable,
+        str(Path(__file__).absolute()),
+        '_child',
+        run_id,
+        '--data-dir', str(Path(data_dir).absolute()),
+        '--scratch', str(Path(scratch).absolute()),
+        '--mapping-run', mapping_run,
+        '--mapping-outputs-sha256', mapping_outputs_sha256,
+        '--request-json', json.dumps(request, sort_keys=True),
+        '--seed', str(seed),
+        '--random-groups', str(k),
+    ]  # fmt: skip
+    if products is not None:
+        argv += ['--products', ','.join(products)]
+    return argv
+
+
+def child_outputs(scratch: Path, outcome: Outcome, control_dir: Path) -> tuple[dict, list]:
+    '''Return the child's body and values, or raise the refusal that the child's end calls for.
+
+    A stop comes first. Then comes the child's own refusal, whose reason must be one that a
+    child may report, else `input`. Then an exit other than 0, or a body or values file that is
+    missing or malformed, is `input`. Each names `control_dir`, because scratch does not
+    outlive the run.
+    '''
+    if outcome.stop is not None:
+        raise Refusal(outcome.stop, control_dir)
+
+    def read(name):
+        try:
+            return json.loads((scratch / name).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            raise Refusal('input', control_dir) from None
+
+    if (scratch / CHILD_REFUSAL).exists():
+        refusal = read(CHILD_REFUSAL)
+        reason = refusal.get('reason') if isinstance(refusal, dict) else None
+        known = isinstance(reason, str) and reason in CHILD_REASONS
+        raise Refusal(reason if known else 'input', control_dir)
+    if outcome.returncode != 0:
+        raise Refusal('input', control_dir)
+    body, values = read(CHILD_BODY), read(CHILD_VALUES)
+    if not (
+        isinstance(body, dict)
+        and body.get('status') in ('equal', 'unequal')
+        and isinstance(body.get('phases'), dict)
+        and isinstance(values, list)
+    ):
+        raise Refusal('input', control_dir)
+    return body, values
+
+
+def post_checks(
+    r5_directory: Path, outputs_sha256: str, recorded: dict[str, dict], checkout_root: Path
+) -> dict:
+    '''Authenticate r5's pin again and rerun the software check, so a change in the run fails.'''
+    try:
+        io.stage8.authenticate_bundle(r5_directory, outputs_sha256)
+    except (ValueError, OSError):
+        raise Refusal('pin', r5_directory) from None
+    differing = software_check(recorded, checkout_root)
+    if differing:
+        raise Refusal('software', checkout_root)
+    return {'pin': 'pass', 'software_differing': differing}
+
+
+def as_refusal(error: BaseException, control_dir: Path) -> Refusal:
+    '''A refusal as it is, a stop signal as `interrupted` and any other failure as `input`.'''
+    if isinstance(error, Refusal):
+        return error
+    reason = 'interrupted' if isinstance(error, supervisor.Interrupted) else 'input'
+    return Refusal(reason, control_dir)
+
+
+def run(
+    data_dir: Path,
+    run_id: str,
+    outputs_sha256: str,
+    control_dir: Path,
+    *,
+    mapping_run: str,
+    mapping_outputs_sha256: str,
+    request: dict[str, str] | Path,
+    seed: int,
+    k: int,
+    products: Sequence[str] | None,
+    memory_limit_bytes: int,
+    wall_limit_seconds: float,
+    checkout_root: Path = ROOT,
+) -> int:
+    '''The parent's whole job; return the exit code (0 equal, 1 unequal, 2 refused).
+
+    It makes the control directory, checks the options, runs the identity checks, supervises
+    the `_child` command for what is left of the wall limit, reads the child's files, then
+    authenticates r5 again and reruns the software check. Only then does it write `result.json`
+    and `mismatch-values.json`. A `control_dir` refusal writes nothing. Every later refusal
+    leaves only the refused `result.json`, and scratch is removed on every exit. A stop signal
+    before the outputs is refused as `interrupted`, any other failure as `input`. Stop signals
+    are caught on the main thread only.
+    '''
+    started = time.monotonic()
+    data_dir, control_dir = Path(data_dir), Path(control_dir)
+    try:
+        new_control_dir(control_dir, data_dir)
+    except Refusal as error:
+        return refuse(control_dir, error, run_id, wall_seconds=0.0, max_footprint_bytes=0)
+    scratch = scratch_for(control_dir)
+    stops = supervisor.StopSignals()
+    footprint = None
+    with supervisor.stop_signals(stops):
+        try:
+            try:
+                request = checked_options(k, products, request)
+                r5_directory, inputs, identity = identity_checks(
+                    data_dir,
+                    run_id,
+                    outputs_sha256,
+                    mapping_run=mapping_run,
+                    mapping_outputs_sha256=mapping_outputs_sha256,
+                    request=request,
+                    checkout_root=checkout_root,
+                )
+                identified = time.monotonic()
+                argv = child_command(
+                    data_dir,
+                    run_id,
+                    scratch,
+                    mapping_run=mapping_run,
+                    mapping_outputs_sha256=mapping_outputs_sha256,
+                    request=request,
+                    seed=seed,
+                    k=k,
+                    products=products,
+                )
+                outcome = supervise(
+                    argv,
+                    scratch=scratch,
+                    memory_limit_bytes=memory_limit_bytes,
+                    wall_limit_seconds=wall_limit_seconds - (identified - started),
+                )
+                footprint = outcome.max_footprint_bytes
+                body, values = child_outputs(scratch, outcome, control_dir)
+                calculated = time.monotonic()
+                post = post_checks(
+                    r5_directory, outputs_sha256, inputs['software']['files'], checkout_root
+                )
+                finished = time.monotonic()
+                phases = body['phases'] | {
+                    'identity': identified - started,
+                    'child': outcome.wall_seconds,
+                    'post_checks': finished - calculated,
+                }
+                result = body | {
+                    'run_id': run_id,
+                    'outputs_sha256': outputs_sha256,
+                    'identity': identity,
+                    'post_checks': post,
+                    'phases': phases,
+                    'wall_seconds': finished - started,
+                    'max_footprint_bytes': footprint,
+                }
+            finally:
+                # A late signal must not cut the outputs or the cleanup short.
+                stops.disarm()
+            write_outputs(control_dir, result, values)
+            code = 0 if result['status'] == 'equal' else 1
+        except (Exception, supervisor.Interrupted) as error:
+            code = refuse(
+                control_dir,
+                as_refusal(error, control_dir),
+                run_id,
+                wall_seconds=time.monotonic() - started,
+                max_footprint_bytes=peak_footprint_bytes() if footprint is None else footprint,
+            )
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    return code
 
 
 @app.command()
@@ -976,50 +1233,72 @@ def reconcile(
     mapping_outputs_sha256: Annotated[str, typer.Option('--mapping-outputs-sha256')],
     request_file: Annotated[Path, typer.Option('--request')],
     seed: Annotated[int, typer.Option('--seed')] = DEFAULT_SEED,
-    random_groups: Annotated[int, typer.Option('--random-groups', min=MIN_K)] = 30,
+    random_groups: Annotated[int, typer.Option('--random-groups')] = 30,
     products: Annotated[str | None, typer.Option('--products')] = None,
-    memory_limit_gib: Annotated[float, typer.Option('--memory-limit-gib')] = 16,
+    memory_limit_gib: Annotated[
+        float, typer.Option('--memory-limit-gib')
+    ] = MEMORY_LIMIT_BYTES / 2**30,
     wall_limit_seconds: Annotated[
         float, typer.Option('--wall-limit-seconds')
     ] = WALL_LIMIT_SECONDS,
 ) -> None:
-    '''Recompute a seeded sample of r5's target groups and compare it with r5.'''
-    started = time.monotonic()
-    scratch = control_dir.with_name(control_dir.name + '.scratch')
-    try:
-        new_control_dir(control_dir, data_dir)
-    except Refusal as error:
-        raise typer.Exit(
-            refuse(control_dir, error, run_id, wall_seconds=0.0, max_footprint_bytes=0)
-        )
-    try:
-        try:
-            request = json.loads(request_file.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            raise Refusal('input', request_file) from None
-        if not isinstance(request, dict):
-            raise Refusal('input', request_file)
-        identity_checks(
+    '''Recompute a seeded sample of r5's target groups and compare it with r5.
+
+    `run` refuses a `--random-groups` below the minimum, so the refusal has the fixed form.
+    '''
+    raise typer.Exit(
+        run(
             data_dir,
             run_id,
             outputs_sha256,
+            control_dir,
             mapping_run=mapping_run,
             mapping_outputs_sha256=mapping_outputs_sha256,
-            request=request,
+            request=request_file,
+            seed=seed,
+            k=random_groups,
+            products=product_list(products),
+            memory_limit_bytes=int(memory_limit_gib * 2**30),
+            wall_limit_seconds=wall_limit_seconds,
         )
-        # Task 5 wires the sample, the calculation and the comparison here.
-        raise Refusal('input', control_dir)
-    except Refusal as error:
-        code = refuse(
-            control_dir,
-            error,
-            run_id,
-            wall_seconds=time.monotonic() - started,
-            max_footprint_bytes=peak_footprint_bytes(),
+    )
+
+
+@app.command('_child', hidden=True)
+def child(
+    run_id: Annotated[str, typer.Argument()],
+    data_dir: Annotated[Path, typer.Option('--data-dir')],
+    scratch: Annotated[Path, typer.Option('--scratch')],
+    mapping_run: Annotated[str, typer.Option('--mapping-run')],
+    mapping_outputs_sha256: Annotated[str, typer.Option('--mapping-outputs-sha256')],
+    request_json: Annotated[str, typer.Option('--request-json')],
+    seed: Annotated[int, typer.Option('--seed')],
+    random_groups: Annotated[int, typer.Option('--random-groups')],
+    products: Annotated[str | None, typer.Option('--products')] = None,
+) -> None:
+    '''Calculate and compare under the parent's supervision; write only the child files.
+
+    A refusal, or any other failure, becomes `child-refusal.json` with its reason (`input` for
+    an unexplained one) and exit 2. Nothing goes to stderr: the parent owns every diagnostic.
+    '''
+    try:
+        body, values = calculate_and_compare(
+            data_dir,
+            io.target_directory(data_dir, run_id),
+            scratch,
+            mapping_run=mapping_run,
+            mapping_outputs_sha256=mapping_outputs_sha256,
+            request=json.loads(request_json),
+            seed=seed,
+            k=random_groups,
+            products=product_list(products),
         )
-        raise typer.Exit(code)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        io.write_exclusive(scratch / CHILD_VALUES, values)
+        io.write_exclusive(scratch / CHILD_BODY, body)
+    except Exception as error:
+        reason = error.reason if isinstance(error, Refusal) else 'input'
+        io.write_exclusive(scratch / CHILD_REFUSAL, {'reason': reason})
+        raise typer.Exit(2) from None
 
 
 if __name__ == '__main__':
