@@ -1,13 +1,13 @@
 # ACS targets: sampled independent reconciliation of r5
 
-Status: APPROVED (2026-11-28, owner: "Approve").
+**Status: COMPLETE (2026-11-29)** — implemented by [plan 25](../plans/completed/25-acs-targets-sampled-reconciliation.md); measured run in the [Stage 26 finding](../findings/stage-26-acs-targets-sampled-reconciliation.md).
+
+Approved 2026-11-28 (owner: "Approve").
 
 This is the stage spec for Stage 26 of `specs/naics-evaluation-data-roadmap.md` (Track F,
 outcome O27). It decides how this repository gets independent evidence for the Stage 9 ACS
 target bundle `stage9_acs_targets_20261126_r5` without a second full build. It does not change
 any target that `specs/acs-targets.md` defines, and it does not change r5.
-
-> Next step: writing-plans, in a fresh session, against this file.
 
 ## Design provenance
 
@@ -94,7 +94,7 @@ Goals:
 Non-goals:
 
 - A replay build or `compare-runs`. They stay deferred (`specs/deferred_items.md`, section
-  `24-acs-targets-first-build`).
+  `24-acs-targets-first-build`) → item: 24-acs-targets-first-build.
 - The freeze and preservation gate of `reconcile_stage9.py`. r5 has already finished, so there
   is no build to guard. The pin and software checks cover drift since the build.
 - Checks that the roadmap Exit does not name: `eligibility_diagnostics`, the `report.json`

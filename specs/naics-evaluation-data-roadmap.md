@@ -359,7 +359,7 @@ Ranked lists of Tracks F and G on 2026-11-28.
 > Stage 25: COMPLETE (2026-11-23) — implemented by spec specs/completed/evaluation-protocol-tri-parent-links.md, approved by the owner (no plan). Its section is Section 6 of specs/evaluation-protocol.md. Findings in specs/naics-evaluation-data-stage-25-findings.md. The validation part selects for the relatedness artifact only (P8). No read is allowed until the owner names in the section the relatedness spec's commit that admits TRI (TR8). Track B has no later stage.
 > Next: resume the roadmap.
 
-- [ ] Stage 26: ACS targets, sampled independent reconciliation
+- [x] Stage 26: ACS targets, sampled independent reconciliation
       Objective: Stage 9's ACS bundle gets a sampled independent reconciliation and a long-form acceptance finding, with no second full build.
       Outcomes: O27
       Track: F
@@ -368,6 +368,9 @@ Ranked lists of Tracks F and G on 2026-11-28.
       Exit: O27: the script recomputes a seeded sample of cells from Stage 8's core table, with cells from each of the 50 products, and reports equal against r5's point values, all 80 replicates, standard errors and support counts. The finding records the sample design, the seed, the number of cells checked per product, the wall time and the maximum RSS. Every file in `acs_target_inputs.SOFTWARE_FILES` still matches r5's record
       Leaves out: the full replay build and `compare-runs` → `specs/deferred_items.md`, section `24-acs-targets-first-build`, because `verify` already rebuilds every table. The ACS headline minimum count → O29. The ACS protocol section → O20. The R8.4 training-role amendment → a separate owner decision after naics-embedder's spec (reset prompt, Leave alone)
       ROUTING: brainstorming
+
+> Stage 26: COMPLETE (2026-11-29) — implemented by plan 25 (specs/plans/completed/25-acs-targets-sampled-reconciliation.md). Its Handoff section names what O29, O20 and Stage 27 consume.
+> Next: resume the roadmap.
 
 - [ ] Stage 27: CPS job-change flows, hardening
       Objective: Stage 11's CPS bundle gets its exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins.

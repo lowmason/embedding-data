@@ -1,6 +1,8 @@
 # ACS targets: sampled independent reconciliation of r5 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Status: COMPLETE (2026-11-29)** — executed via subagent-driven-development; nothing deferred
+
+> **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [x]`) syntax for tracking.
 
 > Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 26
 
@@ -10,7 +12,7 @@
 
 **Tech Stack:** Python 3.14, Polars (lazy), Typer, `decimal`, pytest. Memory sampling reuses `phys_footprint` from `scripts/stage9_guard.py`.
 
-**Spec:** `specs/acs-targets-sampled-reconciliation.md`
+**Spec:** `specs/completed/acs-targets-sampled-reconciliation.md`
 
 ## Global Constraints
 
@@ -82,7 +84,7 @@ Defaults that the spec left to the builder, settled here and approved by D1:
   - `app` (Typer) with command `reconcile RUN_ID --data-dir --control-dir --outputs-sha256 --mapping-run --mapping-outputs-sha256 --request FILE --seed (default 20261128) --random-groups K (min 5) --products ID,... (optional) --memory-limit-gib (default 16) --wall-limit-seconds (default 14400)`.
 - Test module fixture: `chain` (module scope). It is a dict with `data_dir`, `mapping_run`, `mapping_pin`, `request` (a dict, from `asdict(fixture['request'])`), `run_id = 'first'`, `pin` (SHA-256 of `first/outputs.json`) and `bundle` (the path of `first`). Helper `repinned(bundle: Path, member: str, transform: Callable[[bytes], bytes]) -> ContextManager[str]` yields the new pin and restores the bytes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_script_imports_no_production_package_in_a_fresh_interpreter():
@@ -117,21 +119,21 @@ def test_existing_or_symlinked_control_dir_is_refused(chain, tmp_path):
     # Refusal(reason='control_dir'); none of them creates or changes a file.
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -v`
 Expected: FAIL (`scripts/reconcile_stage9_sample.py` is missing).
 
-- [ ] **Step 3: Implement the constants, `Refusal`, `software_check`, `identity_checks`, `new_control_dir` and the CLI shell in `scripts/reconcile_stage9_sample.py`**
+- [x] **Step 3: Implement the constants, `Refusal`, `software_check`, `identity_checks`, `new_control_dir` and the CLI shell in `scripts/reconcile_stage9_sample.py`**
 
 Load `stage9_independent_io`, `stage9_independent_estimates` and `reconcile_stage9` with the `sibling()` loader. Map `ValueError` from `authenticate_bundle` to `Refusal('pin')`. Compare the member set with `io.MEMBERS` (`membership`) and `inputs['run_id']` with `run_id` (`run_identity`). The `reconcile` command runs `new_control_dir`, then `identity_checks` in the parent, and maps a `Refusal` to `refuse(...)`. Task 5 wires the success path (the child and the post-checks). Until then, Task 1's tests use the command only for refusals.
 
-- [ ] **Step 4: Run the tests to verify they pass, and time the module fixture**
+- [x] **Step 4: Run the tests to verify they pass, and time the module fixture**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -v --durations=0`
 Expected: PASS. Add each test of at least 60 s (call plus setup) to `SLOW_TESTS` with a comment that gives the date and the measured seconds.
 
-- [ ] **Step 5: Commit** (host rule first)
+- [x] **Step 5: Commit** (host rule first)
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py tests/conftest.py
@@ -155,7 +157,7 @@ git commit -m "feat(scripts): add Stage 26 sampled reconciliation identity check
   - `group_summary(support: pl.LazyFrame, product_ids: Sequence[str]) -> pl.DataFrame`: one row for each `(product_id, unit_a_type, unit_a)`, with `pooled_denominator_n` (the max of `denominator_n_unweighted` over rows with `component_year == 0`) and `undefined: bool` (any row with `se_status != 'defined'`, which covers `undefined_point` and `undefined_replicates`; `point_status` is not used, because `no_positive_cell_mass` still has a point and usually a defined SE). It reads only those columns of r5's `target_support`, filtered on `product_id`.
   - `draw_sample(summary: pl.DataFrame, *, seed: int, k: int) -> dict[str, list[SampledGroup]]`: for each product, the `k` lowest ranks are `random`. Then come the largest and the smallest `pooled_denominator_n` (ties go to the lowest rank) and the lowest-ranked `undefined` group, where one exists. A group drawn twice merges its roles. A product with at most `k + 3` groups has every group, each with the roles it earns. The output is sorted by rank inside each product.
 
-- [ ] **Step 1: Write the failing tests** (pure, on small synthetic `pl.DataFrame`s; no fixture)
+- [x] **Step 1: Write the failing tests** (pure, on small synthetic `pl.DataFrame`s; no fixture)
 
 ```python
 def test_rank_is_the_documented_sha256():
@@ -182,18 +184,18 @@ def test_k_below_minimum_is_refused():
     # k=4 -> Refusal(reason='input')
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "rank or seed or edge or small_product or type_and_unit or independent_of or minimum" -v`
 Expected: FAIL (`AttributeError: ... has no attribute 'group_rank'`).
 
-- [ ] **Step 3: Implement `Group`, `SampledGroup`, `group_rank`, `group_summary` and `draw_sample`**
+- [x] **Step 3: Implement `Group`, `SampledGroup`, `group_rank`, `group_summary` and `draw_sample`**
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Same command. Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py
@@ -220,7 +222,7 @@ git commit -m "feat(scripts): draw the Stage 26 seeded group sample"
   - `allocated_subset(observed_cells: dict, product: dict, factors, counties, groups: set[Group], origins: set[str]) -> tuple[dict, list[dict]]`: calls `calc.allocation` on `observed_cells` (already limited to `origins`). It returns the cells of the sampled destinations only, and for `allocated_msa` the residual rows of `origins`.
   - `expected_rows(cells: dict, coverage: dict, product: dict) -> dict[str, list[dict]]`: `calc.finalize`, keyed `target_support`, `replicate_estimates` and `targets`.
 
-- [ ] **Step 1: Write the failing tests** (fixture)
+- [x] **Step 1: Write the failing tests** (fixture)
 
 ```python
 def test_core_only_keeps_core_and_refuses_without_it(chain): ...
@@ -245,20 +247,20 @@ def test_census_equals_the_full_calculation_group_keys(chain, tmp_path):
     # (unit_a_type, unit_a) of full['target_support'] for that product_id
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "core or sampled_rows or census" -v`
 Expected: FAIL (`AttributeError: ... 'prepare_core'`).
 
-- [ ] **Step 3: Implement `core_only`, `prepare_core`, `observed_for`, `native_subset`, `origins_for`, `allocated_census`, `allocated_subset` and `expected_rows`**
+- [x] **Step 3: Implement `core_only`, `prepare_core`, `observed_for`, `native_subset`, `origins_for`, `allocated_census`, `allocated_subset` and `expected_rows`**
 
 For an allocated product, run `native_subset` on its observed product with `groups` built as the observed groups of the origins: `{Group('work_migration_puma', o) for o in origins}`. Check the observed `unit_a_type` on the fixture. `calc.allocation` runs `allocation_checks`, so the per-origin conservation checks run on the subset. A raised error there fails the test.
 
-- [ ] **Step 4: Run the tests to verify they pass, and time them**
+- [x] **Step 4: Run the tests to verify they pass, and time them**
 
 Same command with `--durations=0`. Expected: PASS. Update `SLOW_TESTS` for tests of at least 60 s.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py tests/conftest.py
@@ -284,7 +286,9 @@ git commit -m "feat(scripts): recompute sampled ACS groups and the group census"
   - `value_leaks(result: dict) -> list[str]`: the JSON paths of leaks. A leak is a numeric leaf whose last path part is not in `NUMERIC_FIELDS`, or that lies outside `rows_compared`, `phases` and `finalize_seconds`. A string leaf that matches `^-?[0-9]+(\.[0-9]+)?$` is a leak too. Exact sums are strings, and pins and unit IDs do not match the pattern. `NUMERIC_FIELDS = {'seed', 'k', 'mismatch_count', 'census_size_independent', 'census_size_r5', 'wall_seconds', 'max_footprint_bytes', 'software_files_checked', 'component_year', 'replicate'}`.
   - `write_outputs(control_dir: Path, result: dict, values: list[dict]) -> None`: refuses (`value_leak`) when `value_leaks(result)` is not empty. Otherwise it writes `result.json` and `mismatch-values.json` exclusively (`io.write_exclusive`). Only the parent calls it (Task 5).
 
-- [ ] **Step 1: Write the failing tests** (fixture; each mutation uses `repinned`)
+- [x] **Step 1: Write the failing tests** (fixture; each mutation uses `repinned`)
+
+> Deviation: the V6 test draws the smallest native cell (n = 3), because the fixture's smallest `n_unweighted` is 3, not 1. A new fast test covers the one-person case (ledger ruling, accepted by the owner at the completion gate).
 
 ```python
 def test_fixture_reconciles_equal(chain, tmp_path):
@@ -328,20 +332,20 @@ def test_mismatch_on_denominator_status_row_keeps_null_keys():
     # holds None for both (json null), not '' or a dropped field
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "equal or mutation or removed or one_to_one or no_value or leaks or null_keys" -v`
 Expected: FAIL (`AttributeError: ... 'calculate_and_compare'`).
 
-- [ ] **Step 3: Implement `target_selector`, `read_r5_rows`, `compare_table`, `census_mismatches`, `calculate_and_compare`, `value_leaks` and `write_outputs`**
+- [x] **Step 3: Implement `target_selector`, `read_r5_rows`, `compare_table`, `census_mismatches`, `calculate_and_compare`, `value_leaks` and `write_outputs`**
 
 The r5 census reads only `product_id`, `unit_a_type` and `unit_a` of `target_support`, and takes the distinct pairs for each product in one pass. Drop the `view` key field from expected target rows (target tables have no `view`). Compare `allocation_residuals` only for `allocated_msa`.
 
-- [ ] **Step 4: Run the tests to verify they pass, and time them**
+- [x] **Step 4: Run the tests to verify they pass, and time them**
 
 Same command with `--durations=0`. Expected: PASS. Update `SLOW_TESTS`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py tests/conftest.py
@@ -371,7 +375,7 @@ git commit -m "feat(scripts): compare sampled ACS groups with r5 without publish
   - The hidden `_child` command takes the calculation options plus `--scratch`. It runs `calculate_and_compare` and writes only the three `child-*.json` files in scratch. A `Refusal` becomes `child-refusal.json` and exit 2, with no stderr line.
   - The `reconcile` command calls `run`. `--memory-limit-gib` is a `float`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_supervise_stops_at_the_wall_limit():
@@ -397,24 +401,26 @@ def test_running_child_is_visible_to_the_host_pgrep(chain, tmp_path):
     # while the child runs, `pgrep -f 'reconcile_stage9'` lists the child pid
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -k "supervise or limit_stop or command_exits or pgrep" -v`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `Outcome`, `supervise`, `run`, the `_child` command and the final `reconcile` command**
+- [x] **Step 3: Implement `Outcome`, `supervise`, `run`, the `_child` command and the final `reconcile` command**
 
-- [ ] **Step 4: Run the whole new test file, then lint**
+> Deviation: the supervisor is `scripts/reconcile_stage9_sample_supervisor.py`, not `scripts/stage26_sample_supervisor.py`, because the name must keep `reconcile_stage9` for the host rule's `pgrep` (ledger ruling).
+
+- [x] **Step 4: Run the whole new test file, then lint**
 
 Run: `uv run --locked pytest tests/test_acs_targets_sampled_reconciliation.py -v --durations=0`, then `uv run --locked ruff check scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py`
 Expected: all PASS, ruff clean. Update `SLOW_TESTS`.
 
-- [ ] **Step 5: Run the full suite** (host rule first; edit nothing while it runs, about 20 min)
+- [x] **Step 5: Run the full suite** (host rule first; edit nothing while it runs, about 20 min)
 
 Run: `uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files`
 Expected: PASS (every test except the deselected `network` canary).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts/reconcile_stage9_sample.py tests/test_acs_targets_sampled_reconciliation.py tests/conftest.py
@@ -432,7 +438,7 @@ git commit -m "feat(scripts): supervise the Stage 26 reconciliation under memory
 - Consumes: the `reconcile` command (Task 5).
 - Produces: the pilot's `result.json` in its control directory, and the measured phase times that set `k` for Task 7.
 
-- [ ] **Step 1: Write the request file**
+- [x] **Step 1: Write the request file**
 
 The file holds exactly the seven fields, with the values that README line 1614 gives for `stage9_guard.py build stage9_acs_targets_20261126_r5`: `codes_run`, `codes_outputs_sha256`, `geography_run`, `geography_outputs_sha256`, `ipums_run`, `ipums_outputs_sha256` and `ipums_references_receipt_sha256` (`--ipums-references-sha256`). Commit it:
 
@@ -441,11 +447,13 @@ git add specs/findings/stage-26-r5-request.json
 git commit -m "docs(specs): record the Stage 26 upstream request for r5"
 ```
 
-- [ ] **Step 2: STOP. Get the owner's go-ahead for the pilot**
+- [x] **Step 2: STOP. Get the owner's go-ahead for the pilot**
 
 Ask for the go-ahead. Report both `pgrep` outputs and confirm that no Stage 27 job is running. Name the control directory `stage26_acs_sampled_reconciliation_<YYYYMMDD>_r1`. Choose two pilot products: one observed `area_mix` product and the `allocated_msa` product that matches it. Take their IDs from `calc.products()`.
 
-- [ ] **Step 3: Run the pilot**
+- [x] **Step 3: Run the pilot**
+
+> Deviation: five pilot runs, not one. The first three stopped on memory (`..._20261128_r1` to `_r3`); new Tasks 5b (phase profile), 5c (core frame written as Parquet parts), 5d (owner ruling: a zero-person support row expects `size_gate_pending`) and 5e (r5 rows read one group at a time) came out of them. `..._20261128_r4` was unequal (1,370 `flags` mismatches, kind 3) and `..._20261128_r5` was equal. See the Stage 26 finding.
 
 ```bash
 uv run --offline --locked python scripts/reconcile_stage9_sample.py reconcile stage9_acs_targets_20261126_r5 --data-dir /Users/lowell/Projects/embedding-data/data --control-dir /Users/lowell/Projects/embedding-data/data/derived/acs/target-controls/stage26_acs_sampled_reconciliation_<YYYYMMDD>_r1 --outputs-sha256 674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26 --mapping-run stage8_acs_mapping_20261018_r7 --mapping-outputs-sha256 1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4 --request specs/findings/stage-26-r5-request.json --seed 20261128 --random-groups 5 --products <OBSERVED_ID>,<MSA_ID>
@@ -454,7 +462,9 @@ uv run --offline --locked python scripts/reconcile_stage9_sample.py reconcile st
 Run it in the background, with the user's notification on exit. Save a `pgrep` list after it ends.
 Expected: exit 0 or 1 with `scope: pilot`, or exit 2 with a fixed reason.
 
-- [ ] **Step 4: Measure and set `k`**
+- [x] **Step 4: Measure and set `k`**
+
+> Deviation: `k = 30`, the plan's target. The budget estimate of 2 h and 8 GiB was a guess: the full run took 2,233 s and peaked at 14.9 GB, under the 16 GiB limit.
 
 From `phases`, take the fixed cost (identity, `selected_mapping`, `prepare_core`), the cost of one product scan, the cost of finalizing one group, and the cost of the r5 reads. Estimate the full run as fixed + 50 scans + 50 × (k + 3) groups, using the largest group's `finalize_seconds` for the edge groups, and set the largest `k` up to 30 that fits 2 h and 8 GiB. If the scans dominate, one cost lever is open: let each observed scan also serve its two allocated products, by adding their origin PUMAs as whole groups and comparing only the sampled ones. That removes 16 of the 50 scans, and it is a reviewed code change with its own fixture test.
 - A mismatch: triage it now (Task 7, Step 3) before you go on.
@@ -471,16 +481,18 @@ From `phases`, take the fixed cost (identity, `selected_mapping`, `prepare_core`
 - Consumes: Task 6's `k`.
 - Produces: the selected run's `result.json` and its SHA-256, and the `mismatch-values.json` SHA-256.
 
-- [ ] **Step 1: STOP. Get the owner's go-ahead for the full run**
+- [x] **Step 1: STOP. Get the owner's go-ahead for the full run**
 
 The go-ahead covers up to 3 reruns for reconciler defects only, each under a new control ID (`_r2`, `_r3`, ...) and within 4 h (owner decision 4). Run the host rule.
 
-- [ ] **Step 2: Run all 50 products**
+- [x] **Step 2: Run all 50 products**
+
+> Deviation: the first full run (`..._20261129_r1`) was refused on memory, a reconciler defect (Task 5e); the selected run is `..._20261129_r2` (rerun 1 of 3).
 
 The command of Task 6, Step 3, without `--products`, with `--random-groups <k>` and a new control directory.
 Expected: `scope: full`, and every product in `result.json` has at least `min(k, its group count)` groups with role `random` (V7). Exit 0 ends this task. Exit 1 goes to Step 3. Exit 2 goes back to the owner with the reason.
 
-- [ ] **Step 3: Triage every mismatch** (spec, Run sequence)
+- [x] **Step 3: Triage every mismatch** (spec, Run sequence)
 
 For each mismatch, read the rule in `specs/acs-targets.md` and the two values in `mismatch-values.json` (never copy them into a committed file or a chat message). Then classify it:
 1. **Reconciler defect:** the rule is clear and the new script, or how it uses the shared independent code, breaks it. Write a failing fixture test, fix it, review it, rerun the full pytest suite, and rerun Step 2 under a new control ID. This counts against the 3 reruns.
@@ -489,7 +501,7 @@ For each mismatch, read the rule in `specs/acs-targets.md` and the two values in
 
 A fourth rerun needs a new go-ahead.
 
-- [ ] **Step 4: Post-run checks** (V8)
+- [x] **Step 4: Post-run checks** (V8)
 
 Read `post_checks` in the selected `result.json` (expected `{'pin': 'pass', 'software_differing': []}`). Then authenticate r5's pin once more, outside the script:
 
@@ -513,7 +525,7 @@ Expected: `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`. Al
 - Consumes: Tasks 6 and 7 results.
 - Produces: the committed acceptance evidence that the Plan Completion Protocol stamps on the roadmap.
 
-- [ ] **Step 1: Run the one-off `SOFTWARE_FILES` check with `embedding_data` imported**
+- [x] **Step 1: Run the one-off `SOFTWARE_FILES` check with `embedding_data` imported**
 
 ```bash
 uv run --offline --locked python -c "import json; from embedding_data import acs_target_inputs as a; r=set(json.load(open('/Users/lowell/Projects/embedding-data/data/derived/acs/targets/stage9_acs_targets_20261126_r5/inputs.json'))['software']['files']); s={str(p) for p in a.SOFTWARE_FILES}; print(len(r), len(s), sorted(r ^ s))"
@@ -522,11 +534,11 @@ uv run --offline --locked python -c "import json; from embedding_data import acs
 `SOFTWARE_FILES` is a tuple of repo-relative POSIX strings (`src/embedding_data/acs_target_inputs.py:19`).
 Expected: `66 66 []`.
 
-- [ ] **Step 2: Copy the result and record the hashes**
+- [x] **Step 2: Copy the result and record the hashes**
 
 Run `value_leaks` on the selected `result.json` (expected `[]`; the parent already refused a leak, so this is the check of the copy). Copy it byte for byte. Record the SHA-256 of `result.json` and of `mismatch-values.json` (the latter only as a hash).
 
-- [ ] **Step 3: Write the finding**
+- [x] **Step 3: Write the finding**
 
 Follow the spec, Design section 8, and its value rule: keys, field names, counts and triage, never a cell value. It must contain:
 - the identity results;
@@ -541,11 +553,11 @@ Follow the spec, Design section 8, and its value rule: keys, field names, counts
 - the statement that the classification columns come from Stage 8 (covered by Stage 8's own reconciliation), so the check is independent of Stage 9's code, not of Stage 8's;
 - what is not claimed: no replay, no `compare-runs`, no scientific acceptance, no headline minimum (O29), every target still `size_gate_pending`, R8.4 unchanged.
 
-- [ ] **Step 4: Add the README and CLAUDE.md text**
+- [x] **Step 4: Add the README and CLAUDE.md text**
 
 README: the exact command of Task 7, the control-directory rule, the exit codes, and a link to the finding. CLAUDE.md: one paragraph that names the script, its exit codes, the selected control ID, the `result.json` SHA-256 and the finding link. It states that the script imports no `embedding_data` and writes nothing into r5.
 
-- [ ] **Step 5: Commit** (host rule first; docs only, so the test hooks skip)
+- [x] **Step 5: Commit** (host rule first; docs only, so the test hooks skip)
 
 ```bash
 git add specs/findings/stage-26-acs-targets-sampled-reconciliation.md specs/findings/stage-26-acs-targets-sampled-reconciliation-result.json README.md CLAUDE.md
@@ -553,3 +565,18 @@ git commit -m "docs(specs): record the Stage 26 sampled reconciliation of r5"
 ```
 
 Then run the Plan Completion Protocol. Tick Stage 26 only if the full run exited 0, or if every mismatch was a reconciler defect, fixed and followed by a clean rerun (spec, Rollout). A confirmed r5 defect does not tick the stage.
+
+## Handoff to later stages
+
+- **O29 (ACS headline minimum count) and O20 (ACS protocol section).** They read r5's `report.json` and
+  support counts, not this stage's output. The stage changes no target and no r5 byte. Every target keeps
+  `size_gate_pending`, and the reconciler expects that flag on zero-person component-year support rows
+  (owner ruling, 2026-11-29). The finding `specs/findings/stage-26-acs-targets-sampled-reconciliation.md` records the
+  sample, so an evaluation section may cite it as independent evidence for r5, not as a replay.
+  The full replay and `compare-runs` stay deferred (`specs/deferred_items.md`, section
+  `24-acs-targets-first-build`) → item: 24-acs-targets-first-build.
+- **Stage 27 (CPS job-change flows, hardening).** Host rule: run one full-data job at a time, and
+  run the Stage 9 `pgrep` check first. The new supervisor and its `phases_profile` are reusable
+  (`scripts/reconcile_stage9_sample_supervisor.py`), and the lessons are two. A fixture does not predict
+  memory: the pilot at `k = 5` missed a six-fold growth at `k = 30`. Read per-group rows one group at a time.
+  The plan's names `TABLES_COMPARED` and `rows_by_group` (lines 76 and 280) no longer exist.
