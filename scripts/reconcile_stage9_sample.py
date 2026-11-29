@@ -48,12 +48,11 @@ MIN_K = 5
 MEMORY_LIMIT_BYTES = 16 * 2**30
 WALL_LIMIT_SECONDS = 14_400
 MISMATCH_CAP = 10_000
-TABLES_COMPARED = (
-    'target_support',
-    'replicate_estimates',
-    'targets',
-    'allocation_residuals',
-)
+# The most origins in one read of r5's `allocation_residuals`. `compare_residuals` reads and
+# compares the residual rows one chunk of sorted origins at a time, so the child holds one
+# chunk's rows, not the product's. Full run r1 (2026-11-29) stopped at the memory limit while
+# it held every sampled group's r5 rows and the residuals of all their origins at once.
+RESIDUAL_ORIGIN_CHUNK = 50
 REASONS = (
     'control_dir',
     'pin',
@@ -639,13 +638,6 @@ def by_group(facts: dict) -> dict[Group, dict]:
     return parts
 
 
-def rows_by_group(rows: list[dict]) -> dict[Group, list[dict]]:
-    parts = defaultdict(list)
-    for row in rows:
-        parts[Group(row['unit_a_type'], row['unit_a'])].append(row)
-    return parts
-
-
 class Subset(NamedTuple):
     '''One product's recomputed facts on its sampled groups, and its full independent census.'''
 
@@ -742,17 +734,13 @@ def read_r5_rows(
     product: dict,
     groups: set[Group],
     selector: dict[str, tuple[str, dict[str, str]]],
-    origins: set[str] | None,
 ) -> dict[str, list[dict]]:
-    '''Read r5's rows of one product's sampled groups, through filters the scan can prune on.
+    '''Read r5's rows of one product's groups, through filters the scan can prune on.
 
     Support and replicate rows filter on `view` and `product_id`, target rows on the product's
-    selector fields, and all three on the groups. For `allocated_msa` the residual rows of the
-    origins are read too. Other tables give no rows.
+    selector fields, and all three on the groups. `compare_product` reads one group at a time.
+    The residuals are read by `read_r5_residuals`.
     '''
-    rows = {name: [] for name in TABLES_COMPARED}
-    if not groups:
-        return rows
     product_id, view = product['product_id'], product['view']
     table, fields = selector[product_id]
 
@@ -768,14 +756,26 @@ def read_r5_rows(
             groups,
         ),
     }
-    if view == 'allocated_msa':
-        plans['allocation_residuals'] = scan('allocation_residuals').filter(
-            (pl.col('product_id') == product_id)
-            & pl.col('workplace_unit').is_in(sorted(origins or ()))
+    frames = pl.collect_all(list(plans.values()))
+    return {name: frame.to_dicts() for name, frame in zip(plans, frames, strict=True)}
+
+
+def read_r5_residuals(directory: Path, product_id: str, origins: Sequence[str]) -> list[dict]:
+    '''Read r5's residual rows of one product whose `workplace_unit` is one of the origins.'''
+    return (
+        pl.scan_parquet(directory / 'allocation_residuals.parquet')
+        .filter(
+            (pl.col('product_id') == product_id) & pl.col('workplace_unit').is_in(list(origins))
         )
-    for name, frame in zip(plans, pl.collect_all(list(plans.values())), strict=True):
-        rows[name] = frame.to_dicts()
-    return rows
+        .collect()
+        .to_dicts()
+    )
+
+
+def origin_chunks(origins: set[str], size: int) -> list[list[str]]:
+    '''The sorted origins, in consecutive chunks of at most `size`.'''
+    ordered = sorted(origins)
+    return [ordered[at:at + size] for at in range(0, len(ordered), size)]
 
 
 def json_safe(value):
@@ -879,6 +879,40 @@ def census_mismatches(product_id: str, independent: set[Group], r5: set[Group]) 
     ]
 
 
+def compare_residuals(
+    found: Mismatches,
+    r5_directory: Path,
+    product_id: str,
+    residuals: list[dict],
+    origins: set[str],
+    read: Callable,
+) -> int:
+    '''Add the differences between r5's residual rows of the origins and `residuals` to `found`.
+
+    The rows are read and compared one chunk of `RESIDUAL_ORIGIN_CHUNK` sorted origins at a
+    time. Within one product the key fields before `workplace_unit` are constant, so the
+    mismatches come in the order of one comparison of all the rows. `allocated_subset` keeps
+    only the origins' residuals. Any other independent residual is chunked by its origin too,
+    but r5 is read only for the origins, so it is missing in r5. `read(reader, *args)` runs each
+    read, so the caller can time it. Return the number of distinct keys compared.
+    '''
+    expected = defaultdict(list)
+    for row in residuals:
+        expected[row['workplace_unit']].append(row)
+    compared = 0
+    for chunk in origin_chunks(origins | set(expected), RESIDUAL_ORIGIN_CHUNK):
+        # Both sides are arguments, so neither outlives this chunk's comparison.
+        compared += compare_into(
+            found,
+            'allocation_residuals',
+            product_id,
+            read(read_r5_residuals, r5_directory, product_id, [o for o in chunk if o in origins]),
+            [row for origin in chunk for row in expected.pop(origin, [])],
+            COMPARISON_KEYS['allocation_residuals'],
+        )
+    return compared
+
+
 def compare_product(
     product: dict,
     sampled: list[SampledGroup],
@@ -893,26 +927,53 @@ def compare_product(
 ) -> tuple[dict, dict]:
     '''Recompute one product's sampled groups and add its census and row differences to `found`.
 
-    Each group is finalized and compared on its own, so its finalize time is measured alone.
-    Return the product's record and its phase times. `mark` starts the product's phases:
-    those of `product_subset`, then `read_r5`, then `compare`, which holds the census, the
-    residuals and each group's expected rows and their comparison. The last two alternate from
-    group to group, so they share one phase.
+    r5's rows are read and compared one part at a time, so the child holds r5's rows of one
+    part: for `allocated_msa` first each chunk of residual origins (`compare_residuals`), then
+    each sampled group's rows of the other three tables. The independent residuals are held
+    until they are compared, and each group's cells until it is finalized. Each group is
+    finalized and compared on its own, so the child holds one group's expected rows, and its
+    finalize time is measured alone. Return the product's record and its phase times:
+    `read_r5` sums the reads, and `compare` is the rest after `calculate`. `mark` starts the
+    product's phases: those of `product_subset`, then `read_r5` before the first read and
+    `compare` right after it, which compares the census first. Reads, finalizing and
+    comparisons then alternate from part to part, so the later reads fall in the `compare`
+    phase too.
     '''
     product_id, view = product['product_id'], product['view']
     groups = {s.group for s in sampled}
     started = time.monotonic()
     subset = product_subset(product, groups, registry, mark=mark, **context)
     calculated = time.monotonic()
-    origins = subset.origins if view == 'allocated_msa' else None
+    census, residuals, origins = subset.census, subset.residuals, subset.origins
+    cells, coverage = by_group(subset.cells), by_group(subset.coverage)
+    # Without the subset, the residuals are freed once compared and each group's cells once
+    # finalized.
+    del subset
+    reading = 0.0
+    comparing = False
+
+    def start_compare():
+        '''Start the `compare` phase with the census, once.'''
+        nonlocal comparing
+        if comparing:
+            return
+        comparing = True
+        mark(product_phase(product_id, 'compare'))
+        for mismatch in census_mismatches(product_id, census, r5_census):
+            found.add(
+                mismatch, mismatch['kind'] == 'extra_in_r5', mismatch['kind'] == 'missing_in_r5'
+            )
+
+    def read(reader, *args):
+        '''Run one read of r5 and add its time to `reading`. The first read ends `read_r5`.'''
+        nonlocal reading
+        before = time.monotonic()
+        rows = reader(*args)
+        reading += time.monotonic() - before
+        start_compare()
+        return rows
+
     mark(product_phase(product_id, 'read_r5'))
-    r5 = read_r5_rows(r5_directory, product, groups, selector, origins)
-    read = time.monotonic()
-    mark(product_phase(product_id, 'compare'))
-    for mismatch in census_mismatches(product_id, subset.census, r5_census):
-        found.add(
-            mismatch, mismatch['kind'] == 'extra_in_r5', mismatch['kind'] == 'missing_in_r5'
-        )
     tables = {
         'target_support': 'target_support',
         'replicate_estimates': 'replicate_estimates',
@@ -920,21 +981,16 @@ def compare_product(
     }
     compared = dict.fromkeys(tables, 0)
     if view == 'allocated_msa':
-        compared['allocation_residuals'] = compare_into(
-            found,
-            'allocation_residuals',
-            product_id,
-            r5.pop('allocation_residuals'),
-            subset.residuals,
-            COMPARISON_KEYS['allocation_residuals'],
+        compared['allocation_residuals'] = compare_residuals(
+            found, r5_directory, product_id, residuals, origins, read
         )
-    r5_groups = {name: rows_by_group(r5.pop(name)) for name in tables}
-    cells, coverage = by_group(subset.cells), by_group(subset.coverage)
+    del residuals
     finalize_seconds = []
     for drawn in sampled:
         group = drawn.group
+        actual = read(read_r5_rows, r5_directory, product, {group}, selector)
         before = time.monotonic()
-        rows = expected_rows(cells.pop(group, {}), coverage.pop(group, {}), product)
+        expected = expected_rows(cells.pop(group, {}), coverage.pop(group, {}), product)
         finalize_seconds.append(
             {
                 'unit_a_type': group.unit_a_type,
@@ -942,29 +998,32 @@ def compare_product(
                 'seconds': time.monotonic() - before,
             }
         )
+        # Each table is popped, so this group's rows are freed before the next group's read.
         for name, table in tables.items():
             compared[name] += compare_into(
                 found,
                 table,
                 product_id,
-                r5_groups[name].pop(group, []),
-                rows[name],
+                actual.pop(name),
+                expected.pop(name),
                 COMPARISON_KEYS[name],
             )
+    # A product with nothing to read still compares its census.
+    start_compare()
     record = {
         'sampled': [
             {'unit_a_type': s.group.unit_a_type, 'unit_a': s.group.unit_a, 'roles': list(s.roles)}
             for s in sampled
         ],
-        'census_size_independent': len(subset.census),
+        'census_size_independent': len(census),
         'census_size_r5': len(r5_census),
         'rows_compared': compared,
         'finalize_seconds': finalize_seconds,
     }
     phases = {
         'calculate': calculated - started,
-        'read_r5': read - calculated,
-        'compare': time.monotonic() - read,
+        'read_r5': reading,
+        'compare': time.monotonic() - calculated - reading,
     }
     return record, phases
 
