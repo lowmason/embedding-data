@@ -1103,23 +1103,35 @@ def test_removed_group_is_caught_by_the_census(chain, sample, tmp_path):
 
 
 def test_r5_rows_are_read_one_sampled_group_at_a_time(chain, sample, tmp_path, monkeypatch):
-    # Full run r1 stopped at the memory limit while it held every sampled group's r5 rows.
-    calls, read = [], sample.read_r5_rows
+    # Full run r1 stopped at the memory limit while it held every sampled group's r5 rows. Each
+    # group is read and then compared before the next group's read. The residual order is
+    # pinned by `test_residuals_are_read_in_chunks_of_sorted_origins`.
+    events, read, compare = [], sample.read_r5_rows, sample.compare_into
 
-    def spy(directory, product, groups, *rest):
-        calls.append((product['product_id'], set(groups)))
+    def read_spy(directory, product, groups, *rest):
+        events.append(('read', product['product_id'], set(groups)))
         return read(directory, product, groups, *rest)
 
-    monkeypatch.setattr(sample, 'read_r5_rows', spy)
+    def compare_spy(found, table, product_id, *rest):
+        if table != 'allocation_residuals':
+            events.append(('compare', product_id, table))
+        return compare(found, table, product_id, *rest)
+
+    monkeypatch.setattr(sample, 'read_r5_rows', read_spy)
+    monkeypatch.setattr(sample, 'compare_into', compare_spy)
     body, values = reconciled(sample, chain, tmp_path / 'scratch')
     assert body['status'] == 'equal' and values == []
     _, drawn = fixture_draw(sample, chain)
     registry = sample.estimates.products()
-    assert calls == [
-        (product['product_id'], {s.group})
-        for product in registry
-        for s in drawn.get(product['product_id'], [])
-    ]
+    selector = sample.target_selector(registry)
+    expected = []
+    for product in registry:
+        product_id = product['product_id']
+        tables = ('target_support', 'replicate_estimates', selector[product_id][0])
+        for s in drawn.get(product_id, []):
+            expected.append(('read', product_id, {s.group}))
+            expected += [('compare', product_id, table) for table in tables]
+    assert events == expected
     per_product = [len(drawn.get(p['product_id'], [])) for p in registry]
     assert max(per_product) > 1
     for phases in body['phases']['products'].values():
@@ -1160,19 +1172,25 @@ def compare_residuals_by_hand(sample, monkeypatch, directory, product, r5, indep
     '''Run `compare_product` on hand-made residuals of one `allocated_msa` product.
 
     The subset is replaced and no group is sampled, so only the residuals are read. Returns the
-    mismatches, the product's record and the origins of each residual read.
+    mismatches, the product's record and, in call order, the events `('read', origins)` of each
+    residual read and `('compare', table)` of each comparison.
     '''
     directory.mkdir()
     pl.DataFrame(r5).write_parquet(directory / 'allocation_residuals.parquet')
     subset = sample.Subset({}, {}, set(), independent, origins)
     monkeypatch.setattr(sample, 'product_subset', lambda *args, **kwargs: subset)
-    reads, read = [], sample.read_r5_residuals
+    events, read, compare = [], sample.read_r5_residuals, sample.compare_into
 
-    def spy(r5_directory, product_id, chunk):
-        reads.append(list(chunk))
+    def read_spy(r5_directory, product_id, chunk):
+        events.append(('read', list(chunk)))
         return read(r5_directory, product_id, chunk)
 
-    monkeypatch.setattr(sample, 'read_r5_residuals', spy)
+    def compare_spy(found, table, *rest):
+        events.append(('compare', table))
+        return compare(found, table, *rest)
+
+    monkeypatch.setattr(sample, 'read_r5_residuals', read_spy)
+    monkeypatch.setattr(sample, 'compare_into', compare_spy)
     registry = sample.estimates.products()
     found = sample.Mismatches(None)
     record, _ = sample.compare_product(
@@ -1185,7 +1203,7 @@ def compare_residuals_by_hand(sample, monkeypatch, directory, product, r5, indep
         r5_directory=directory,
         context={},
     )
-    return found, record, reads
+    return found, record, events
 
 
 def test_residuals_are_read_in_chunks_of_sorted_origins(sample, tmp_path, monkeypatch):
@@ -1193,10 +1211,19 @@ def test_residuals_are_read_in_chunks_of_sorted_origins(sample, tmp_path, monkey
     origins = {'o3', 'o5', 'o1', 'o4', 'o2'}
     rows = [residual_row(product, o, replicate=r) for o in sorted(origins) for r in (0, 1)]
     monkeypatch.setattr(sample, 'RESIDUAL_ORIGIN_CHUNK', 2)
-    found, record, reads = compare_residuals_by_hand(
+    found, record, events = compare_residuals_by_hand(
         sample, monkeypatch, tmp_path / 'r5', product, rows, rows, origins
     )
-    assert reads == [['o1', 'o2'], ['o3', 'o4'], ['o5']]
+    # Each chunk is read and then compared before the next chunk's read.
+    compared = ('compare', 'allocation_residuals')
+    assert events == [
+        ('read', ['o1', 'o2']),
+        compared,
+        ('read', ['o3', 'o4']),
+        compared,
+        ('read', ['o5']),
+        compared,
+    ]
     assert found.count == 0
     assert record['rows_compared'] == {
         'target_support': 0,
@@ -1208,8 +1235,10 @@ def test_residuals_are_read_in_chunks_of_sorted_origins(sample, tmp_path, monkey
 
 def test_residual_chunks_find_first_last_extra_and_outside_rows(sample, tmp_path, monkeypatch):
     product = msa_product(sample)
-    origins = {'o1', 'o2', 'o3', 'o4', 'o5'}
-    independent = [residual_row(product, o, replicate=r) for o in sorted(origins) for r in (0, 1)]
+    shared = ['o1', 'o2', 'o3', 'o4', 'o5']
+    # `o6` is an origin with r5 rows and no independent residual, so it is extra in r5.
+    origins = {*shared, 'o6'}
+    independent = [residual_row(product, o, replicate=r) for o in shared for r in (0, 1)]
     # An independent residual of an origin outside `origins` sorts first. r5 is read only for
     # the origins, so it is missing in r5 although r5 holds the same row.
     independent.append(residual_row(product, 'o0'))
@@ -1221,33 +1250,37 @@ def test_residual_chunks_find_first_last_extra_and_outside_rows(sample, tmp_path
         for row in independent
     ]
     r5.append(residual_row(product, 'o3', code_unit='feature:acs_industry_category:y'))
+    r5.append(residual_row(product, 'o6'))
     r5.append(residual_row(product, 'o9'))
     monkeypatch.setattr(sample, 'RESIDUAL_ORIGIN_CHUNK', 2)
-    found, record, reads = compare_residuals_by_hand(
+    compare = sample.compare_into
+    found, record, events = compare_residuals_by_hand(
         sample, monkeypatch, tmp_path / 'r5', product, r5, independent, origins
     )
     # The oracle is one comparison of all of r5's residual rows of the origins.
     oracle = sample.Mismatches(None)
     keys = sample.COMPARISON_KEYS['allocation_residuals']
     held = [row for row in r5 if row['workplace_unit'] in origins]
-    rows = sample.compare_into(
-        oracle, 'allocation_residuals', product['product_id'], held, independent, keys
-    )
+    rows = compare(oracle, 'allocation_residuals', product['product_id'], held, independent, keys)
     assert (found.kept, found.values, found.count) == (oracle.kept, oracle.values, oracle.count)
-    assert record['rows_compared']['allocation_residuals'] == rows == 12
+    assert record['rows_compared']['allocation_residuals'] == rows == 13
     assert [(m['kind'], m['field'], m['key']['workplace_unit']) for m in found.kept] == [
         ('missing_in_r5', None, 'o0'),
         ('value', 'weighted_mass', 'o1'),
         ('extra_in_r5', None, 'o3'),
         ('value', 'weighted_mass', 'o5'),
+        ('extra_in_r5', None, 'o6'),
     ]
     assert [(v['r5'], v['independent']) for v in found.values if v['kind'] == 'value'] == [
         (11.0, 10.0),
         (11.0, 10.0),
     ]
-    # Each read holds at most two origins, in sorted order; `o0` and `o9` are never read.
+    # Each read holds at most two origins, in sorted order, `o6` too; `o0` and `o9` are never
+    # read.
+    reads = [chunk for kind, chunk in events if kind == 'read']
     assert all(0 < len(chunk) <= 2 for chunk in reads) and len(reads) > 1
-    assert [origin for chunk in reads for origin in chunk] == sorted(origins)
+    flattened = [origin for chunk in reads for origin in chunk]
+    assert flattened == sorted(origins) and 'o6' in flattened
 
 
 def test_product_mapping_must_be_one_to_one(sample):
