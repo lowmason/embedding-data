@@ -1303,6 +1303,35 @@ def test_one_person_cell_value_reaches_only_the_values_file(sample, tmp_path):
     ]
 
 
+def test_zero_person_support_row_expects_size_gate_pending(sample):
+    rows = [
+        {'n_unweighted': 0, 'flags': ['b_flag']},
+        {'n_unweighted': 0, 'flags': ['a_flag', 'size_gate_pending']},
+        {'n_unweighted': 0, 'flags': []},
+        {'n_unweighted': 3, 'flags': ['b_flag']},
+        {'n_unweighted': 3, 'flags': ['size_gate_pending']},
+    ]
+    kept = [dict(row, flags=list(row['flags'])) for row in rows]
+    assert [r['flags'] for r in sample.expect_size_gate_on_empty_cells(rows)] == [
+        ['b_flag', 'size_gate_pending'],
+        ['a_flag', 'size_gate_pending'],
+        ['size_gate_pending'],
+        ['b_flag'],
+        ['size_gate_pending'],
+    ]
+    assert rows == kept
+
+
+def test_zero_person_ruling_closes_the_flag_mismatch_on_a_hand_made_pair(sample):
+    keys = sample.COMPARISON_KEYS['target_support']
+    r5 = [support_row(n_unweighted=0, flags=['size_gate_pending'])]
+    raw = [support_row(n_unweighted=0, flags=[])]
+    before = sample.compare_table('target_support', 'p', r5, raw, keys)[0]
+    assert [m['field'] for m in before] == ['flags']
+    ruled = sample.expect_size_gate_on_empty_cells(raw)
+    assert sample.compare_table('target_support', 'p', r5, ruled, keys)[0] == []
+
+
 def test_compare_table_tolerances_duplicates_and_target_names(sample):
     keys = sample.COMPARISON_KEYS['targets']
     base = {n: 'x' for n in keys} | {'measure': 'forward_share', 'unit_b': None}

@@ -607,9 +607,27 @@ def allocated_subset(
     return sampled, [r for r in residuals if r['workplace_unit'] in origins]
 
 
+def expect_size_gate_on_empty_cells(support: list[dict]) -> list[dict]:
+    '''Add `size_gate_pending` to every independent support row with no persons.
+
+    Owner ruling, 2026-11-29: r5 is right. A component-year cell with no persons, whose pooled
+    point is defined, is a support row that the independent calculation fills with `zero()` and
+    empty flags. The spec says every target keeps `size_gate_pending`, so r5 keeps it on that
+    row and the reconciler expects it. Rows with persons, and the other tables, are unchanged.
+    The flags stay sorted and distinct.
+    '''
+    return [
+        row | {'flags': sorted({*row['flags'], 'size_gate_pending'})}
+        if row['n_unweighted'] == 0
+        else row
+        for row in support
+    ]
+
+
 def expected_rows(cells: dict, coverage: dict, product: dict) -> dict[str, list[dict]]:
     '''The independent rows of the cells, by table.'''
     support, replicates, targets = estimates.finalize(cells, coverage, product)
+    support = expect_size_gate_on_empty_cells(support)
     return {'target_support': support, 'replicate_estimates': replicates, 'targets': targets}
 
 
