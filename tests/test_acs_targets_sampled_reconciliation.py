@@ -553,21 +553,117 @@ def test_core_only_keeps_core_and_refuses_without_it(chain, sample):
         assert caught.value.reason == 'input'
 
 
-def test_materialized_core_equals_the_joined_frame(chain, sample, tmp_path):
+def part_rows_for(relation, height):
+    '''A part size with the given relation to `height`, checked so a fixture change shows.'''
+    if relation == 'divides':
+        rows = next((n for n in range(2, height) if height % n == 0), 1)
+        assert rows < height and height % rows == 0
+    elif relation == 'does_not_divide':
+        rows = next(n for n in range(2, height) if height % n)
+        assert rows < height and height % rows
+    else:
+        rows = height + 1
+    return rows
+
+
+def joined_frame(directory, rows):
+    '''A horizontal concat shaped like the core join: a Parquet scan beside a CSV scan's casts.'''
+    weights = ('PERWT', 'REPWTP1')
+    pl.DataFrame(
+        {
+            'source_row': list(range(rows)),
+            'code': [None if i % 3 == 0 else f'{i:04d}' for i in range(rows)],
+            'candidates': [[f'a{i}', f'b{i}'] for i in range(rows)],
+            'PERWT': [float(i) for i in range(rows)],
+            'REPWTP1': [float(-i) for i in range(rows)],
+        },
+        schema={
+            'source_row': pl.UInt64,
+            'code': pl.String,
+            'candidates': pl.List(pl.String),
+            'PERWT': pl.Float64,
+            'REPWTP1': pl.Float64,
+        },
+    ).write_parquet(directory / 'companion.parquet', row_group_size=4)
+    pl.DataFrame(
+        {'PERWT': [f'{i}.25' for i in range(rows)], 'REPWTP1': [f'-{i}.5' for i in range(rows)]},
+        schema={'PERWT': pl.String, 'REPWTP1': pl.String},
+    ).write_csv(directory / 'raw.csv')
+    raw = pl.scan_csv(directory / 'raw.csv', infer_schema=False, null_values='')
+    return pl.concat(
+        [
+            pl.scan_parquet(directory / 'companion.parquet').select(pl.exclude(weights)),
+            raw.select(pl.col(w).cast(pl.Decimal(38, 2)) for w in weights),
+        ],
+        how='horizontal',
+    )
+
+
+@pytest.mark.parametrize(
+    ('rows', 'part_rows', 'heights'),
+    [
+        (10, 5, [5, 5]),
+        (10, 3, [3, 3, 3, 1]),
+        (10, 1, [1] * 10),
+        (10, 25, [10]),
+        (0, 4, [0]),
+    ],
+    ids=['divides', 'does_not_divide', 'one_row', 'larger', 'empty'],
+)
+def test_core_parts_read_as_the_joined_frame(sample, tmp_path, rows, part_rows, heights):
+    sources = tmp_path / 'sources'
+    sources.mkdir()
+    frame = joined_frame(sources, rows)
+    expected = frame.collect()
+    parts = tmp_path / 'scratch' / sample.CORE_PARTS
+    parts.parent.mkdir()
+    scanned = sample.write_parts(frame, rows, parts, part_rows=part_rows)
+    files = sorted(parts.iterdir())
+    assert [f.name for f in files] == [f'part-{i:06d}.parquet' for i in range(len(heights))]
+    assert [pl.read_parquet(f).height for f in files] == heights
+    # The scan reads only the parts, not the sources they were sliced from.
+    shutil.rmtree(sources)
+    result = scanned.collect()
+    assert result.schema == expected.schema
+    assert result.schema['PERWT'] == pl.Decimal(38, 2)
+    assert result.equals(expected)
+
+
+def test_core_parts_refuse_a_slice_short_of_the_row_count(sample, tmp_path):
+    frame = joined_frame(tmp_path, 10)
+    with pytest.raises(ValueError, match='core part row count differs'):
+        sample.write_parts(frame, 12, tmp_path / sample.CORE_PARTS, part_rows=5)
+
+
+def test_core_parts_refuse_an_existing_directory(sample, tmp_path):
+    frame = joined_frame(tmp_path, 4)
+    (tmp_path / sample.CORE_PARTS).mkdir()
+    with pytest.raises(FileExistsError):
+        sample.write_parts(frame, 4, tmp_path / sample.CORE_PARTS, part_rows=2)
+
+
+@pytest.mark.parametrize('relation', ['divides', 'does_not_divide', 'larger'])
+def test_materialized_core_equals_the_joined_frame(chain, sample, tmp_path, relation):
     mapping, inputs = selected(sample, chain)
     (tmp_path / 'materialized').mkdir()
     (tmp_path / 'joined').mkdir()
-    core, summary = sample.prepare_core(
-        chain['data_dir'], mapping, inputs, tmp_path / 'materialized'
-    )
     joined, joined_summary = sample.estimates.prepare_sources(
         chain['data_dir'], mapping, sample.core_only(inputs), tmp_path / 'joined'
     )
-    assert (tmp_path / 'materialized' / 'core.parquet').is_file()
-    # The returned frame reads only the Parquet copy, not the scratch CSV it was built from.
+    expected = joined[0].collect()
+    assert expected.height >= 3
+    # Each part is a slice, and the slice must reach both scans of the horizontal concat, or a
+    # part would read every row and the footprint would not follow the part size.
+    assert joined[0].slice(1, 2).explain().count('SLICE: Positive { offset: 1, len: 2 }') == 2
+    part_rows = part_rows_for(relation, expected.height)
+    core, summary = sample.prepare_core(
+        chain['data_dir'], mapping, inputs, tmp_path / 'materialized', part_rows=part_rows
+    )
+    parts = sorted((tmp_path / 'materialized' / sample.CORE_PARTS).iterdir())
+    assert len(parts) == -(-expected.height // part_rows)
+    # The returned frame reads only the Parquet parts, not the scratch CSV they were built from.
     (tmp_path / 'materialized' / 'acs-core.csv').unlink()
-    materialized, expected = core[0].collect(), joined[0].collect()
-    assert materialized.height > 0
+    materialized = core[0].collect()
     assert materialized.schema == expected.schema
     assert materialized.equals(expected)
     assert core[1:] == joined[1:]

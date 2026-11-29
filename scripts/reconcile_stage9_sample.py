@@ -97,6 +97,13 @@ ALLOCATED_VIEWS = ('allocated_county', 'allocated_msa')
 # The observed `unit_a` type of the products that the allocated products allocate.
 ORIGIN_TYPE = 'work_migration_puma'
 PRODUCT_COUNT = 50
+# The scratch subdirectory of the core frame's Parquet parts, and the rows in each part. A part
+# is one slice of the core frame, collected, written and freed before the next, so the child's
+# footprint follows the part size, not the row count. On synthetic data shaped like the core
+# join (2026-11-29), the peak stayed near 2.0 GiB at 100,000 rows a part and 3.3 GiB at 250,000
+# for 1M and 2M rows, while one sink of the frame grew from 4.7 to 8.5 GiB.
+CORE_PARTS = 'core-parts'
+CORE_PART_ROWS = 100_000
 # The keys of `reconcile_stage9.reconcile`. Targets drop `se_method`, so a change of it is a
 # `value` mismatch.
 COMPARISON_KEYS = {
@@ -424,6 +431,37 @@ def core_only(mapping_inputs: dict) -> dict:
     return copied
 
 
+def write_slice(frame: pl.LazyFrame, offset: int, length: int, file: Path) -> int:
+    '''Collect one slice of `frame`, write it to `file` and return its height.
+
+    The slice is a local, so it is freed on return, before the next one is collected.
+    '''
+    part = frame.slice(offset, length).collect()
+    part.write_parquet(file)
+    return part.height
+
+
+def write_parts(
+    frame: pl.LazyFrame, rows: int, directory: Path, *, part_rows: int = CORE_PART_ROWS
+) -> pl.LazyFrame:
+    '''Write the `rows` rows of `frame` as ordered Parquet parts and scan the parts in order.
+
+    The new `directory` holds `part-000000.parquet` and on, each a slice of `part_rows` rows
+    but the last. A slice reaches both scans of the core frame's horizontal concat, so each part
+    reads only its own rows. Each part must hold the rows that its slice expects. A frame with
+    no rows still writes one part, so the scan keeps the schema.
+    '''
+    io.require(part_rows > 0, 'part size is not positive')
+    directory.mkdir()
+    files = []
+    for offset in range(0, max(rows, 1), part_rows):
+        file = directory / f'part-{len(files):06d}.parquet'
+        height = write_slice(frame, offset, part_rows, file)
+        io.require(height == min(part_rows, rows - offset), 'core part row count differs')
+        files.append(file)
+    return pl.scan_parquet(files)
+
+
 def prepare_core(
     data_dir: Path,
     mapping: Path,
@@ -431,21 +469,26 @@ def prepare_core(
     scratch: Path,
     *,
     mark: Callable[[str], None] = no_mark,
+    part_rows: int = CORE_PART_ROWS,
 ) -> tuple[tuple, dict]:
     '''Prepare the core source with every existing check, then scan a Parquet copy of it.
 
     The joined core frame is a horizontal concat, so a later filter reaches neither of its
-    scans. It is sunk once to `scratch / 'core.parquet'`, a person-level copy that stays in
-    scratch. `mark` starts the phases `prepare_core:sources` and `prepare_core:sink`.
+    scans, and one sink of it holds every row in memory. It is written in parts of `part_rows`
+    rows to `scratch / CORE_PARTS`, a person-level copy that stays in scratch, and the copy
+    reads as the joined frame: the same rows, columns, dtypes and order. The row count is the
+    one that `prepare_sources` checked. `mark` starts the phases `prepare_core:sources` and
+    `prepare_core:sink`.
     '''
     mark('prepare_core:sources')
     core, summaries = estimates.prepare_sources(
         data_dir, mapping, core_only(mapping_inputs), scratch
     )
     mark('prepare_core:sink')
-    materialized = scratch / 'core.parquet'
-    core[0].sink_parquet(materialized)
-    return (pl.scan_parquet(materialized), *core[1:]), summaries
+    materialized = write_parts(
+        core[0], summaries['acs/core']['rows'], scratch / CORE_PARTS, part_rows=part_rows
+    )
+    return (materialized, *core[1:]), summaries
 
 
 def observed_for(allocated: dict, registry: list[dict]) -> dict:
