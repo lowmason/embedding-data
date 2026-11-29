@@ -1663,3 +1663,27 @@ use each numerator's exact restrictions. Allocation-conditional sampling SEs qua
 neither allocation error nor mapping uncertainty. All targets retain
 `size_gate_pending`; no minimum count is chosen. Evaluation inputs must never be used
 for embedder training, mining or model selection.
+
+### Stage 26: sampled independent reconciliation of the ACS targets
+
+`scripts/reconcile_stage9_sample.py` recomputes a seeded sample of denominator groups of every
+product of `stage9_acs_targets_20261126_r5` from the Stage 8 persons, with the unchanged independent
+calculation, and compares them with r5 in both directions. It also compares the set of group keys
+of each product. It imports no `embedding_data` module and writes nothing into r5's run directory.
+It loads no `.env`, reads no credential and builds no HTTP client. The one command is `reconcile`:
+
+```bash
+uv run --offline --locked python scripts/reconcile_stage9_sample.py reconcile stage9_acs_targets_20261126_r5 --data-dir /Users/lowell/Projects/embedding-data/data --control-dir /Users/lowell/Projects/embedding-data/data/derived/acs/target-controls/stage26_acs_sampled_reconciliation_<YYYYMMDD>_rN --outputs-sha256 674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26 --mapping-run stage8_acs_mapping_20261018_r7 --mapping-outputs-sha256 1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4 --request specs/findings/stage-26-r5-request.json --seed 20261128 --random-groups 30
+```
+
+Add `--products ID,ID` for a pilot on named products (`scope: pilot`). Each run needs a new control
+directory, which the script creates. An occupied or symlinked control directory is refused, and
+nothing is written. Scratch goes to `<control_dir>.scratch/` and is removed on every exit. A
+supervising parent stops the child at 16 GiB of physical footprint (`--memory-limit-gib`) or after
+4 h. Exit 0 means equal, 1 unequal and 2 refused. A refusal prints only `Stage 26 sampled
+reconciliation failed: <reason>; run <run_id>; path <path>` to stderr and leaves one `result.json`
+with `status: refused`. `result.json` holds counts, keys and times, never a cell value. The values
+of any mismatch go to `mismatch-values.json`, which stays under `data/`. Run one full-data job at a
+time, and run the Stage 9 `pgrep` check first. Each real-data run needs the owner's go-ahead. The
+[acceptance finding](specs/findings/stage-26-acs-targets-sampled-reconciliation.md) records the
+selected run, its counts and its limits.

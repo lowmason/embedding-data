@@ -341,6 +341,23 @@ size_gate_pending without a minimum count. Publish aggregate evidence only; neve
 evaluation inputs for embedder training, mining or model selection. Migration is
 domestic geographic movement, not a prior-job/job-related claim.
 
+**ACS targets sampled reconciliation (roadmap Stage 26).** `scripts/reconcile_stage9_sample.py`
+(supervisor `scripts/reconcile_stage9_sample_supervisor.py`) has one command, `reconcile`. It
+recomputes a seeded sample of denominator groups (seed `20261128`, `k = 30` random groups for each
+of the 50 products, plus the largest, the smallest and one undefined-SE group) with the unchanged
+`scripts/stage9_independent_estimates.py` and compares them with r5 in both directions, plus the
+group-key census. It imports no `embedding_data` module and writes nothing into r5's run
+directory. Exit codes: 0 equal, 1 unequal, 2 refused. Each run needs a new control directory under
+`data/derived/acs/target-controls/` and the owner's go-ahead, and it runs under a 16 GiB and 4 h
+limit. The selected run is `stage26_acs_sampled_reconciliation_20261129_r2` (commit `af8cc34`,
+`dirty: false`): `status: equal`, 0 mismatches, 1,492 groups. The committed copy of its
+`result.json` has SHA-256 `f46643b808464f76bcfb71fe219f33240c5cef27ac427e079e4b6c66bdbb4d62`. The
+[Stage 26 finding](specs/findings/stage-26-acs-targets-sampled-reconciliation.md) records the
+commands, the counts, the cost and the limits. This is a sample. No full replay,
+`compare-runs`, scientific acceptance or headline minimum (O29) follows, and every target keeps
+`size_gate_pending`. Owner ruling (2026-11-29): a zero-person component-year support row keeps
+`size_gate_pending`, and the reconciler expects it.
+
 **ITA establishment targets (Stage 10).** `python -m embedding_data.ita_establishment_targets`
 exposes exactly `acquire-references`, `import-reference`, `build`, `verify` and
 `compare-runs`, separate from the frozen top-level CLI. Always pass an explicit
