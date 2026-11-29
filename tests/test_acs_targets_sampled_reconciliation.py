@@ -1433,6 +1433,107 @@ def test_probe_errors_on_a_child_that_ended_are_harmless(sample, tmp_path, monke
     assert (outcome.returncode, outcome.stop) == (4, None)
 
 
+# Task 5b: the child's phase markers and the parent's profile of them.
+
+# Mark each phase named after `sys.argv[1]` in that file, each line in two writes 0.15 s apart,
+# then hold the phase for 0.3 s. The parent therefore also reads half-written lines.
+PHASED_CHILD = """
+import json, sys, time
+with open(sys.argv[1], 'a', encoding='utf-8') as stream:
+    for name in sys.argv[2:]:
+        line = json.dumps({'phase': name, 'at': time.monotonic()}) + '\\n'
+        stream.write(line[:5])
+        stream.flush()
+        time.sleep(0.15)
+        stream.write(line[5:])
+        stream.flush()
+        time.sleep(0.3)
+"""
+
+
+def phase_probe(marker, footprints, before):
+    '''A footprint stub: the value of the phase on the marker file's last complete line.
+
+    It parses the file on its own, so it does not trust the reader under test. The values must
+    rise with the phases: a sample that the parent credits to the next phase at a boundary then
+    changes no phase's maximum.
+    '''
+
+    def probe(pid):
+        try:
+            complete = marker.read_text(encoding='utf-8').split('\n')[:-1]
+        except FileNotFoundError:
+            return before
+        return footprints[json.loads(complete[-1])['phase']] if complete else before
+
+    return probe
+
+
+def test_latest_phase_reads_the_last_complete_known_line(sample, tmp_path):
+    latest = sample.supervisor.latest_phase
+    marker = tmp_path / sample.supervisor.PHASE_FILE
+    assert latest(marker) is None
+    marker.write_text('')
+    assert latest(marker) is None
+    first = json.dumps({'phase': 'selected_mapping', 'at': 1.0}) + '\n'
+    marker.write_text(first[:9])
+    assert latest(marker) is None
+    marker.write_text(first + '{"phase": "prepare_co')
+    assert latest(marker) == 'selected_mapping'
+    marker.write_text(first + json.dumps({'phase': 'prepare_core:sources', 'at': 2.0}) + '\n')
+    assert latest(marker) == 'prepare_core:sources'
+    # A malformed line, or a name outside the known phases, is skipped. A key is never checked
+    # by `value_leaks`, so a name that could hold a value must not reach the profile. The last
+    # case is a byte that is not UTF-8.
+    for bad in ('not json', '[1]', '{}', '{"phase": 12.5}', '{"phase": "12.5"}',
+                '{"phase": "0123abcd:sum_12"}', '{"phase": "0123abc:compare"}', '\udcff'):
+        marker.write_bytes((first + bad + '\n').encode('utf-8', 'surrogateescape'))
+        assert latest(marker) == 'selected_mapping', bad
+    marker.write_text(first + json.dumps({'phase': '0123abcd:read_r5', 'at': 3.0}) + '\n')
+    assert latest(marker) == '0123abcd:read_r5'
+
+
+def test_supervise_profiles_each_phase_in_order(sample, tmp_path, monkeypatch):
+    footprints = {'selected_mapping': 100, 'prepare_core:sources': 200, 'prepare_core:sink': 300}
+    marker = tmp_path / sample.supervisor.PHASE_FILE
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', phase_probe(marker, footprints, 10))
+    outcome = sample.supervise(
+        [sys.executable, '-c', PHASED_CHILD, sample.supervisor.PHASE_FILE, *footprints],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=60,
+        poll_seconds=0.02,
+    )
+    assert (outcome.returncode, outcome.stop) == (0, None)
+    # No half-written line became a phase, and the phases keep the order the child reached.
+    assert [p.name for p in outcome.phases] == list(footprints)
+    assert [p.max_footprint_bytes for p in outcome.phases] == [100, 200, 300]
+    assert outcome.max_footprint_bytes == 300
+    starts = [p.first_seen for p in outcome.phases]
+    assert starts == sorted(starts) and starts[0] > 0
+    # Each phase is current for 0.3 s to 0.45 s. The parent sees its first and last poll in it.
+    assert all(0.1 <= p.last_seen - p.first_seen < 30 for p in outcome.phases)
+    assert outcome.phases[-1].last_seen <= outcome.wall_seconds
+
+
+def test_failed_probe_credits_no_phase(sample, tmp_path, monkeypatch):
+    # A probe error is no sample, so it must not show as a phase with a footprint of 0 bytes.
+    # The marker is there before the child starts, so every pass reads the same phase.
+    marker = tmp_path / sample.supervisor.PHASE_FILE
+    marker.write_text(json.dumps({'phase': 'selected_mapping', 'at': 0.0}) + '\n')
+    monkeypatch.setattr(sample.supervisor, 'phys_footprint', always_failing_probe([]))
+    outcome = sample.supervise(
+        [sys.executable, '-c', 'import time; time.sleep(60)'],
+        scratch=tmp_path,
+        memory_limit_bytes=sample.MEMORY_LIMIT_BYTES,
+        wall_limit_seconds=60,
+        poll_seconds=0.05,
+    )
+    assert (outcome.stop, outcome.max_footprint_bytes, outcome.phases) == (
+        'footprint_probe', 0, ()
+    )
+
+
 def parent_options(sample, **changes):
     return {
         'mapping_run': 'mapping',
@@ -1446,11 +1547,15 @@ def parent_options(sample, **changes):
     } | changes
 
 
-def refused(control, reason):
-    '''Assert the one refused `result.json` and no scratch; return the result.'''
+def refused(control, reason, *, profiled=False):
+    '''Assert the one refused `result.json` and no scratch; return the result.
+
+    Its keys are the five of the refusal rule, plus `phases_profile` when `profiled`.
+    '''
     assert [f.name for f in control.iterdir()] == ['result.json']
     result = json.loads((control / 'result.json').read_text())
-    assert set(result) == {'status', 'reason', 'run_id', 'wall_seconds', 'max_footprint_bytes'}
+    keys = {'status', 'reason', 'run_id', 'wall_seconds', 'max_footprint_bytes'}
+    assert set(result) == keys | ({'phases_profile'} if profiled else set())
     assert (result['status'], result['reason'], result['run_id']) == ('refused', reason, 'first')
     assert not control.with_name(control.name + '.scratch').exists()
     return result
@@ -1594,11 +1699,15 @@ def test_parent_writes_the_result_from_the_child_body(
     body = BODY | {'status': status}
     values = [{'r5': 1.5, 'independent': 1.25}]
     calls = []
+    Phase = sample.supervisor.Phase
+    phases = (Phase('sample:draw', 0.5, 1.25, 6), Phase('0123abcd:read_r5', 1.5, 1.5, 7))
     monkeypatch.setattr(
         sample,
         'supervise',
         fake_child(
-            sample, {'child-body.json': body, 'child-values.json': values}, (0, None, 2.0, 7),
+            sample,
+            {'child-body.json': body, 'child-values.json': values},
+            (0, None, 2.0, 7, phases),
             calls,
         ),
     )
@@ -1621,6 +1730,10 @@ def test_parent_writes_the_result_from_the_child_body(
     assert result['max_footprint_bytes'] == 7 and result['wall_seconds'] > 0
     assert result['phases']['sample'] == 0.5
     assert {'identity', 'child', 'post_checks'} <= set(result['phases'])
+    assert result['phases_profile'] == {
+        'sample:draw': {'seconds': 0.75, 'max_footprint_bytes': 6},
+        '0123abcd:read_r5': {'seconds': 0.0, 'max_footprint_bytes': 7},
+    }
     assert sample.value_leaks(result) == []
     assert json.loads((control / 'mismatch-values.json').read_text()) == values
     [call] = calls
@@ -1674,6 +1787,89 @@ def test_failing_footprint_probe_is_refused_without_scratch(
     assert capsys.readouterr().err == diagnostic_line('footprint_probe', control)
     with pytest.raises(ProcessLookupError):
         os.kill(pids[0], 0)
+
+
+def test_limit_stop_records_the_phases_reached(sample, tmp_path, monkeypatch, capsys):
+    # The real supervisor runs a stand-in child that marks three phases in scratch. The stub
+    # footprint crosses the 16 GiB limit in the third, as the r1 pilot did at 202 s.
+    fake_identity(sample, tmp_path, monkeypatch, {})
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    marker = control.with_name(control.name + '.scratch') / sample.supervisor.PHASE_FILE
+    footprints = {
+        'selected_mapping': 2**30,
+        'prepare_core:sources': 2 * 2**30,
+        'prepare_core:sink': 17 * 2**30,
+    }
+    monkeypatch.setattr(
+        sample.supervisor, 'phys_footprint', phase_probe(marker, footprints, 2**20)
+    )
+    monkeypatch.setattr(
+        sample, 'supervise', functools.partial(sample.supervisor.supervise, poll_seconds=0.02)
+    )
+    argv = [sys.executable, '-c', PHASED_CHILD, sample.supervisor.PHASE_FILE, *footprints]
+    monkeypatch.setattr(sample, 'child_command', lambda *args, **kwargs: argv)
+    code = sample.run(
+        tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
+    )
+    assert code == 2
+    result = refused(control, 'memory_limit', profiled=True)
+    profile = result['phases_profile']
+    assert {name: p['max_footprint_bytes'] for name, p in profile.items()} == footprints
+    assert all(set(p) == {'seconds', 'max_footprint_bytes'} for p in profile.values())
+    assert all(isinstance(p['seconds'], float) and p['seconds'] >= 0 for p in profile.values())
+    assert result['max_footprint_bytes'] == 17 * 2**30
+    assert sample.value_leaks(result) == []
+    assert capsys.readouterr().err == diagnostic_line('memory_limit', control)
+
+
+def test_refusal_before_the_child_keeps_the_five_keys(sample, tmp_path, monkeypatch, capsys):
+    # No child ran, so no phase was seen, and the refusal keeps the exact five-key shape.
+    def identity_checks(*args, **kwargs):
+        raise sample.Refusal('pin', tmp_path / 'r5')
+
+    calls = []
+    monkeypatch.setattr(sample, 'identity_checks', identity_checks)
+    monkeypatch.setattr(sample, 'supervise', lambda *a, **kw: calls.append('supervise'))
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    code = sample.run(
+        tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
+    )
+    assert code == 2 and calls == []
+    refused(control, 'pin')
+    assert capsys.readouterr().err == diagnostic_line('pin', tmp_path / 'r5')
+
+
+def test_value_leaks_allows_numbers_only_at_the_profile_leaves(sample):
+    leaves = {'seconds': 0.5, 'max_footprint_bytes': 7}
+    assert sample.value_leaks({'phases_profile': {'sample:draw': leaves}}) == []
+    stray = {'seconds': 0.5, 'sum': 1.5}
+    assert sample.value_leaks({'phases_profile': {'sample:draw': stray}}) == [
+        'phases_profile.sample:draw.sum'
+    ]
+    assert sample.value_leaks({'phases_profile': {'sample:draw': 3}}) == [
+        'phases_profile.sample:draw'
+    ]
+    assert sample.value_leaks({'phases_profile': {'a': {'b': {'seconds': 1.5}}}}) == [
+        'phases_profile.a.b.seconds'
+    ]
+    assert sample.value_leaks({'phases_profile': {'a': {'seconds': '12.5'}}}) == [
+        'phases_profile.a.seconds'
+    ]
+    # `seconds` is no numeric field outside the profile.
+    assert sample.value_leaks({'products': {'p': {'seconds': 1.5}}}) == ['products.p.seconds']
+
+
+def test_short_product_ids_are_distinct_phase_prefixes(sample):
+    # The profile names each product step by the first 8 hex digits of the product ID, so two
+    # products that shared them would merge their phases.
+    ids = [p['product_id'] for p in sample.estimates.products()]
+    assert len(ids) == sample.PRODUCT_COUNT
+    assert all(re.fullmatch('[0-9a-f]{64}', i) for i in ids)
+    assert len({i[:8] for i in ids}) == len(ids)
+    for step in ('native_subset', 'allocated_subset', 'read_r5', 'compare'):
+        name = sample.product_phase(ids[0], step)
+        assert name == ids[0][:8] + ':' + step
+        assert sample.supervisor.PHASE_NAME.fullmatch(name)
 
 
 def test_stop_signal_outside_the_child_is_refused_and_removes_scratch(tmp_path):
@@ -1854,3 +2050,47 @@ def test_running_child_is_visible_to_the_host_pgrep(chain, sample, tmp_path, mon
     assert run_on_chain(sample, chain, control) == 0
     [(pid, found)] = listed
     assert all(str(pid) in pids for pids in found)
+
+
+def test_child_marks_each_phase_and_the_parent_profiles_them(chain, sample, tmp_path, monkeypatch):
+    registry = sample.estimates.products()
+    expected = [
+        'selected_mapping',
+        'prepare_core:sources',
+        'prepare_core:sink',
+        'reference_facts',
+        'sample:group_summary',
+        'sample:draw',
+    ]
+    for product in registry:
+        allocated = product['view'] in sample.ALLOCATED_VIEWS
+        steps = ('native_subset', *(('allocated_subset',) if allocated else ()), 'read_r5',
+                 'compare')
+        expected += [product['product_id'][:8] + ':' + step for step in steps]
+    assert all(sample.supervisor.PHASE_NAME.fullmatch(name) for name in expected)
+    # The child: every phase, in order, one line each, from a direct calculation.
+    scratch = tmp_path / 'scratch'
+    reconciled(sample, chain, scratch)
+    lines = [json.loads(line) for line in (scratch / sample.CHILD_PHASES).read_text().splitlines()]
+    assert [line['phase'] for line in lines] == expected
+    assert all(set(line) == {'phase', 'at'} for line in lines)
+    times = [line['at'] for line in lines]
+    assert times == sorted(times)
+    # The parent: the fixture's child runs in about 2 s, so it polls every 5 ms here. A phase
+    # shorter than a poll may be missing, so only the phases that took at least 10 polls in the
+    # direct calculation must be there. On 2026-11-28 only `selected_mapping` took 0.1 s or more.
+    poll = 0.005
+    long = {line['phase'] for line, end in zip(lines, times[1:]) if end - line['at'] >= 10 * poll}
+    assert long
+    monkeypatch.setattr(
+        sample, 'supervise', functools.partial(sample.supervisor.supervise, poll_seconds=poll)
+    )
+    control = tmp_path / 'controls' / 'stage26_test_r1'
+    assert run_on_chain(sample, chain, control) == 0
+    result = json.loads((control / 'result.json').read_text())
+    profile = result['phases_profile']
+    assert long <= set(profile) <= set(expected), sorted(long - set(profile))
+    assert all(set(p) == {'seconds', 'max_footprint_bytes'} for p in profile.values())
+    assert all(p['seconds'] >= 0 and p['max_footprint_bytes'] > 0 for p in profile.values())
+    assert max(p['max_footprint_bytes'] for p in profile.values()) <= result['max_footprint_bytes']
+    assert sample.value_leaks(result) == []

@@ -81,6 +81,10 @@ SLOW_TESTS = frozenset({
     'test_command_exits_0_on_the_fixture_and_leaves_no_scratch',
     'tests/test_acs_targets_sampled_reconciliation.py::'
     'test_running_child_is_visible_to_the_host_pgrep',
+    # Task 5b needs the same `chain` (453 s of setup in a serial run on 2026-11-28). Its call
+    # takes 2.8 s: the sampled calculation directly, then once more under the parent.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_child_marks_each_phase_and_the_parent_profiles_them',
 })
 
 

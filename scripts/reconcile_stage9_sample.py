@@ -20,7 +20,7 @@ import shutil
 import sys
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib.metadata import distributions
 from pathlib import Path
 from typing import Annotated, NamedTuple
@@ -75,6 +75,11 @@ REASONS = (
 CHILD_BODY = 'child-body.json'
 CHILD_VALUES = 'child-values.json'
 CHILD_REFUSAL = 'child-refusal.json'
+# The child's phase markers, also in scratch: one line at the start of each phase, which the
+# parent reads while the child runs.
+CHILD_PHASES = supervisor.PHASE_FILE
+# A product step's phase name starts with this many hex digits of the product ID.
+SHORT_ID = 8
 # The reasons that a child may report. The parent owns every other check.
 CHILD_REASONS = frozenset({'products', 'product_mapping', 'input'})
 # The allocated-to-observed match of `reconcile_stage9.calculate`, where it is a local tuple.
@@ -100,7 +105,8 @@ COMPARISON_KEYS = {
     'targets': tuple(n for n in reconcile_stage9.TARGET_KEYS if n != 'se_method'),
     'allocation_residuals': tuple(reconcile_stage9.KEYS['allocation_residuals']),
 }
-# The only numbers that `result.json` may hold outside `NUMERIC_SECTIONS`.
+# The only numbers that `result.json` may hold outside `NUMERIC_SECTIONS` and the leaves of
+# `phases_profile`.
 NUMERIC_FIELDS = frozenset({
     'seed',
     'k',
@@ -114,6 +120,8 @@ NUMERIC_FIELDS = frozenset({
     'replicate',
 })
 NUMERIC_SECTIONS = frozenset({'rows_compared', 'phases', 'finalize_seconds'})
+# The fields of each phase in `phases_profile`, the only numbers allowed under it.
+PROFILE_FIELDS = frozenset({'seconds', 'max_footprint_bytes'})
 DECIMAL_TEXT = re.compile(r'-?[0-9]+(\.[0-9]+)?')
 app = typer.Typer(pretty_exceptions_show_locals=False)
 
@@ -142,10 +150,13 @@ def refuse(
     *,
     wall_seconds: float,
     max_footprint_bytes: int,
+    phases_profile: dict | None = None,
 ) -> int:
     '''Print the fixed line and leave the one refused `result.json`; return exit code 2.
 
-    A `control_dir` refusal writes nothing, because the directory is not ours.
+    A `control_dir` refusal writes nothing, because the directory is not ours. The result has
+    the five keys of the refusal rule, plus `phases_profile` when the parent saw the child in at
+    least one phase and the profile holds no value.
     '''
     if error.reason != 'control_dir':
         result = {
@@ -155,10 +166,50 @@ def refuse(
             'wall_seconds': wall_seconds,
             'max_footprint_bytes': max_footprint_bytes,
         }
+        if phases_profile and not value_leaks({'phases_profile': phases_profile}):
+            result['phases_profile'] = phases_profile
         with (control_dir / 'result.json').open('x', encoding='utf-8') as stream:
             stream.write(json.dumps(result, sort_keys=True, indent=2, allow_nan=False) + '\n')
     typer.echo(diagnostic(error, run_id), err=True)
     return 2
+
+
+def no_mark(name: str) -> None:
+    '''The phase marker of a call outside the child: it marks nothing.'''
+
+
+def phase_marker(scratch: Path) -> Callable[[str], None]:
+    '''Return `mark(name)`, which appends the phase `name` and the time to the marker file.
+
+    Each line is written and closed at once, so the parent can read it while the child runs.
+    The child marks phases, never rows, so this costs nothing measurable.
+    '''
+    file = Path(scratch) / CHILD_PHASES
+
+    def mark(name: str) -> None:
+        with file.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps({'phase': name, 'at': time.monotonic()}) + '\n')
+
+    return mark
+
+
+def product_phase(product_id: str, step: str) -> str:
+    '''A product step's phase name: `SHORT_ID` hex digits of the product ID, then the step.'''
+    return f'{product_id[:SHORT_ID]}:{step}'
+
+
+def phase_profile(phases: Sequence[supervisor.Phase]) -> dict[str, dict]:
+    '''For each phase seen, the seconds from its first to its last sample and its largest sample.
+
+    The JSON writers sort keys, so `result.json` lists the phases by name, not in their order.
+    '''
+    return {
+        p.name: {
+            'seconds': p.last_seen - p.first_seen,
+            'max_footprint_bytes': p.max_footprint_bytes,
+        }
+        for p in phases
+    }
 
 
 def software_check(recorded: dict[str, dict], checkout_root: Path) -> list[str]:
@@ -374,17 +425,24 @@ def core_only(mapping_inputs: dict) -> dict:
 
 
 def prepare_core(
-    data_dir: Path, mapping: Path, mapping_inputs: dict, scratch: Path
+    data_dir: Path,
+    mapping: Path,
+    mapping_inputs: dict,
+    scratch: Path,
+    *,
+    mark: Callable[[str], None] = no_mark,
 ) -> tuple[tuple, dict]:
     '''Prepare the core source with every existing check, then scan a Parquet copy of it.
 
     The joined core frame is a horizontal concat, so a later filter reaches neither of its
     scans. It is sunk once to `scratch / 'core.parquet'`, a person-level copy that stays in
-    scratch.
+    scratch. `mark` starts the phases `prepare_core:sources` and `prepare_core:sink`.
     '''
+    mark('prepare_core:sources')
     core, summaries = estimates.prepare_sources(
         data_dir, mapping, core_only(mapping_inputs), scratch
     )
+    mark('prepare_core:sink')
     materialized = scratch / 'core.parquet'
     core[0].sink_parquet(materialized)
     return (pl.scan_parquet(materialized), *core[1:]), summaries
@@ -549,15 +607,18 @@ def product_subset(
     nodes,
     counties,
     factors,
+    mark: Callable[[str], None] = no_mark,
 ) -> Subset:
     '''Recompute one product on its sampled groups.
 
     An allocated product allocates whole origins: every work PUMA with a positive factor into a
     sampled group, which is the `unit_a` of the observed product it allocates. Its census holds
     the destinations of every observed origin with eligible persons. Only `allocated_msa` has
-    residual rows. A native product has no origins.
+    residual rows. A native product has no origins. `mark` starts the product's phases
+    `native_subset` and, for an allocated product, `allocated_subset`.
     '''
     view = product['view']
+    mark(product_phase(product['product_id'], 'native_subset'))
     if view not in ALLOCATED_VIEWS:
         cells, coverage, census = native_subset(base, core, product, nodes, codes, usable, groups)
         return Subset(cells, coverage, census, [], set())
@@ -571,6 +632,7 @@ def product_subset(
         usable,
         {Group(ORIGIN_TYPE, origin) for origin in origins},
     )
+    mark(product_phase(product['product_id'], 'allocated_subset'))
     cells, residuals = allocated_subset(native, product, factors, counties, groups, origins)
     census = allocated_census(observed_census, view, factors, counties)
     return Subset(cells, {}, census, residuals, origins)
@@ -766,20 +828,26 @@ def compare_product(
     selector: dict,
     r5_directory: Path,
     context: dict,
+    mark: Callable[[str], None] = no_mark,
 ) -> tuple[dict, dict]:
     '''Recompute one product's sampled groups and add its census and row differences to `found`.
 
     Each group is finalized and compared on its own, so its finalize time is measured alone.
-    Return the product's record and its phase times.
+    Return the product's record and its phase times. `mark` starts the product's phases:
+    those of `product_subset`, then `read_r5`, then `compare`, which holds the census, the
+    residuals and each group's expected rows and their comparison. The last two alternate from
+    group to group, so they share one phase.
     '''
     product_id, view = product['product_id'], product['view']
     groups = {s.group for s in sampled}
     started = time.monotonic()
-    subset = product_subset(product, groups, registry, **context)
+    subset = product_subset(product, groups, registry, mark=mark, **context)
     calculated = time.monotonic()
     origins = subset.origins if view == 'allocated_msa' else None
+    mark(product_phase(product_id, 'read_r5'))
     r5 = read_r5_rows(r5_directory, product, groups, selector, origins)
     read = time.monotonic()
+    mark(product_phase(product_id, 'compare'))
     for mismatch in census_mismatches(product_id, subset.census, r5_census):
         found.add(
             mismatch, mismatch['kind'] == 'extra_in_r5', mismatch['kind'] == 'missing_in_r5'
@@ -869,11 +937,13 @@ def calculate_and_compare(
 
     It runs no identity check and writes only under `scratch`. Unknown or no product IDs refuse
     before any read. A failed check of the existing calculation, such as a conservation check of
-    the sampled allocation, raises `ValueError`, which propagates.
+    the sampled allocation, raises `ValueError`, which propagates. At the start of each phase it
+    appends a line to `scratch / CHILD_PHASES`, from which the parent profiles the phases.
     '''
     registry = estimates.products()
     selector = target_selector(registry)
     scope = product_scope(registry, products)
+    mark = phase_marker(scratch)
     phases = {}
     clock = time.monotonic()
 
@@ -883,21 +953,25 @@ def calculate_and_compare(
         phases[name] = now - clock
         clock = now
 
+    mark('selected_mapping')
     mapping, mapping_inputs, *_ = io.selected_mapping(
         data_dir, mapping_run, mapping_outputs_sha256, request
     )
     lap('selected_mapping')
-    core, _ = prepare_core(data_dir, mapping, mapping_inputs, scratch)
+    core, _ = prepare_core(data_dir, mapping, mapping_inputs, scratch, mark=mark)
     base, codes, usable = estimates.semantic_frame(core)
     lap('prepare_core')
+    mark('reference_facts')
     nodes, counties, factors, _, _ = reconcile_stage9.reference_facts(
         data_dir, {'request': request}, mapping
     )
     lap('reference_facts')
+    mark('sample:group_summary')
     summary = group_summary(
         pl.scan_parquet(r5_directory / 'target_support.parquet'),
         [p['product_id'] for p in scope],
     )
+    mark('sample:draw')
     drawn = draw_sample(summary, seed=seed, k=k)
     # The summary holds each product's distinct pairs, so it is r5's census too.
     r5_census = defaultdict(set)
@@ -929,6 +1003,7 @@ def calculate_and_compare(
             selector=selector,
             r5_directory=r5_directory,
             context=context,
+            mark=mark,
         )
     body = {
         'status': 'equal' if found.count == 0 else 'unequal',
@@ -946,10 +1021,11 @@ def calculate_and_compare(
 def value_leaks(result: dict) -> list[str]:
     '''Return the dotted paths of the leaves of `result` that may hold a value.
 
-    A number may sit only in a field named in `NUMERIC_FIELDS`, or anywhere under
-    `rows_compared`, `phases` or `finalize_seconds`. A string that reads as a decimal number is
-    a leak anywhere, because exact sums are strings. A boolean is not a number here. List items
-    are named by their position.
+    A number may sit only in a field named in `NUMERIC_FIELDS`, at a `PROFILE_FIELDS` leaf of
+    a phase in the top-level `phases_profile`, or anywhere under `rows_compared`, `phases` or
+    `finalize_seconds`. A string that reads as a decimal number is a leak anywhere, because
+    exact sums are strings. A boolean is not a number here. List items are named by their
+    position.
     '''
     leaks = []
 
@@ -963,7 +1039,9 @@ def value_leaks(result: dict) -> list[str]:
         elif isinstance(value, bool):
             return
         elif isinstance(value, (int, float)):
-            if not (path and path[-1] in NUMERIC_FIELDS) and NUMERIC_SECTIONS.isdisjoint(path):
+            named = bool(path) and path[-1] in NUMERIC_FIELDS
+            profiled = len(path) == 3 and path[0] == 'phases_profile' and path[2] in PROFILE_FIELDS
+            if not (named or profiled) and NUMERIC_SECTIONS.isdisjoint(path):
                 leaks.append('.'.join(path))
         elif isinstance(value, str) and DECIMAL_TEXT.fullmatch(value):
             leaks.append('.'.join(path))
@@ -1143,7 +1221,8 @@ def run(
     and `mismatch-values.json`. A `control_dir` refusal writes nothing. Every later refusal
     leaves only the refused `result.json`, and scratch is removed on every exit. A stop signal
     before the outputs is refused as `interrupted`, any other failure as `input`. Stop signals
-    are caught on the main thread only.
+    are caught on the main thread only. Once the child has run, the result and any refusal
+    carry the profile of the phases the parent saw it in (`phase_profile`).
     '''
     started = time.monotonic()
     data_dir, control_dir = Path(data_dir), Path(control_dir)
@@ -1153,7 +1232,7 @@ def run(
         return refuse(control_dir, error, run_id, wall_seconds=0.0, max_footprint_bytes=0)
     scratch = scratch_for(control_dir)
     stops = supervisor.StopSignals()
-    footprint = None
+    footprint = profile = None
     with supervisor.stop_signals(stops):
         try:
             try:
@@ -1186,6 +1265,7 @@ def run(
                     wall_limit_seconds=wall_limit_seconds - (identified - started),
                 )
                 footprint = outcome.max_footprint_bytes
+                profile = phase_profile(outcome.phases)
                 body, values = child_outputs(scratch, outcome, control_dir)
                 calculated = time.monotonic()
                 post = post_checks(
@@ -1203,6 +1283,7 @@ def run(
                     'identity': identity,
                     'post_checks': post,
                     'phases': phases,
+                    'phases_profile': profile,
                     'wall_seconds': finished - started,
                     'max_footprint_bytes': footprint,
                 }
@@ -1218,6 +1299,7 @@ def run(
                 run_id,
                 wall_seconds=time.monotonic() - started,
                 max_footprint_bytes=peak_footprint_bytes() if footprint is None else footprint,
+                phases_profile=profile,
             )
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -1278,6 +1360,9 @@ def child(
     products: Annotated[str | None, typer.Option('--products')] = None,
 ) -> None:
     '''Calculate and compare under the parent's supervision; write only the child files.
+
+    The child files are the body, the values or the refusal, and the phase markers that
+    `calculate_and_compare` appends.
 
     A refusal, or any other failure, becomes `child-refusal.json` with its reason (`input` for
     an unexplained one) and exit 2. Nothing goes to stderr: the parent owns every diagnostic.
