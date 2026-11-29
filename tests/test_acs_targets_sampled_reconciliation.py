@@ -4,6 +4,7 @@ import ast
 import functools
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -133,9 +134,15 @@ def test_identity_checks_pass_on_the_fixture(chain, sample):
     assert set(record['environment']) == {'python_matches', 'distributions_differing'}
 
 
+CONTROL_NUMBERS = itertools.count(1)
+
+
 def chain_control(chain):
     # A control directory must lie under the data directory, outside `raw` and the targets.
-    return chain['data_dir'] / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
+    # The chain is shared by the module, and a control directory is never reused, so each call
+    # takes a new name.
+    name = f'stage26_test_r{next(CONTROL_NUMBERS)}'
+    return chain['data_dir'] / 'derived' / 'acs' / 'target-controls' / name
 
 
 def run_cli(sample, cli_runner, chain, tmp_path, *, pin=None, mapping_pin=None, request=None):
