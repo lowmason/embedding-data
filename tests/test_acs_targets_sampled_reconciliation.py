@@ -1324,12 +1324,45 @@ def test_zero_person_support_row_expects_size_gate_pending(sample):
 
 def test_zero_person_ruling_closes_the_flag_mismatch_on_a_hand_made_pair(sample):
     keys = sample.COMPARISON_KEYS['target_support']
-    r5 = [support_row(n_unweighted=0, flags=['size_gate_pending'])]
-    raw = [support_row(n_unweighted=0, flags=[])]
-    before = sample.compare_table('target_support', 'p', r5, raw, keys)[0]
-    assert [m['field'] for m in before] == ['flags']
-    ruled = sample.expect_size_gate_on_empty_cells(raw)
-    assert sample.compare_table('target_support', 'p', r5, ruled, keys)[0] == []
+    for kind in ('denominator_status', 'cell'):
+        r5 = [support_row(record_kind=kind, n_unweighted=0, flags=['size_gate_pending'])]
+        raw = [support_row(record_kind=kind, n_unweighted=0, flags=[])]
+        before = sample.compare_table('target_support', 'p', r5, raw, keys)[0]
+        assert [m['field'] for m in before] == ['flags']
+        ruled = sample.expect_size_gate_on_empty_cells(raw)
+        assert sample.compare_table('target_support', 'p', r5, ruled, keys)[0] == []
+
+
+def test_expected_rows_flags_the_zero_person_year_and_only_that_year(sample):
+    estimates = sample.estimates
+    product = {
+        'product_id': 'p',
+        'view': 'observed',
+        'family': 'area_mix',
+        'sample_set': 'annual-core-2023-2024',
+        'vintage': 'v',
+        'base_universe': 'civilian_employed',
+        'evidence_policy': 'strict',
+        'pool_divisor': 2,
+        'years': [2023, 2024],
+    }
+    unit = ('work_migration_puma', 'a', 'residence_county', 'b')
+
+    def fact(n, mass, flags):
+        weights = [Decimal(mass)] * len(estimates.WEIGHTS)
+        return {'weights': weights, 'n': n, 'fraction': 0.0, 'flags': set(flags)}
+
+    cells = {
+        (*unit, 0): fact(3, 10, ['q_flag']),
+        (*unit, 2023): fact(3, 10, ['q_flag']),
+        (*unit, 2024): estimates.zero(),
+    }
+    rows = sample.expected_rows(cells, {}, product)['target_support']
+    by_year = {row['component_year']: row for row in rows if row['measure'] == 'forward_share'}
+    assert by_year[2024]['n_unweighted'] == 0
+    assert by_year[2024]['flags'] == ['size_gate_pending']
+    assert by_year[2023]['flags'] == ['q_flag']
+    assert by_year[0]['flags'] == ['q_flag']
 
 
 def test_compare_table_tolerances_duplicates_and_target_names(sample):
