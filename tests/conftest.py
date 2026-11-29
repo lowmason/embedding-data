@@ -47,6 +47,48 @@ SLOW_TESTS = frozenset({
     'tests/test_stage9_guard.py::test_dry_run_guarded_build_and_verify',
     'tests/test_stage9_guard.py::test_dry_run_soft_stop_leaves_no_scratch',
     'tests/test_stage9_guard.py::test_dry_run_hard_stop_leaves_only_sigkill_paths',
+    # Stage 26 sampled reconciliation: the module-scoped `chain` fixture builds the synthetic
+    # V12 chain with the first and replay Stage 9 builds. 453 s of setup (charged to the first
+    # test that asks for it) in a serial run on 2026-11-28; each test below needs it.
+    'tests/test_acs_targets_sampled_reconciliation.py::test_identity_checks_pass_on_the_fixture',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_identity_refusals_exit_2_before_calculation',
+    'tests/test_acs_targets_sampled_reconciliation.py::test_changed_software_is_refused',
+    # Task 3 tests need the same `chain` (470 s of setup in a serial run on 2026-11-28). Their
+    # calls take under 2 s each, and the module-scoped full independent calculation takes 2.7 s.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_core_only_keeps_core_and_refuses_without_it',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_materialized_core_equals_the_joined_frame',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_sampled_rows_equal_the_full_independent_calculation',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_census_equals_the_full_calculation_group_keys',
+    # Task 4 tests need the same `chain` (452 s of setup in a serial run on 2026-11-28). Each
+    # call runs the whole sampled calculation and comparison on the fixture in about 1.2 s.
+    'tests/test_acs_targets_sampled_reconciliation.py::test_fixture_reconciles_equal',
+    'tests/test_acs_targets_sampled_reconciliation.py::test_mutation_is_named_by_field',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_removed_group_is_caught_by_the_census',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_result_holds_no_value_and_values_file_holds_both',
+    # Task 5 tests need the same `chain` (453 s of setup in a serial run on 2026-11-28). The
+    # command and pgrep calls run the supervised reconciliation in about 2.3 s each. The
+    # supervisor, parent and child tests without the chain take under 1 s and are not listed.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_limit_stop_removes_scratch_and_records_refusal',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_command_exits_0_on_the_fixture_and_leaves_no_scratch',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_running_child_is_visible_to_the_host_pgrep',
+    # Task 5b needs the same `chain` (453 s of setup in a serial run on 2026-11-28). Its call
+    # takes 2.8 s: the sampled calculation directly, then once more under the parent.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_child_marks_each_phase_and_the_parent_profiles_them',
+    # The one-group-at-a-time test needs the same `chain` (about 450 s of setup in a serial run
+    # on 2026-11-29). Its own call reads r5 once per sampled group on the fixture, in seconds.
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_r5_rows_are_read_one_sampled_group_at_a_time',
 })
 
 

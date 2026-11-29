@@ -1,0 +1,9 @@
+{
+  "codes_outputs_sha256": "15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a",
+  "codes_run": "stage4_v11_20261013_r2",
+  "geography_outputs_sha256": "5584b122d45a3617e731f7179d53e9625eb67fd15515d0cd7a5dab366132290d",
+  "geography_run": "stage5_geography_20261014",
+  "ipums_outputs_sha256": "db129a788daa312408f793df1b94fa3f211190a5541fc17ae87b96e84df913dc",
+  "ipums_references_receipt_sha256": "3163968dde603ba53f807976dd09b9e40d73235a98c6f36e4e02c67ec4239c9c",
+  "ipums_run": "stage7_ipums_verification_20261015_r2"
+}
