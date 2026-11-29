@@ -54,6 +54,7 @@
       (`src/embedding_data/osha_benchmark_download.py`; final review Minor). Size: quick-fix.
       Done when: `is_recorded` calls `entry_for` and catches `KeyError`, or the lookup lives
       in `manifest.py`.
+      → acknowledged 2026-11-29 (feat/stage-26-sampled-reconciliation): out of scope, minor
 - [ ] `check_appendable` and its tests (re-review Minors, `src/embedding_data/manifest.py`):
       the parameter is typed `Iterable` but iterated once, so a generator passed to both
       `check_appendable` and `append_entries` leaves `append_entries` writing nothing; called on
@@ -65,6 +66,7 @@
       rename. Size: quick-fix. Done when: the parameter is a `Sequence` (or returns early on
       empty input), the assertion names the patched error, a unit test exists, and the docs
       state the order.
+      → acknowledged 2026-11-29 (feat/stage-26-sampled-reconciliation): out of scope, minor
 - [ ] `ipums_delivery.deliver` rename re-check (re-review note): the final-directory check runs
       before a wait that can last hours, so an empty `<name>/` created in the meantime would
       be replaced silently by `staging.rename`. Extract numbers are unique, so only manual
@@ -73,6 +75,7 @@
 - [ ] Malformed `--start` (Task 4 review Minor): `cps --start abc` raises a raw `ValueError`
       from `parse_month` in `src/embedding_data/cps_benchmark_extract.py`, before the key is
       read. Size: quick-fix. Done when: it exits 2 with a `typer.BadParameter` message.
+      → acknowledged 2026-11-29 (feat/stage-26-sampled-reconciliation): out of scope, minor
 - [ ] `retrieved_at` is the download's completion time (Task 5 review Minor): for the 475 MB
       OSHA file and the IPUMS `.csv.gz`, `datetime.now(UTC)` is taken after the download
       returns, so the manifest records when the file arrived, not when retrieval began. Size:
@@ -82,6 +85,7 @@
       `ipums_delivery.py` have one blank line where PEP 8 wants two before the first top-level
       definition; ruff's selected rules do not flag it. Size: quick-fix. Done when: both files
       have two blank lines there.
+      → acknowledged 2026-11-29 (feat/stage-26-sampled-reconciliation): out of scope, minor
 
 ## 2-ita-300a-summaries — 2026-10-13
 - [x] Industry half of the R2.9 filing-rule flag (plan D2, P8): `flag_below_filing_size`
@@ -124,6 +128,7 @@
       `tests/test_ita_summary.py`, `tests/test_ita_catalog.py`,
       `tests/test_manifest.py`, `tests/test_osha_benchmark_download.py`. Size: quick-fix.
       Done when: each gap has a test or a recorded decision to accept it.
+      → acknowledged 2026-11-29 (feat/stage-26-sampled-reconciliation): out of scope, minor
 
 ## 7-ipums-extract-verification — 2026-10-15
 - [x] Clarify the 2026 ASEC industry code `9890` before Stage 11 mapping. The
