@@ -308,24 +308,47 @@ def scratch_for(control_dir: Path) -> Path:
 
 
 def confined(control_dir: Path, data_dir: Path) -> bool:
-    '''Whether the control directory is under `data_dir`, outside its immutable trees.'''
-    data = data_dir.resolve()
-    control = control_dir.resolve()
-    if control == data or data not in control.parents:
-        return False
-    return not any(
-        root == control or root in control.parents
-        for root in (data / 'derived' / 'acs' / 'targets', data / 'raw')
-    )
+    '''Whether the control directory is strictly inside `data_dir/derived/acs/target-controls`.'''
+    root = data_dir.resolve() / 'derived' / 'acs' / 'target-controls'
+    return root in control_dir.resolve().parents
+
+
+def make_parents(control_dir: Path) -> list[Path]:
+    '''Create the missing parents of the control directory, topmost first.
+
+    Return the directories this call made. A parent that another process made first is not ours.
+    On a failure, remove the ones made here and raise `OSError`.
+    '''
+    made: list[Path] = []
+    for path in reversed([p for p in control_dir.parents if not p.exists()]):
+        try:
+            path.mkdir()
+        except FileExistsError:
+            continue
+        except OSError:
+            remove_all(made)
+            raise
+        made.append(path)
+    return made
+
+
+def remove_all(made: list[Path]) -> None:
+    '''Remove the empty directories made here, deepest first, and stop at the first failure.'''
+    for path in reversed(made):
+        try:
+            path.rmdir()
+        except OSError:
+            break
 
 
 def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
     '''Create the control directory and its scratch directory exclusively.
 
     Refuse an existing path, a symlink at or above the control directory (below `data_dir`, when
-    given), an existing scratch directory, and (with `data_dir`) a control directory outside
-    `data_dir` or inside its `derived/acs/targets` or `raw` trees. A failing `mkdir` is a refusal
-    too. A refusal changes nothing that existed and leaves nothing it created.
+    given), an existing scratch directory, and (with `data_dir`) a control directory that is not
+    inside `data_dir/derived/acs/target-controls`. A failing `mkdir` is a refusal too. A refusal
+    changes nothing that existed and removes the directories this call made, except a control
+    directory that another process made first.
     '''
     control_dir = Path(control_dir)
     scratch = scratch_for(control_dir)
@@ -339,23 +362,19 @@ def new_control_dir(control_dir: Path, data_dir: Path | None = None) -> Path:
             raise Refusal('control_dir', control_dir)
     if control_dir.exists() or scratch.exists() or scratch.is_symlink():
         raise Refusal('control_dir', control_dir)
-    missing = [p for p in (control_dir, *control_dir.parents) if not p.exists()]
+    made: list[Path] = []
     try:
-        control_dir.mkdir(parents=True)
+        made = make_parents(control_dir)
+        control_dir.mkdir()
+    except FileExistsError:
+        raise Refusal('control_dir', control_dir) from None
     except OSError:
-        # A control directory that another process made stays, with its parents. Otherwise
-        # remove the empty parents made here, deepest first.
-        if not control_dir.exists():
-            for path in missing[1:]:
-                try:
-                    path.rmdir()
-                except OSError:
-                    break
+        remove_all(made)
         raise Refusal('control_dir', control_dir) from None
     try:
         scratch.mkdir()
     except OSError:
-        control_dir.rmdir()
+        remove_all([*made, control_dir])
         raise Refusal('control_dir', control_dir) from None
     return control_dir
 

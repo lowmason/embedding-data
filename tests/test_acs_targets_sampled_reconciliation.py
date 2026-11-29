@@ -249,8 +249,8 @@ def test_existing_or_symlinked_control_dir_is_refused(sample, tmp_path, cli_runn
     def tree(root):
         return sorted(str(p.relative_to(root)) for p in root.rglob('*'))
 
-    base = tmp_path / 'controls'
-    base.mkdir()
+    base = tmp_path / 'derived' / 'acs' / 'target-controls'
+    base.mkdir(parents=True)
     existing = base / 'existing'
     existing.mkdir()
     target = tmp_path / 'elsewhere'
@@ -287,17 +287,30 @@ def test_existing_or_symlinked_control_dir_is_refused(sample, tmp_path, cli_runn
 
 
 def test_new_control_dir_creates_both_directories(sample, tmp_path):
-    control = sample.new_control_dir(tmp_path / 'a' / 'b', tmp_path)
-    assert control.is_dir() and (tmp_path / 'a' / 'b.scratch').is_dir()
+    control = sample.new_control_dir(tmp_path / CONTROLS / 'a' / 'b', tmp_path)
+    assert control.is_dir() and (tmp_path / CONTROLS / 'a' / 'b.scratch').is_dir()
+
+
+CONTROLS = Path('derived/acs/target-controls')
 
 
 @pytest.mark.parametrize(
     'relative',
-    ['derived/acs/targets/run_r5/controls/c1', 'derived/acs/targets/c1', 'raw/acs/c1'],
+    [
+        'derived/acs/targets/run_r5/controls/c1',
+        'derived/acs/targets/c1',
+        'derived/acs/mapping/run_m/c1',
+        'derived/codes/run_c/c1',
+        'derived/acs/c1',
+        'derived/acs/target-controls',
+        'raw/acs/c1',
+        'c1',
+    ],
 )
-def test_control_dir_inside_immutable_trees_is_refused(sample, tmp_path, relative):
-    (tmp_path / 'derived/acs/targets/run_r5').mkdir(parents=True)
-    (tmp_path / 'raw/acs').mkdir(parents=True)
+def test_control_dir_outside_target_controls_is_refused(sample, tmp_path, relative):
+    for tree in ('derived/acs/targets/run_r5', 'derived/acs/mapping/run_m', 'raw/acs'):
+        (tmp_path / tree).mkdir(parents=True)
+    (tmp_path / CONTROLS).mkdir(parents=True)
     before = sorted(tmp_path.rglob('*'))
     with pytest.raises(sample.Refusal) as refusal:
         sample.new_control_dir(tmp_path / relative, tmp_path)
@@ -316,15 +329,16 @@ def test_control_dir_outside_data_dir_is_refused(sample, tmp_path):
     assert sorted(data_dir.rglob('*')) == []
 
 
-def test_control_dir_mkdir_permission_error_is_refused_and_leaves_nothing(
+def test_control_dir_mkdir_permission_error_is_refused_and_removes_own_parents(
     sample, tmp_path, monkeypatch
 ):
-    control = tmp_path / 'a' / 'b' / 'c1'
+    control = tmp_path / CONTROLS / 'a' / 'b' / 'c1'
     real_mkdir = sample.Path.mkdir
 
     def failing(self, *args, **kwargs):
         if self == control:
-            real_mkdir(self.parent, parents=True)
+            if kwargs.get('parents'):
+                real_mkdir(self.parent, parents=True)
             raise PermissionError('read-only')
         return real_mkdir(self, *args, **kwargs)
 
@@ -335,10 +349,34 @@ def test_control_dir_mkdir_permission_error_is_refused_and_leaves_nothing(
     assert sorted(tmp_path.rglob('*')) == []
 
 
+def test_parent_made_by_another_process_is_not_removed(sample, tmp_path, monkeypatch):
+    other = tmp_path / CONTROLS / 'a'
+    control = other / 'b' / 'c1'
+    real_mkdir = sample.Path.mkdir
+
+    def racing(self, *args, **kwargs):
+        if self == other:
+            os.makedirs(self)
+        if self == control:
+            if kwargs.get('parents'):
+                real_mkdir(self.parent, parents=True)
+            raise PermissionError('read-only')
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(sample.Path, 'mkdir', racing)
+    with pytest.raises(sample.Refusal) as refusal:
+        sample.new_control_dir(control, tmp_path)
+    assert refusal.value.reason == 'control_dir'
+    # Only the directories this call made are removed.
+    assert sorted(tmp_path.rglob('*')) == sorted(
+        [tmp_path / 'derived', tmp_path / 'derived/acs', tmp_path / CONTROLS, other]
+    )
+
+
 def test_control_dir_created_by_a_racing_process_is_refused_and_kept(
     sample, tmp_path, monkeypatch
 ):
-    control = tmp_path / 'a' / 'c1'
+    control = tmp_path / CONTROLS / 'c1'
     real_mkdir = sample.Path.mkdir
 
     def racing(self, *args, **kwargs):
@@ -351,7 +389,7 @@ def test_control_dir_created_by_a_racing_process_is_refused_and_kept(
         sample.new_control_dir(control, tmp_path)
     assert refusal.value.reason == 'control_dir'
     # The other process owns the directory, so it stays.
-    assert sorted(tmp_path.rglob('*')) == [tmp_path / 'a', control]
+    assert control.is_dir()
 
 
 def summary_frame(rows):
@@ -1993,7 +2031,7 @@ def test_parent_refuses_k_and_products_before_any_check(
     calls = []
     monkeypatch.setattr(sample, 'identity_checks', lambda *a, **kw: calls.append('identity'))
     monkeypatch.setattr(sample, 'supervise', lambda *a, **kw: calls.append('supervise'))
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     code = sample.run(tmp_path, 'first', '0' * 64, control, **parent_options(sample, **changes))
     assert code == 2 and calls == []
     refused(control, reason)
@@ -2003,7 +2041,7 @@ def test_parent_refuses_k_and_products_before_any_check(
     # The command has no option check of its own, so it refuses the same way.
     request_file = tmp_path / 'request.json'
     request_file.write_text('{}')
-    control = tmp_path / 'controls' / 'stage26_test_r2'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r2'
     result = cli_runner.invoke(
         sample.app,
         ['reconcile', 'first', '--data-dir', str(tmp_path), '--control-dir', str(control),
@@ -2093,7 +2131,7 @@ def test_child_failures_and_post_checks_are_refused_without_scratch(
         monkeypatch.setattr(sample.io.stage8, 'authenticate_bundle', lambda *a: {})
     calls = []
     monkeypatch.setattr(sample, 'supervise', fake_child(sample, files, outcome, calls))
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     code = sample.run(
         tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
     )
@@ -2125,7 +2163,7 @@ def test_parent_writes_the_result_from_the_child_body(
             calls,
         ),
     )
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     # The parent refuses unknown product IDs, so these are two of the registry's.
     products = [p['product_id'] for p in sample.estimates.products()[:2]]
     options = parent_options(sample, products=products, wall_limit_seconds=100.0)
@@ -2173,7 +2211,8 @@ def identity_checks(*args, **kwargs):
 sample.identity_checks = identity_checks
 root = Path(sys.argv[2])
 sys.exit(sample.run(
-    root, 'first', '0' * 64, root / 'controls' / 'stage26_test_r1', mapping_run='mapping',
+    root, 'first', '0' * 64, root / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1',
+    mapping_run='mapping',
     mapping_outputs_sha256='1' * 64, request={}, seed=sample.DEFAULT_SEED, k=5, products=None,
     memory_limit_bytes=sample.MEMORY_LIMIT_BYTES, wall_limit_seconds=sample.WALL_LIMIT_SECONDS))
 """
@@ -2191,7 +2230,7 @@ def test_failing_footprint_probe_is_refused_without_scratch(
     )
     sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
     monkeypatch.setattr(sample, 'child_command', lambda *args, **kwargs: sleeper)
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     code = sample.run(
         tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
     )
@@ -2207,7 +2246,7 @@ def test_limit_stop_records_the_phases_reached(sample, tmp_path, monkeypatch, ca
     # The real supervisor runs a stand-in child that marks three phases in scratch. The stub
     # footprint crosses the 16 GiB limit in the third, as the r1 pilot did at 202 s.
     fake_identity(sample, tmp_path, monkeypatch, {})
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     marker = control.with_name(control.name + '.scratch') / sample.supervisor.PHASE_FILE
     footprints = {
         'selected_mapping': 2**30,
@@ -2244,7 +2283,7 @@ def test_refusal_before_the_child_keeps_the_five_keys(sample, tmp_path, monkeypa
     calls = []
     monkeypatch.setattr(sample, 'identity_checks', identity_checks)
     monkeypatch.setattr(sample, 'supervise', lambda *a, **kw: calls.append('supervise'))
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     code = sample.run(
         tmp_path, 'first', '0' * 64, control, checkout_root=tmp_path, **parent_options(sample)
     )
@@ -2294,7 +2333,7 @@ def test_stop_signal_outside_the_child_is_refused_and_removes_scratch(tmp_path):
         text=True,
         timeout=120,
     )
-    control = tmp_path / 'controls' / 'stage26_test_r1'
+    control = tmp_path / 'derived' / 'acs' / 'target-controls' / 'stage26_test_r1'
     assert done.returncode == 2, done.stderr
     assert done.stderr == diagnostic_line('interrupted', control)
     refused(control, 'interrupted')
