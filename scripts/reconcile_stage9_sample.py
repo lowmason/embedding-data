@@ -1,18 +1,22 @@
 '''Stage 26 sampled reconciliation of the r5 ACS targets; independent of `embedding_data`.
 
 This module holds the constants, the refusal rule, the identity checks, the sample draw, the
-subset calculation, the group census and the CLI shell. It loads the Stage 9 reconciliation
-scripts as siblings, and none of them imports a production module.
+subset calculation, the group census, the comparison with r5, the result files and the CLI
+shell. It loads the Stage 9 reconciliation scripts as siblings, and none of them imports a
+production module.
 '''
 
 import copy
 import hashlib
 import importlib.util
 import json
+import math
 import platform
+import re
 import resource
 import shutil
 import time
+from collections import defaultdict
 from collections.abc import Sequence
 from importlib.metadata import distributions
 from pathlib import Path
@@ -71,6 +75,32 @@ COMPARISON_FIELDS = (
 )
 AGGREGATE_COLUMNS = (*estimates.PAIR, 'YEAR', *estimates.WEIGHTS, '_flags')
 ALLOCATED_VIEWS = ('allocated_county', 'allocated_msa')
+# The observed `unit_a` type of the products that the allocated products allocate.
+ORIGIN_TYPE = 'work_migration_puma'
+PRODUCT_COUNT = 50
+# The keys of `reconcile_stage9.reconcile`. Targets drop `se_method`, so a change of it is a
+# `value` mismatch.
+COMPARISON_KEYS = {
+    'target_support': tuple(reconcile_stage9.KEYS['target_support']),
+    'replicate_estimates': tuple(reconcile_stage9.KEYS['replicate_estimates']),
+    'targets': tuple(n for n in reconcile_stage9.TARGET_KEYS if n != 'se_method'),
+    'allocation_residuals': tuple(reconcile_stage9.KEYS['allocation_residuals']),
+}
+# The only numbers that `result.json` may hold outside `NUMERIC_SECTIONS`.
+NUMERIC_FIELDS = frozenset({
+    'seed',
+    'k',
+    'mismatch_count',
+    'census_size_independent',
+    'census_size_r5',
+    'wall_seconds',
+    'max_footprint_bytes',
+    'software_files_checked',
+    'component_year',
+    'replicate',
+})
+NUMERIC_SECTIONS = frozenset({'rows_compared', 'phases', 'finalize_seconds'})
+DECIMAL_TEXT = re.compile(r'-?[0-9]+(\.[0-9]+)?')
 app = typer.Typer(pretty_exceptions_show_locals=False)
 
 
@@ -461,6 +491,474 @@ def expected_rows(cells: dict, coverage: dict, product: dict) -> dict[str, list[
     '''The independent rows of the cells, by table.'''
     support, replicates, targets = estimates.finalize(cells, coverage, product)
     return {'target_support': support, 'replicate_estimates': replicates, 'targets': targets}
+
+
+def by_group(facts: dict) -> dict[Group, dict]:
+    '''Split cells or coverage, whose keys start with the pair, into one dict for each group.'''
+    parts = defaultdict(dict)
+    for key, value in facts.items():
+        parts[Group(*key[:2])][key] = value
+    return parts
+
+
+def rows_by_group(rows: list[dict]) -> dict[Group, list[dict]]:
+    parts = defaultdict(list)
+    for row in rows:
+        parts[Group(row['unit_a_type'], row['unit_a'])].append(row)
+    return parts
+
+
+class Subset(NamedTuple):
+    '''One product's recomputed facts on its sampled groups, and its full independent census.'''
+
+    cells: dict
+    coverage: dict
+    census: set[Group]
+    residuals: list[dict]
+    origins: set[str]
+
+
+def product_subset(
+    product: dict,
+    groups: set[Group],
+    registry: list[dict],
+    *,
+    base,
+    core,
+    codes,
+    usable,
+    nodes,
+    counties,
+    factors,
+) -> Subset:
+    '''Recompute one product on its sampled groups.
+
+    An allocated product allocates whole origins: every work PUMA with a positive factor into a
+    sampled group, which is the `unit_a` of the observed product it allocates. Its census holds
+    the destinations of every observed origin with eligible persons. Only `allocated_msa` has
+    residual rows. A native product has no origins.
+    '''
+    view = product['view']
+    if view not in ALLOCATED_VIEWS:
+        cells, coverage, census = native_subset(base, core, product, nodes, codes, usable, groups)
+        return Subset(cells, coverage, census, [], set())
+    origins = origins_for(view, groups, factors, counties)
+    native, _, observed_census = native_subset(
+        base,
+        core,
+        observed_for(product, registry),
+        nodes,
+        codes,
+        usable,
+        {Group(ORIGIN_TYPE, origin) for origin in origins},
+    )
+    cells, residuals = allocated_subset(native, product, factors, counties, groups, origins)
+    census = allocated_census(observed_census, view, factors, counties)
+    return Subset(cells, {}, census, residuals, origins)
+
+
+def target_selector(registry: list[dict]) -> dict[str, tuple[str, dict[str, str]]]:
+    '''Map each product to its target table and the fields that select its rows there.
+
+    The target tables have no `product_id`, and both allocated views share one table. Refuse
+    unless the map is one-to-one across the 50 products.
+    '''
+    selector, owners = {}, set()
+    for product in registry:
+        view = product['view']
+        table = 'targets_allocated_area_mix' if view in ALLOCATED_VIEWS else 'targets_' + view
+        fields = {
+            'family': product['family'],
+            'vintage': product['vintage'],
+            'sample_set': product['sample_set'],
+            'universe': product['base_universe'] + ':' + product['evidence_policy'],
+        }
+        identity = (table, *fields.values())
+        if identity in owners or product['product_id'] in selector:
+            raise Refusal('product_mapping', Path(product['product_id']))
+        owners.add(identity)
+        selector[product['product_id']] = (table, fields)
+    if len(selector) != PRODUCT_COUNT:
+        raise Refusal('product_mapping', Path('products'))
+    return selector
+
+
+def in_sampled(frame: pl.LazyFrame, groups: set[Group]) -> pl.LazyFrame:
+    '''Plain `is_in` predicates that the Parquet scan can prune on, then the exact pair match.
+
+    The values are Python lists: Polars 2.0 deprecates `is_in` with a Series of the column's type.
+    '''
+    types = sorted({g.unit_a_type for g in groups})
+    units = sorted({g.unit_a for g in groups})
+    return in_groups(
+        frame.filter(pl.col('unit_a_type').is_in(types) & pl.col('unit_a').is_in(units)), groups
+    )
+
+
+def read_r5_rows(
+    directory: Path,
+    product: dict,
+    groups: set[Group],
+    selector: dict[str, tuple[str, dict[str, str]]],
+    origins: set[str] | None,
+) -> dict[str, list[dict]]:
+    '''Read r5's rows of one product's sampled groups, through filters the scan can prune on.
+
+    Support and replicate rows filter on `view` and `product_id`, target rows on the product's
+    selector fields, and all three on the groups. For `allocated_msa` the residual rows of the
+    origins are read too. Other tables give no rows.
+    '''
+    rows = {name: [] for name in TABLES_COMPARED}
+    if not groups:
+        return rows
+    product_id, view = product['product_id'], product['view']
+    table, fields = selector[product_id]
+
+    def scan(name):
+        return pl.scan_parquet(directory / (name + '.parquet'))
+
+    own = (pl.col('view') == view) & (pl.col('product_id') == product_id)
+    plans = {
+        'target_support': in_sampled(scan('target_support').filter(own), groups),
+        'replicate_estimates': in_sampled(scan('replicate_estimates').filter(own), groups),
+        'targets': in_sampled(
+            scan(table).filter(pl.all_horizontal([pl.col(n) == v for n, v in fields.items()])),
+            groups,
+        ),
+    }
+    if view == 'allocated_msa':
+        plans['allocation_residuals'] = scan('allocation_residuals').filter(
+            (pl.col('product_id') == product_id)
+            & pl.col('workplace_unit').is_in(sorted(origins or ()))
+        )
+    for name, frame in zip(plans, pl.collect_all(list(plans.values())), strict=True):
+        rows[name] = frame.to_dicts()
+    return rows
+
+
+def json_safe(value):
+    '''Non-finite floats become their repr, as in `reconcile_stage9.fail`, so JSON holds them.'''
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, dict):
+        return {name: json_safe(member) for name, member in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(member) for member in value]
+    return value
+
+
+class Mismatches:
+    '''Count every mismatch; keep the first `cap` (all when `cap` is None) with their values.
+
+    The value record of a kept mismatch is the mismatch plus `r5` and `independent`.
+    '''
+
+    def __init__(self, cap: int | None):
+        self.cap = cap
+        self.count = 0
+        self.kept: list[dict] = []
+        self.values: list[dict] = []
+
+    def add(self, mismatch: dict, r5, independent) -> None:
+        self.count += 1
+        if self.cap is None or len(self.kept) < self.cap:
+            self.kept.append(mismatch)
+            self.values.append(json_safe({**mismatch, 'r5': r5, 'independent': independent}))
+
+
+def compare_into(
+    found: Mismatches,
+    table: str,
+    product_id: str,
+    actual: list[dict],
+    expected: list[dict],
+    keys: Sequence[str],
+) -> int:
+    '''Add every difference between r5's rows (`actual`) and the independent rows to `found`.
+
+    A key is the full key with its null fields kept. A key held twice on either side is one
+    `duplicate_key`, and its fields are not compared. Fields compare through
+    `reconcile_stage9._field_equal` with `table` as the name and the independent row, whose
+    `view` selects the allocated tolerance. A `targets_*` table is named `targets` in the
+    records. Return the number of distinct keys compared.
+    '''
+    name = 'targets' if table.startswith('targets_') else table
+    r5, independent = defaultdict(list), defaultdict(list)
+    for rows, index in ((actual, r5), (expected, independent)):
+        for row in rows:
+            index[tuple(row[n] for n in keys)].append(row)
+    union = set(r5) | set(independent)
+
+    def mismatch(key, kind, field=None):
+        return {
+            'table': name,
+            'product_id': product_id,
+            'key': dict(zip(keys, key, strict=True)),
+            'field': field,
+            'kind': kind,
+        }
+
+    for key in sorted(union, key=reconcile_stage9.sort_key):
+        a, e = r5.get(key, []), independent.get(key, [])
+        if len(a) > 1 or len(e) > 1:
+            found.add(mismatch(key, 'duplicate_key'), a, e)
+        elif not a:
+            found.add(mismatch(key, 'missing_in_r5'), None, e[0])
+        elif not e:
+            found.add(mismatch(key, 'extra_in_r5'), a[0], None)
+        else:
+            for field in sorted(set(a[0]) | set(e[0])):
+                r5_value, value = a[0].get(field), e[0].get(field)
+                if not reconcile_stage9._field_equal(table, field, r5_value, value, e[0], False):
+                    found.add(mismatch(key, 'value', field), r5_value, value)
+    return len(union)
+
+
+def compare_table(
+    table: str, product_id: str, actual: list[dict], expected: list[dict], keys: Sequence[str]
+) -> tuple[list[dict], list[dict], int]:
+    '''Return every mismatch of one table, the value record of each, and the keys compared.'''
+    found = Mismatches(None)
+    rows = compare_into(found, table, product_id, actual, expected, keys)
+    return found.kept, found.values, rows
+
+
+def census_mismatches(product_id: str, independent: set[Group], r5: set[Group]) -> list[dict]:
+    '''Every group in one census and not in the other, in both directions.'''
+    return [
+        {
+            'table': 'census',
+            'product_id': product_id,
+            'key': {'unit_a_type': group.unit_a_type, 'unit_a': group.unit_a},
+            'field': None,
+            'kind': 'missing_in_r5' if group in independent else 'extra_in_r5',
+        }
+        for group in sorted(independent ^ r5, key=reconcile_stage9.sort_key)
+    ]
+
+
+def compare_product(
+    product: dict,
+    sampled: list[SampledGroup],
+    r5_census: set[Group],
+    found: Mismatches,
+    *,
+    registry: list[dict],
+    selector: dict,
+    r5_directory: Path,
+    context: dict,
+) -> tuple[dict, dict]:
+    '''Recompute one product's sampled groups and add its census and row differences to `found`.
+
+    Each group is finalized and compared on its own, so its finalize time is measured alone.
+    Return the product's record and its phase times.
+    '''
+    product_id, view = product['product_id'], product['view']
+    groups = {s.group for s in sampled}
+    started = time.monotonic()
+    subset = product_subset(product, groups, registry, **context)
+    calculated = time.monotonic()
+    origins = subset.origins if view == 'allocated_msa' else None
+    r5 = read_r5_rows(r5_directory, product, groups, selector, origins)
+    read = time.monotonic()
+    for mismatch in census_mismatches(product_id, subset.census, r5_census):
+        found.add(
+            mismatch, mismatch['kind'] == 'extra_in_r5', mismatch['kind'] == 'missing_in_r5'
+        )
+    tables = {
+        'target_support': 'target_support',
+        'replicate_estimates': 'replicate_estimates',
+        'targets': selector[product_id][0],
+    }
+    compared = dict.fromkeys(tables, 0)
+    if view == 'allocated_msa':
+        compared['allocation_residuals'] = compare_into(
+            found,
+            'allocation_residuals',
+            product_id,
+            r5.pop('allocation_residuals'),
+            subset.residuals,
+            COMPARISON_KEYS['allocation_residuals'],
+        )
+    r5_groups = {name: rows_by_group(r5.pop(name)) for name in tables}
+    cells, coverage = by_group(subset.cells), by_group(subset.coverage)
+    finalize_seconds = []
+    for drawn in sampled:
+        group = drawn.group
+        before = time.monotonic()
+        rows = expected_rows(cells.pop(group, {}), coverage.pop(group, {}), product)
+        finalize_seconds.append(
+            {
+                'unit_a_type': group.unit_a_type,
+                'unit_a': group.unit_a,
+                'seconds': time.monotonic() - before,
+            }
+        )
+        for name, table in tables.items():
+            compared[name] += compare_into(
+                found,
+                table,
+                product_id,
+                r5_groups[name].pop(group, []),
+                rows[name],
+                COMPARISON_KEYS[name],
+            )
+    record = {
+        'sampled': [
+            {'unit_a_type': s.group.unit_a_type, 'unit_a': s.group.unit_a, 'roles': list(s.roles)}
+            for s in sampled
+        ],
+        'census_size_independent': len(subset.census),
+        'census_size_r5': len(r5_census),
+        'rows_compared': compared,
+        'finalize_seconds': finalize_seconds,
+    }
+    phases = {
+        'calculate': calculated - started,
+        'read_r5': read - calculated,
+        'compare': time.monotonic() - read,
+    }
+    return record, phases
+
+
+def calculate_and_compare(
+    data_dir: Path,
+    r5_directory: Path,
+    scratch: Path,
+    *,
+    mapping_run: str,
+    mapping_outputs_sha256: str,
+    request: dict,
+    seed: int,
+    k: int,
+    products: Sequence[str] | None = None,
+) -> tuple[dict, list[dict]]:
+    '''The child's whole job: recompute the sampled groups, then compare them and the census.
+
+    It runs no identity check and writes only under `scratch`. Unknown or no product IDs refuse
+    before any read. A failed check of the existing calculation, such as a conservation check of
+    the sampled allocation, raises `ValueError`, which propagates.
+    '''
+    registry = estimates.products()
+    selector = target_selector(registry)
+    named = set(selector) if products is None else set(products)
+    unknown = sorted(named - set(selector))
+    if unknown or not named:
+        raise Refusal('products', Path(unknown[0] if unknown else 'products'))
+    scope = [p for p in registry if p['product_id'] in named]
+    phases = {}
+    clock = time.monotonic()
+
+    def lap(name):
+        nonlocal clock
+        now = time.monotonic()
+        phases[name] = now - clock
+        clock = now
+
+    mapping, mapping_inputs, *_ = io.selected_mapping(
+        data_dir, mapping_run, mapping_outputs_sha256, request
+    )
+    lap('selected_mapping')
+    core, _ = prepare_core(data_dir, mapping, mapping_inputs, scratch)
+    base, codes, usable = estimates.semantic_frame(core)
+    lap('prepare_core')
+    nodes, counties, factors, _, _ = reconcile_stage9.reference_facts(
+        data_dir, {'request': request}, mapping
+    )
+    lap('reference_facts')
+    summary = group_summary(
+        pl.scan_parquet(r5_directory / 'target_support.parquet'),
+        [p['product_id'] for p in scope],
+    )
+    drawn = draw_sample(summary, seed=seed, k=k)
+    # The summary holds each product's distinct pairs, so it is r5's census too.
+    r5_census = defaultdict(set)
+    for product_id, unit_a_type, unit_a in summary.select(
+        'product_id', 'unit_a_type', 'unit_a'
+    ).iter_rows():
+        r5_census[product_id].add(Group(unit_a_type, unit_a))
+    lap('sample')
+    context = dict(
+        base=base,
+        core=core,
+        codes=codes,
+        usable=usable,
+        nodes=nodes,
+        counties=counties,
+        factors=factors,
+    )
+    found = Mismatches(MISMATCH_CAP)
+    records = {}
+    phases['products'] = {}
+    for product in scope:
+        product_id = product['product_id']
+        records[product_id], phases['products'][product_id] = compare_product(
+            product,
+            drawn.get(product_id, []),
+            r5_census.get(product_id, set()),
+            found,
+            registry=registry,
+            selector=selector,
+            r5_directory=r5_directory,
+            context=context,
+        )
+    body = {
+        'status': 'equal' if found.count == 0 else 'unequal',
+        'scope': 'full' if len(scope) == len(registry) else 'pilot',
+        'seed': seed,
+        'k': k,
+        'products': records,
+        'mismatch_count': found.count,
+        'mismatches': found.kept,
+        'phases': phases,
+    }
+    return body, found.values
+
+
+def value_leaks(result: dict) -> list[str]:
+    '''Return the dotted paths of the leaves of `result` that may hold a value.
+
+    A number may sit only in a field named in `NUMERIC_FIELDS`, or anywhere under
+    `rows_compared`, `phases` or `finalize_seconds`. A string that reads as a decimal number is
+    a leak anywhere, because exact sums are strings. A boolean is not a number here. List items
+    are named by their position.
+    '''
+    leaks = []
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for name, member in value.items():
+                walk(member, (*path, str(name)))
+        elif isinstance(value, (list, tuple)):
+            for position, member in enumerate(value):
+                walk(member, (*path, str(position)))
+        elif isinstance(value, bool):
+            return
+        elif isinstance(value, (int, float)):
+            if not (path and path[-1] in NUMERIC_FIELDS) and NUMERIC_SECTIONS.isdisjoint(path):
+                leaks.append('.'.join(path))
+        elif isinstance(value, str) and DECIMAL_TEXT.fullmatch(value):
+            leaks.append('.'.join(path))
+
+    walk(result, ())
+    return leaks
+
+
+def write_outputs(control_dir: Path, result: dict, values: list[dict]) -> None:
+    '''Refuse a result that leaks a value, else write both files, each exclusively.
+
+    `mismatch-values.json` is written first. If `result.json` then fails, the values file is
+    removed again, so a later refusal leaves only its own `result.json`.
+    '''
+    if value_leaks(result):
+        raise Refusal('value_leak', control_dir)
+    values_file = control_dir / 'mismatch-values.json'
+    io.write_exclusive(values_file, json_safe(values))
+    try:
+        io.write_exclusive(control_dir / 'result.json', result)
+    except BaseException:
+        values_file.unlink()
+        raise
 
 
 def peak_footprint_bytes() -> int:

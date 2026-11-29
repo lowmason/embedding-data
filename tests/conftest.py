@@ -64,6 +64,14 @@ SLOW_TESTS = frozenset({
     'test_sampled_rows_equal_the_full_independent_calculation',
     'tests/test_acs_targets_sampled_reconciliation.py::'
     'test_census_equals_the_full_calculation_group_keys',
+    # Task 4 tests need the same `chain` (452 s of setup in a serial run on 2026-11-28). Each
+    # call runs the whole sampled calculation and comparison on the fixture in about 1.2 s.
+    'tests/test_acs_targets_sampled_reconciliation.py::test_fixture_reconciles_equal',
+    'tests/test_acs_targets_sampled_reconciliation.py::test_mutation_is_named_by_field',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_removed_group_is_caught_by_the_census',
+    'tests/test_acs_targets_sampled_reconciliation.py::'
+    'test_result_holds_no_value_and_values_file_holds_both',
 })
 
 

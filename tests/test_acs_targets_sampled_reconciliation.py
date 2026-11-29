@@ -10,6 +10,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import asdict
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 
 import polars as pl
@@ -464,27 +465,34 @@ def subset_rows(sample, independent, frames, product, groups):
     '''
     base, core, codes, usable = frames
     nodes, counties, factors = (independent[n] for n in ('nodes', 'counties', 'factors'))
+    subset = sample.product_subset(
+        product,
+        groups,
+        independent['registry'],
+        base=base,
+        core=core,
+        codes=codes,
+        usable=usable,
+        nodes=nodes,
+        counties=counties,
+        factors=factors,
+    )
+    rows = sample.expected_rows(subset.cells, subset.coverage, product)
     if not product['view'].startswith('allocated'):
-        cells, coverage, _ = sample.native_subset(
-            base, core, product, nodes, codes, usable, groups
-        )
-        return sample.expected_rows(cells, coverage, product), [], set(), set()
+        return rows, subset.residuals, subset.origins, set()
+    # Only for the non-vacuity check below: the observed groups that hold native cells.
     observed = sample.observed_for(product, independent['registry'])
-    origins = sample.origins_for(product['view'], groups, factors, counties)
-    native, _, _ = sample.native_subset(
+    native = sample.native_subset(
         base,
         core,
         observed,
         nodes,
         codes,
         usable,
-        {sample.Group('work_migration_puma', origin) for origin in origins},
-    )
-    cells, residuals = sample.allocated_subset(
-        native, product, factors, counties, groups, origins
-    )
+        {sample.Group(sample.ORIGIN_TYPE, origin) for origin in subset.origins},
+    )[0]
     sources = {sample.Group(*key[:2]) for key in native}
-    return sample.expected_rows(cells, {}, product), residuals, origins, sources
+    return rows, subset.residuals, subset.origins, sources
 
 
 def full_rows(sample, full, product, groups):
@@ -775,3 +783,479 @@ def test_subset_filters_cells_and_baseline_on_the_final_unit(sample, view):
             k: v for k, v in coverage.items() if sample.Group(*k[:2]) == group
         }
         assert got_census == census
+
+
+def reconciled(sample, chain, scratch, **options):
+    '''Run the child's calculation on the fixture's first build, in a fresh scratch directory.'''
+    scratch.mkdir()
+    return sample.calculate_and_compare(
+        chain['data_dir'],
+        chain['bundle'],
+        scratch,
+        mapping_run=chain['mapping_run'],
+        mapping_outputs_sha256=chain['mapping_pin'],
+        request=chain['request'],
+        seed=sample.DEFAULT_SEED,
+        k=5,
+        **options,
+    )
+
+
+def fixture_draw(sample, chain):
+    '''The group summary of every product and its k=5 draw, from the fixture's first build.'''
+    registry = sample.estimates.products()
+    support = pl.scan_parquet(chain['bundle'] / 'target_support.parquet')
+    summary = sample.group_summary(support, [p['product_id'] for p in registry])
+    return summary, sample.draw_sample(summary, seed=sample.DEFAULT_SEED, k=5)
+
+
+def drawn_row(sample, chain, table, condition):
+    '''The first row of `table` that meets `condition`, in a group the k=5 draw takes.
+
+    Returns the row's position in the file, its product and the row. A target row's product is
+    the one whose selector matches it.
+    '''
+    _, drawn = fixture_draw(sample, chain)
+    owners = {
+        (target, tuple(sorted(fields.items()))): product_id
+        for product_id, (target, fields) in sample.target_selector(
+            sample.estimates.products()
+        ).items()
+    }
+    frame = pl.read_parquet(chain['bundle'] / (table + '.parquet')).with_row_index('_position')
+    for row in frame.filter(condition).iter_rows(named=True):
+        if table.startswith('targets_'):
+            fields = {n: row[n] for n in ('family', 'vintage', 'sample_set', 'universe')}
+            product_id = owners[table, tuple(sorted(fields.items()))]
+        else:
+            product_id = row['product_id']
+        group = sample.Group(row['unit_a_type'], row['unit_a'])
+        if group in {s.group for s in drawn.get(product_id, [])}:
+            return row.pop('_position'), product_id, row
+    raise AssertionError('the fixture has no such row in a drawn group: ' + table)
+
+
+def changed_row(raw, position, column, change):
+    '''The Parquet bytes with one cell changed; the schema and the other rows stay the same.'''
+    frame = pl.read_parquet(BytesIO(raw))
+    at = pl.int_range(pl.len()) == position
+    changed = frame.with_columns(
+        pl.when(at)
+        .then(change(pl.col(column)))
+        .otherwise(pl.col(column))
+        .cast(frame.schema[column])
+        .alias(column)
+    )
+    assert changed.schema == frame.schema
+    assert changed.filter(~at).equals(frame.filter(~at))
+    assert not changed.filter(at).equals(frame.filter(at))
+    output = BytesIO()
+    changed.write_parquet(output)
+    return output.getvalue()
+
+
+def string_leaves(value):
+    if isinstance(value, dict):
+        return [s for member in value.values() for s in string_leaves(member)]
+    if isinstance(value, list):
+        return [s for member in value for s in string_leaves(member)]
+    return [value] if isinstance(value, str) else []
+
+
+def bundle_hashes(bundle):
+    return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in bundle.iterdir()}
+
+
+def test_fixture_reconciles_equal(chain, sample, tmp_path):
+    # V1 end to end: the subset path, the census and the comparison find r5 equal.
+    before = bundle_hashes(chain['bundle'])
+    body, values = reconciled(sample, chain, tmp_path / 'scratch')
+    assert bundle_hashes(chain['bundle']) == before
+    assert body['status'] == 'equal'
+    assert body['mismatch_count'] == 0 and body['mismatches'] == [] and values == []
+    assert body['scope'] == 'full'
+    assert body['seed'] == sample.DEFAULT_SEED and body['k'] == 5
+    registry = sample.estimates.products()
+    summary, _ = fixture_draw(sample, chain)
+    group_counts = dict(summary.group_by('product_id').len().iter_rows())
+    assert list(body['products']) == [p['product_id'] for p in registry]
+    compared = {}
+    for product in registry:
+        record = body['products'][product['product_id']]
+        groups = group_counts.get(product['product_id'], 0)
+        random = [s for s in record['sampled'] if 'random' in s['roles']]
+        assert len(random) >= min(5, groups)
+        assert record['census_size_independent'] == record['census_size_r5'] == groups
+        assert [(s['unit_a_type'], s['unit_a']) for s in record['finalize_seconds']] == [
+            (s['unit_a_type'], s['unit_a']) for s in record['sampled']
+        ]
+        for name, rows in record['rows_compared'].items():
+            compared[product['view'], name] = compared.get((product['view'], name), 0) + rows
+    for view in ('observed', 'canonical', 'allocated_county', 'allocated_msa'):
+        for name in ('target_support', 'replicate_estimates', 'targets'):
+            assert compared[view, name] > 0, (view, name)
+    assert compared['allocated_msa', 'allocation_residuals'] > 0
+    assert {view for view, name in compared if name == 'allocation_residuals'} == {
+        'allocated_msa'
+    }
+    assert {'selected_mapping', 'prepare_core', 'reference_facts', 'sample'} <= set(
+        body['phases']
+    )
+    assert sample.value_leaks(body) == []
+    json.dumps(body, allow_nan=False)
+
+
+CONDITIONS = {
+    'value': pl.col('measure') == 'forward_share',
+    'estimate': pl.col('replicate') == 37,
+}
+CHANGES = {
+    'value': lambda column: column + 0.01,
+    'estimate': lambda column: column + 0.01,
+    'se': lambda column: column + 1,
+    'n_unweighted': lambda column: column + 1,
+}
+
+
+@pytest.mark.parametrize(
+    'table, column, view',
+    [
+        ('targets_observed', 'value', None),
+        ('replicate_estimates', 'estimate', 'observed'),
+        ('targets_observed', 'se', None),
+        ('target_support', 'n_unweighted', 'observed'),
+    ],
+)
+def test_mutation_is_named_by_field(chain, sample, tmp_path, table, column, view):
+    # V2: one changed cell in a drawn group is one `value` mismatch on that field and product.
+    condition = pl.col(column).is_not_null() & CONDITIONS.get(column, pl.lit(True))
+    if view is not None:
+        condition &= pl.col('view') == view
+    position, product_id, row = drawn_row(sample, chain, table, condition)
+    with repinned(
+        chain['bundle'],
+        table + '.parquet',
+        lambda raw: changed_row(raw, position, column, CHANGES[column]),
+    ):
+        body, values = reconciled(sample, chain, tmp_path / 'scratch')
+    logical = 'targets' if table.startswith('targets_') else table
+    assert body['status'] == 'unequal'
+    assert body['mismatch_count'] == 1 and len(values) == 1
+    [mismatch] = body['mismatches']
+    assert {n: mismatch[n] for n in ('table', 'product_id', 'field', 'kind')} == {
+        'table': logical,
+        'product_id': product_id,
+        'field': column,
+        'kind': 'value',
+    }
+    assert mismatch['key'] == {n: row[n] for n in sample.COMPARISON_KEYS[logical]}
+    assert {n: v for n, v in values[0].items() if n not in ('r5', 'independent')} == mismatch
+    # Both sides passed the tolerances before the change; an SE may differ by up to 1e-8.
+    assert values[0]['independent'] == pytest.approx(row[column], abs=1e-8)
+    expected_r5 = row[column] + (1 if column in ('se', 'n_unweighted') else 0.01)
+    assert values[0]['r5'] == pytest.approx(expected_r5, abs=1e-12)
+    assert sample.value_leaks(body) == []
+
+
+def test_removed_group_is_caught_by_the_census(chain, sample, tmp_path):
+    support = pl.read_parquet(chain['bundle'] / 'target_support.parquet')
+    first = support.filter(pl.col('view') == 'observed').row(0, named=True)
+    product_id = first['product_id']
+    group = {'unit_a_type': first['unit_a_type'], 'unit_a': first['unit_a']}
+    in_group = (
+        (pl.col('product_id') == product_id)
+        & (pl.col('unit_a_type') == group['unit_a_type'])
+        & (pl.col('unit_a') == group['unit_a'])
+    )
+
+    def removed(raw):
+        frame = pl.read_parquet(BytesIO(raw))
+        kept = frame.filter(~in_group)
+        assert 0 < kept.height < frame.height
+        output = BytesIO()
+        kept.write_parquet(output)
+        return output.getvalue()
+
+    with repinned(chain['bundle'], 'target_support.parquet', removed):
+        body, values = reconciled(sample, chain, tmp_path / 'scratch')
+    expected = {
+        'table': 'census',
+        'product_id': product_id,
+        'key': group,
+        'field': None,
+        'kind': 'missing_in_r5',
+    }
+    assert body['status'] == 'unequal'
+    assert body['mismatches'] == [expected] and body['mismatch_count'] == 1
+    assert [
+        {n: v for n, v in value.items() if n not in ('r5', 'independent')} for value in values
+    ] == [expected]
+    record = body['products'][product_id]
+    assert record['census_size_r5'] == record['census_size_independent'] - 1
+    assert group not in [
+        {'unit_a_type': s['unit_a_type'], 'unit_a': s['unit_a']} for s in record['sampled']
+    ]
+
+
+def test_product_mapping_must_be_one_to_one(sample):
+    registry = sample.estimates.products()
+    selector = sample.target_selector(registry)
+    assert len(selector) == 50
+    msa = next(p for p in registry if p['view'] == 'allocated_msa')
+    assert selector[msa['product_id']] == (
+        'targets_allocated_area_mix',
+        {
+            'family': msa['family'],
+            'vintage': msa['vintage'],
+            'sample_set': msa['sample_set'],
+            'universe': msa['base_universe'] + ':' + msa['evidence_policy'],
+        },
+    )
+    county = next(
+        p
+        for p in registry
+        if p['view'] == 'allocated_county'
+        and all(p[n] == msa[n] for n in sample.COMPARISON_FIELDS)
+    )
+    collisions = [
+        # Two observed entries with one selector, under different product IDs.
+        [registry[0], dict(registry[0], product_id='0' * 64), *registry[2:]],
+        # Both allocated views share one table, so a county product that takes the MSA
+        # product's vintage collides with it.
+        [dict(p, vintage=msa['vintage']) if p is county else p for p in registry],
+        # One product short of the 50.
+        registry[:-1],
+    ]
+    for bad in collisions:
+        assert len(bad) in (49, 50)
+        with pytest.raises(sample.Refusal) as caught:
+            sample.target_selector(bad)
+        assert caught.value.reason == 'product_mapping'
+
+
+def test_result_holds_no_value_and_values_file_holds_both(chain, sample, tmp_path):
+    # V6: a small cell's exact weight sum is close to person-level data. It reaches only
+    # mismatch-values.json, never result.json. The plan asks for a one-person cell, but the
+    # synthetic fixture has none: on 2026-11-28 its smallest n_unweighted was 3 over all 340
+    # support rows, of which 196 are native rows with exact text. So this takes the smallest
+    # drawn native cell, and test_one_person_cell_value_reaches_only_the_values_file covers a
+    # one-person cell without the chain.
+    exact = pl.col('cell_weight_sum_exact').is_not_null()
+    support = pl.read_parquet(chain['bundle'] / 'target_support.parquet').filter(exact)
+    smallest = support['n_unweighted'].min()
+    assert smallest is not None
+    condition = exact & (pl.col('n_unweighted') == smallest)
+    position, product_id, row = drawn_row(sample, chain, 'target_support', condition)
+    old = row['cell_weight_sum_exact']
+    new = str(Decimal(old) + 1)
+    with repinned(
+        chain['bundle'],
+        'target_support.parquet',
+        lambda raw: changed_row(raw, position, 'cell_weight_sum_exact', lambda _: pl.lit(new)),
+    ):
+        body, values = reconciled(sample, chain, tmp_path / 'scratch')
+    assert body['mismatch_count'] == 1
+    assert sample.value_leaks(body) == []
+    assert not {old, new} & set(string_leaves(body))
+    control = tmp_path / 'control'
+    control.mkdir()
+    sample.write_outputs(control, body, values)
+    assert sorted(f.name for f in control.iterdir()) == ['mismatch-values.json', 'result.json']
+    result = json.loads((control / 'result.json').read_text())
+    assert result == body
+    assert sample.value_leaks(result) == []
+    assert not {old, new} & set(string_leaves(result))
+    stored = json.loads((control / 'mismatch-values.json').read_text())
+    key = {n: row[n] for n in sample.COMPARISON_KEYS['target_support']}
+    [record] = [
+        v
+        for v in stored
+        if v['key'] == key and v['field'] == 'cell_weight_sum_exact' and v['kind'] == 'value'
+    ]
+    assert record['product_id'] == product_id
+    assert (record['r5'], record['independent']) == (new, old)
+
+
+def test_value_leaks_flags_numbers_and_decimal_strings(sample, tmp_path):
+    clean = {
+        'mismatches': [{'key': {'unit_a': 'x', 'component_year': 0}}],
+        'rows_compared': {'targets': 3},
+    }
+    assert sample.value_leaks(clean) == []
+    assert sample.value_leaks({'cell': 1.5}) == ['cell']
+    assert sample.value_leaks({'key': {'sum': '12.50'}}) == ['key.sum']
+    # Booleans are not values, unit IDs and pins do not match the pattern, and list items are
+    # named by position.
+    assert (
+        sample.value_leaks(
+            {
+                'environment': {'python_matches': True},
+                'unit_a': 'geography:2025:county:01001',
+                'outputs_sha256': 'ab' * 32,
+                'seed': 20261128,
+                'phases': {'products': {'p': {'calculate': 1.5}}},
+                'finalize_seconds': [{'unit_a': 'u', 'seconds': 0.25}],
+            }
+        )
+        == []
+    )
+    assert sample.value_leaks({'values': [3, '-4', 'x']}) == ['values.0', 'values.1']
+    control = tmp_path / 'control'
+    control.mkdir()
+    with pytest.raises(sample.Refusal) as caught:
+        sample.write_outputs(control, {'cell': 1.5}, [{'r5': 1.5}])
+    assert caught.value.reason == 'value_leak'
+    assert list(control.iterdir()) == []
+    sample.write_outputs(control, clean, [{'r5': float('nan'), 'independent': 1.5}])
+    assert json.loads((control / 'result.json').read_text()) == clean
+    assert json.loads((control / 'mismatch-values.json').read_text()) == [
+        {'r5': 'nan', 'independent': 1.5}
+    ]
+    with pytest.raises(FileExistsError):
+        sample.write_outputs(control, clean, [])
+    assert json.loads((control / 'mismatch-values.json').read_text()) == [
+        {'r5': 'nan', 'independent': 1.5}
+    ]
+
+
+def support_row(**changes):
+    row = {
+        'view': 'observed',
+        'source': 'acs',
+        'family': 'area_mix',
+        'unit_a_type': 'work_migration_puma',
+        'unit_a': 'geography:2020:work_migration_puma:0100100',
+        'unit_b_type': None,
+        'unit_b': None,
+        'measure': 'forward_share',
+        'sample_set': 'annual-core-2023-2024',
+        'vintage': 'acs-naics2022-puma2020',
+        'universe': 'civilian_employed:strict',
+        'record_kind': 'denominator_status',
+        'component_year': 0,
+        'denominator_n_unweighted': 4,
+    }
+    return row | changes
+
+
+def test_mismatch_on_denominator_status_row_keeps_null_keys(sample):
+    keys = sample.COMPARISON_KEYS['target_support']
+    r5 = [support_row(denominator_n_unweighted=5), support_row(component_year=2023)]
+    independent = [support_row(), support_row(component_year=2024)]
+    mismatches, values, rows = sample.compare_table('target_support', 'p', r5, independent, keys)
+    assert rows == 3
+    assert [(m['kind'], m['field'], m['key']['component_year']) for m in mismatches] == [
+        ('value', 'denominator_n_unweighted', 0),
+        ('extra_in_r5', None, 2023),
+        ('missing_in_r5', None, 2024),
+    ]
+    for mismatch in mismatches:
+        assert set(mismatch) == {'table', 'product_id', 'key', 'field', 'kind'}
+        assert mismatch['table'] == 'target_support' and mismatch['product_id'] == 'p'
+        assert list(mismatch['key']) == list(keys)
+        stored = json.loads(json.dumps(mismatch))
+        assert stored['key']['unit_b_type'] is None and stored['key']['unit_b'] is None
+    assert values[0] == {**mismatches[0], 'r5': 5, 'independent': 4}
+    assert values[1]['r5'] == r5[1] and values[1]['independent'] is None
+    assert values[2]['r5'] is None and values[2]['independent'] == independent[1]
+
+
+def test_one_person_cell_value_reaches_only_the_values_file(sample, tmp_path):
+    # The plan's V6 case: a one-person cell, whose exact sum is that person's weight.
+    keys = sample.COMPARISON_KEYS['target_support']
+    independent = support_row(
+        record_kind='cell',
+        unit_b_type='acs_industry_category',
+        unit_b='feature:acs_industry_category:x',
+        n_unweighted=1,
+        cell_weight_sum_exact='137',
+    )
+    r5 = independent | {'cell_weight_sum_exact': '138'}
+    mismatches, values, rows = sample.compare_table(
+        'target_support', 'p', [r5], [independent], keys
+    )
+    body = {
+        'status': 'unequal',
+        'mismatch_count': len(mismatches),
+        'mismatches': mismatches,
+        'products': {'p': {'rows_compared': {'target_support': rows}}},
+    }
+    assert sample.value_leaks(body) == []
+    # The guard would catch the values had they reached the result.
+    assert sorted(sample.value_leaks({**body, 'mismatches': values})) == [
+        'mismatches.0.independent',
+        'mismatches.0.r5',
+    ]
+    control = tmp_path / 'control'
+    control.mkdir()
+    sample.write_outputs(control, body, values)
+    result = json.loads((control / 'result.json').read_text())
+    assert result == body
+    assert not {'137', '138'} & set(string_leaves(result))
+    stored = json.loads((control / 'mismatch-values.json').read_text())
+    assert [(v['field'], v['r5'], v['independent']) for v in stored] == [
+        ('cell_weight_sum_exact', '138', '137')
+    ]
+
+
+def test_compare_table_tolerances_duplicates_and_target_names(sample):
+    keys = sample.COMPARISON_KEYS['targets']
+    base = {n: 'x' for n in keys} | {'measure': 'forward_share', 'unit_b': None}
+    share = base | {'value': 0.25, 'se': 0.5, 'se_method': 'replicate'}
+    close = share | {'value': 0.25 + 1e-13, 'se': 0.5 + 1e-9}
+    # Shares within 1e-12 and SEs within 1e-8 are equal; an se_method change is a value.
+    assert sample.compare_table('targets_observed', 'p', [close], [share], keys)[:2] == ([], [])
+    changed = sample.compare_table(
+        'targets_observed', 'p', [close | {'se_method': 'none'}], [share], keys
+    )[0]
+    assert [(m['table'], m['field'], m['kind']) for m in changed] == [
+        ('targets', 'se_method', 'value')
+    ]
+    total = base | {'measure': 'annual_average_total', 'value': 100.0}
+    near = total | {'value': 100.0 + 1e-9}
+    # A native total is exact, an allocated total takes the allocated tolerance.
+    assert len(sample.compare_table('targets_observed', 'p', [near], [total], keys)[0]) == 1
+    assert sample.compare_table('targets_allocated_area_mix', 'p', [near], [total], keys)[0] == []
+    duplicated, values, rows = sample.compare_table(
+        'targets_canonical', 'p', [share, share], [share], keys
+    )
+    assert rows == 1
+    assert [(m['table'], m['field'], m['kind']) for m in duplicated] == [
+        ('targets', None, 'duplicate_key')
+    ]
+    assert values[0]['r5'] == [share, share] and values[0]['independent'] == [share]
+
+
+def test_mismatches_are_counted_beyond_the_cap(sample):
+    found = sample.Mismatches(2)
+    for index in range(3):
+        found.add({'kind': 'value', 'index': index}, float(index), None)
+    assert found.count == 3
+    assert found.kept == [{'kind': 'value', 'index': 0}, {'kind': 'value', 'index': 1}]
+    assert found.values == [
+        {'kind': 'value', 'index': i, 'r5': float(i), 'independent': None} for i in (0, 1)
+    ]
+    unlimited = sample.Mismatches(None)
+    for index in range(3):
+        unlimited.add({'index': index}, float('inf'), 1.0)
+    assert unlimited.count == len(unlimited.kept) == 3
+    assert unlimited.values[0] == {'index': 0, 'r5': 'inf', 'independent': 1.0}
+
+
+def test_unknown_or_empty_products_are_refused_before_any_read(sample, tmp_path):
+    # The data directory is empty, so any read before the refusal would raise instead.
+    for products in (['0' * 64], []):
+        with pytest.raises(sample.Refusal) as caught:
+            sample.calculate_and_compare(
+                tmp_path,
+                tmp_path,
+                tmp_path,
+                mapping_run='mapping',
+                mapping_outputs_sha256='1' * 64,
+                request={},
+                seed=sample.DEFAULT_SEED,
+                k=5,
+                products=products,
+            )
+        assert caught.value.reason == 'products'
+    assert list(tmp_path.iterdir()) == []
