@@ -2,8 +2,8 @@
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 
-**Draft for review, 2026-11-30.** Outcome O29. After approval, use
-`writing-plans` in a fresh session against this file.
+**Approved, 2026-11-30.** Outcome O29. The owner approved the spec as drafted.
+Use `writing-plans` in a fresh session against this file.
 
 ## Intent
 
@@ -30,10 +30,9 @@ denominator groups. This is the Stage 28 decision under R7.3 and V9.
 
 The owner chose precision calibration on 2026-11-30. The 30% relative standard
 error limit, 90% pass rate, and treatment of missing or zero standard errors
-were proposed with that approach. The scope, banding, and reporting details
-below are design proposals for approval. The Census Bureau's ACS quality
-metrics use the ratio of standard error to estimate, called the coefficient
-of variation. The numeric criteria here are proposed for this evaluation.
+were proposed with that approach. The Census Bureau's ACS quality metrics
+use the ratio of standard error to estimate, called the coefficient of
+variation. The numeric criteria here are specific to this evaluation.
 [Census quality metrics](https://www.census.gov/programs-surveys/acs/methodology/sample-size-and-data-quality/quality-standards-metrics-definitions.html)
 · [Stage 19 precision-based precedent](completed/acs-wage-minimum-earners.md)
 
