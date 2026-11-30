@@ -25,7 +25,10 @@ from cps_flow_fixtures import (
     JOB_FLOW_CPSID,
     JOB_FLOW_CPSIDV,
     SEED_IDS,
+    SEED_INDUSTRY_ROWS,
     V12_RUNS,
+    cps_ddi_xml,
+    industry_list_workbook,
     job_flow_rows,
     no_live_clients,  # noqa: F401
     run_cps_flow_v12,
@@ -348,6 +351,41 @@ def test_industry_nodes_and_empty_sets_match_registry(built, tmp_path):
         status, result = result_of(root, pin)
         assert status == 1
         assert result['checks']['industry_candidates'] is False
+
+
+def test_populated_9920_workbook_and_matching_registry_are_refused(built, tmp_path, monkeypatch):
+    workbook = tmp_path / 'industry.xlsx'
+    rows = [[*row[:4], '211120'] if row[3] == '9920' else row for row in SEED_INDUSTRY_ROWS]
+    industry_list_workbook(workbook, rows)
+    select = reconcile.select_upstream
+    monkeypatch.setattr(load_script(), 'select_upstream', lambda root, inputs:
+                        dataclasses.replace(select(root, inputs), industry_list=workbook))
+
+    def populate(directory):
+        file = directory / 'cps_category_units.parquet'
+        frame = pl.read_parquet(file)
+        exemplar = frame.filter(pl.col('unit_type') == 'cps_industry_category',
+                                pl.col('code') == '0170').row(0, named=True)
+        change = {key: exemplar[key] for key in ('status', 'candidates', 'candidate_node_ids')}
+        edit_row('cps_category_units', lambda row: row['unit_type'] == 'cps_industry_category'
+                 and row['code'] == '9920', lambda row: row.update(change))(directory)
+
+    root, pin = tampered(built, tmp_path, populate)
+    assert run(root, pin) == (2, '', FAILURE + 'list workbook layout differs\n')
+
+
+def test_unfamiliar_monthly_ddi_flag_label_is_refused(built, tmp_path, monkeypatch):
+    ddi = tmp_path / 'monthly.xml'
+    ddi.write_text(cps_ddi_xml('monthly', []).replace('Blank to value', 'Unfamiliar label', 1))
+    select = reconcile.select_upstream
+
+    def select_with_ddi(root, inputs):
+        upstream = select(root, inputs)
+        monthly = dataclasses.replace(upstream.monthly, ddi=ddi)
+        return dataclasses.replace(upstream, monthly=monthly)
+
+    monkeypatch.setattr(load_script(), 'select_upstream', select_with_ddi)
+    assert run(built.data_dir, built.pin) == (2, '', FAILURE + 'ddi is unreadable\n')
 
 
 def test_evidence_compares_diagnostic_row_multiplicity(built, tmp_path):

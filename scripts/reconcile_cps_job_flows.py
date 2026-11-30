@@ -501,6 +501,8 @@ def check_industry_candidates(industry_list: Path, naics_nodes: Path, code_paths
             categories[code].update(industry_members(expression, descendants, leaves))
         else:
             categories.setdefault(code, set())
+    if categories.get('9920') != set():
+        raise Refused('list workbook layout differs')
     if any(not members and code != '9920' for code, members in categories.items()):
         raise Refused('list workbook layout differs')
     categories[SPECIAL['industry']] = set()
