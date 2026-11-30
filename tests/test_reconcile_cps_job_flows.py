@@ -7,6 +7,7 @@ unequal and no other. Each refusal prints one fixed line to stderr, nothing to s
 
 import ast
 import contextlib
+import dataclasses
 import functools
 import importlib.util
 import io
@@ -23,6 +24,7 @@ import pytest
 from cps_flow_fixtures import (
     JOB_FLOW_CPSID,
     JOB_FLOW_CPSIDV,
+    SEED_IDS,
     V12_RUNS,
     job_flow_rows,
     no_live_clients,  # noqa: F401
@@ -488,3 +490,33 @@ def test_the_output_line_holds_no_identifier(built):
     assert status == 0
     for number in (JOB_FLOW_CPSIDV, JOB_FLOW_CPSID):
         assert str(number)[:6] not in out
+
+
+@pytest.mark.parametrize(('root_path', 'seed', 'filename', 'reason'), [
+    ('derived/ipums/verification', 'stage7_run', 'outputs.json', 'upstream pin differs'),
+    ('raw/references/ipums-verification', 'stage7_receipt', 'receipt.json',
+     'upstream receipt pin differs'),
+    ('raw/references/acs-mapping', 'stage8_receipt', 'receipt.json',
+     'upstream receipt pin differs'),
+])
+def test_changed_upstream_pin_is_refused(built, tmp_path, root_path, seed, filename, reason):
+    root = shutil.copytree(built.data_dir, tmp_path / 'data', symlinks=True)
+    with (root / root_path / SEED_IDS[seed] / filename).open('ab') as stream:
+        stream.write(b'\n')
+    assert run(root, built.pin) == (2, '', FAILURE + reason + '\n')
+
+
+def test_duplicate_person_month_is_refused(built, tmp_path, monkeypatch):
+    select = reconcile.select_upstream
+
+    def duplicate_monthly_row(data_dir, inputs):
+        upstream = select(data_dir, inputs)
+        frame = pl.read_parquet(upstream.monthly.parquet)
+        parquet = tmp_path / 'duplicate.parquet'
+        pl.concat([frame, frame.head(1)]).write_parquet(parquet)
+        monthly = dataclasses.replace(upstream.monthly, parquet=parquet)
+        return dataclasses.replace(upstream, monthly=monthly)
+
+    monkeypatch.setattr(load_script(), 'select_upstream', duplicate_monthly_row)
+    assert run(built.data_dir, built.pin) == (
+        2, '', FAILURE + 'a CPSIDV repeats inside one month\n')

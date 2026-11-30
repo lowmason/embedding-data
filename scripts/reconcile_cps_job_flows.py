@@ -298,17 +298,57 @@ def delivery(data_dir: Path, name: str, record: dict) -> Delivery:
                     cited(data_dir, raw['.xml'][0]))
 
 
+def citations_by_path(record: dict) -> dict:
+    citations = record['raw_citations']
+    indexed = {citation['path']: citation for citation in citations}
+    if len(indexed) != len(citations):
+        raise Refused('delivery citations differ')
+    return indexed
+
+
+def receipt_original(data_dir: Path, root: Path, upstream: dict, kind: str) -> Path:
+    reference_id = upstream['reference_id']
+    if not isinstance(reference_id, str) or not RUN_ID.fullmatch(reference_id):
+        raise Refused('upstream receipt pin differs')
+    directory = data_dir / RAW / root / reference_id
+    file = directory / 'receipt.json'
+    record = upstream['receipt']
+    if (record['path'] != file.relative_to(data_dir / RAW).as_posix()
+            or record['sha256'] != upstream['receipt_sha256'] or not matching_file(file, record)):
+        raise Refused('upstream receipt pin differs')
+    receipt = read_json(file)
+    if receipt['reference_id'] != reference_id:
+        raise Refused('upstream receipt pin differs')
+    original = upstream['originals'][kind]
+    citation = receipt['originals'][kind]['citation']
+    workbook = under(data_dir / RAW, citation['path'])
+    if (workbook.parent != directory or original['citation'] != citation
+            or original['file'] != receipt['files'][workbook.name]
+            or any(original['file'][key] != citation[key] for key in ('size', 'sha256'))):
+        raise Refused('upstream file differs from its record')
+    return cited(data_dir, citation)
+
+
 def select_upstream(data_dir: Path, inputs: dict) -> Upstream:
     '''The upstream files that `inputs.json` locates, each checked against its record.'''
     try:
         deliveries, upstream = inputs['deliveries'], inputs['upstream']
+        stage7 = read_json(run_file(data_dir, Path('derived/ipums/verification'),
+                                    upstream['stage7_run'], 'inputs.json'))
+        for name in ('monthly', 'asec'):
+            source = stage7['deliveries'][f'cps/{name}']
+            record = deliveries[name]
+            fields = ('delivery_id', 'parquet', 'parquet_record')
+            if (any(source[key] != record[key] for key in fields)
+                    or citations_by_path(source) != citations_by_path(record)):
+                raise Refused('delivery differs from its Stage 7 record')
         return Upstream(
             monthly=delivery(data_dir, 'monthly', deliveries['monthly']),
             asec=delivery(data_dir, 'asec', deliveries['asec']),
-            industry_list=cited(data_dir, upstream['stage7_receipt']['originals']
-                                ['census_industry_2022']['citation']),
-            occupation_list=cited(data_dir, upstream['stage8_receipt']['originals']
-                                  ['census_occupation_2018']['citation']),
+            industry_list=receipt_original(data_dir, Path('references/ipums-verification'),
+                                           upstream['stage7_receipt'], 'census_industry_2022'),
+            occupation_list=receipt_original(data_dir, Path('references/acs-mapping'),
+                                             upstream['stage8_receipt'], 'census_occupation_2018'),
             soc_nodes=run_file(data_dir, CODES, upstream['codes_run'], 'soc_nodes.parquet'),
             code_paths=run_file(data_dir, CODES, upstream['codes_run'], 'code_paths.parquet'),
             pums_lookup=run_file(data_dir, MAPPING, upstream['stage8_mapping_run'],
@@ -680,12 +720,15 @@ def cross_check(code: str, residual: set[str], pums: tuple | None, others: set[s
 # Links, guards and eligibility.
 
 def monthly_panel(parquet: Path) -> pl.DataFrame:
-    return (pl.scan_parquet(parquet).select(PANEL_COLUMNS).with_row_index('source_row')
+    panel = (pl.scan_parquet(parquet).select(PANEL_COLUMNS).with_row_index('source_row')
             .with_columns(pl.col('source_row').cast(pl.UInt64),
                           month=pl.col('YEAR') * 12 + pl.col('MONTH') - 1,
                           label=pl.format('{}-{}', pl.col('YEAR'),
                                           pl.col('MONTH').cast(pl.String).str.zfill(2)))
             .collect())
+    if panel.select('month', 'CPSIDV').is_duplicated().any():
+        raise Refused('a CPSIDV repeats inside one month')
+    return panel
 
 
 def matched(panel: pl.DataFrame, key: str, side: Iterable[str], gap: int,
