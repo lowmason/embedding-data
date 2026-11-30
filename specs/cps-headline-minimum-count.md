@@ -2,7 +2,7 @@
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
 
-**Proposed for owner review · 2026-11-30**
+Status: APPROVED (2026-11-30, owner: "Approved as proposed").
 
 ## Intent
 
