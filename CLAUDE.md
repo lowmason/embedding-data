@@ -550,10 +550,11 @@ share is in `report.json` only. `strict` needs nonallocation flags at both month
 admits allocated, edited, longitudinal and unavailable flag evidence and the specials, and it is
 the only policy for `asec_retro`. CPS industry `9890` and occupation `9840` are armed-forces
 specials. They keep every row, have no candidate or node, and appear only in sensitivity
-universes. Their ASEC 2026 meaning stays unresolved by owner decision. A delivered code that is
-short, padded or unlisted fails the build. `LNKFW1MWT` sits on the earlier month of a link, so a
-September to November 2025 two-month link has no linking weight and enters no flow. Weights are
-literal factor 1 Decimal sums with `float(S) / k`, with `k` fixed at 18 (monthly) and 2 (ASEC).
+universes. The meaning of `9890` in ASEC 2026 stays unresolved by owner decision. A delivered
+code that is short, padded or unlisted fails the build. `LNKFW1MWT` sits on the earlier month
+of a link, so a September to November 2025 two-month link has no linking weight and enters no
+flow. Weights are literal factor 1 Decimal sums with `float(S) / k`. The divisor `k` is
+fixed at 18 (monthly) and 2 (ASEC).
 Monthly standard errors come from a seeded household-cluster bootstrap and are labeled
 approximate. ASEC standard errors use the 160 replicate weights.
 
@@ -561,19 +562,30 @@ Software identity: `verify` refuses a bundle if any file in `cps_flow_bundle.SOF
 (the measured import closure of `cps_job_flows`, plus `pyproject.toml` and `uv.lock`), the Python
 build or an installed distribution differs from the build's record. A change to any of them needs
 a fresh run ID and the owner's go-ahead for a new build. The independent
-`scripts/reconcile_cps_job_flows.py` imports no `embedding_data` module and reconciles seven
-checks (`value_classes`, `x_residuals`, `links`, `guards`, `eligibility`, `targets`, `asec_se`)
-exactly. It never recomputes a bootstrap standard error.
+`scripts/reconcile_cps_job_flows.py` imports no `embedding_data` module. It authenticates the
+Stage 7 run inventory and the Stage 7 and Stage 8 reference receipts, checks both delivery
+records, and refuses duplicate person-months. Its 12 exact checks are
+`value_classes`, `x_residuals`, `links`, `guards`, `eligibility`, `targets`, `asec_se`,
+`industry_candidates`, `evidence`, `special_diagnostics`, `asec_flags` and
+`n_unweighted_distribution`. The independent standard-error check covers ASEC replicate SEs.
+The detached verifiers recompute the seeded monthly bootstrap.
 
 Host rule: run one acquisition or one full-data build at a time. Before every commit, full pytest
 run, acquisition and full-data command, run `pgrep -fl
 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'` and `pgrep -fl
 'embedding_data|embedding-data'` and stop on a real hit. Each production write needs the owner's
 go-ahead, which also confirms that no Stage 9 freeze window is open. Never delete staging without
-it. The selected run is `stage11_cps_job_flows_20261124_r1` (built from references snapshot
-`stage11_cps_references_20261124_r1`), and the
-[Stage 11 findings](specs/naics-evaluation-data-stage-11-findings.md) record its pin, the
-commands, the cost, the checks and the limits. No replay build ran. No output may feed embedder
-training, curriculum, hard-negative mining or model selection (R8.4). Every target keeps
-`size_gate_pending`. Reads of the flows follow a protocol section that the owner has not yet
-written (O21).
+it.
+
+The selected runs use reference snapshot `stage11_cps_references_20261124_r1`. Both runs
+passed detached verification, and `compare-runs` matched all six tables in schema, values and
+row order and matched the reports apart from the run ID. All 12 independent checks passed on
+the replay. [CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md)
+
+| Run ID | Detached `outputs.json` SHA-256 |
+| --- | --- |
+| `stage11_cps_job_flows_20261124_r1` | `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e` |
+| `stage11_cps_job_flows_20261124_r1_replay` | `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe` |
+
+R8.4 bars use in embedder training, curriculum, hard-negative mining and model selection.
+Every target keeps `size_gate_pending`. Reads for scoring await the protocol section (O21).

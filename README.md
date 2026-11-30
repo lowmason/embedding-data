@@ -1028,9 +1028,17 @@ Code, tests and fixture runs use temporary data roots and need no go-ahead.
 
 Under R8.4, no table from this stage feeds embedder training, curriculum, hard-negative
 mining or model selection. Every target keeps `size_gate_pending`. The tests and the
-fixture chain show software readiness only. Fixture results are never benchmarks. No
-production reference snapshot or run exists yet. The measured runs and their pins go into
-the Stage 11 finding when the owner approves the acquisition and the build.
+fixture chain show software readiness only. Fixture results are never benchmarks.
+
+Both selected CPS runs passed detached verification. The replay matches the original's
+six tables in schema, values and row order, and their reports match apart from the run ID.
+All 12 independent checks passed on the replay.
+[CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md)
+
+| Run ID | Detached `outputs.json` SHA-256 |
+| --- | --- |
+| `stage11_cps_job_flows_20261124_r1` | `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e` |
+| `stage11_cps_job_flows_20261124_r1_replay` | `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe` |
 
 ## Data sources
 
