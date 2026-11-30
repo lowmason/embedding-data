@@ -343,10 +343,12 @@
 - [ ] `cps_flow_bundle._refuse_outside` checks only that every link month is inside the 18
       frozen months. It does not require all 18 to appear (final review, Declined to judge;
       owner ruled defer). It cannot trip on the pinned delivery, which holds exactly 18
-      one-month pairs and 19,498 two-month links. Touches
-      `src/embedding_data/cps_flow_bundle.py`. Size: quick-fix. Revisit if: a later CPS
-      delivery adds or drops a month.
-- [ ] The independent reconciler `scripts/reconcile_cps_job_flows.py` does not compare the
+      one-month pairs and 19,498 two-month links. Stage 27 asserted positive counts for
+      every one of the 18 expected pairs, totaling 530,017 links, and the sole two-month
+      pair (September to November 2025). See `specs/findings/stage-11-cps-job-change-flows.md`.
+      Changing `src/embedding_data/cps_flow_bundle.py` needs a fresh software seal and run.
+      Size: quick-fix. Revisit if: a later CPS delivery adds or drops a month.
+- [x] The independent reconciler `scripts/reconcile_cps_job_flows.py` does not compare the
       `evidence` and `special` diagnostics, `asec_flags_by_empstat`, the industry candidate
       sets or `n_unweighted_distribution`. It also does not re-check the Stage 7 run pin or the
       two receipt pins, and it does not restate the rule that a repeated `CPSIDV` in a month
@@ -355,6 +357,9 @@
       `specs/naics-evaluation-data-stage-11-findings.md`, "Not claimed". Size: plan. Done
       when: the reconciler compares those items and a new full-data run shows it equal, or the
       owner accepts the current reach.
+      → done 2026-11-30 (plan 26): the expanded reconciler passed all 12
+      checks on the verified full-data replay. See the Stage 27 acceptance
+      finding in `specs/findings/stage-11-cps-job-change-flows.md`.
 - [ ] The Codex second-opinion seat of the Stage 11 final whole-branch review was not run,
       because it sends the diff to OpenAI and no approval was given. Only the opus
       code-reviewer seat ran. Size: quick-fix. Done when: the owner approves a Codex review of

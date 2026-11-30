@@ -236,3 +236,13 @@ Differences from the design:
 - Decision (owner, 2026-11-29, pilot triage, kind 3): r5 is right: a zero-person component-year support row keeps `size_gate_pending`, and the reconciler expects it (Task 5d). The spec says every target keeps the flag and is silent on rows with no persons. Source: ledger, finding.
 - Deviation (Task 7): the first full run was refused on memory (a reconciler defect, Task 5e); the selected run is `stage26_acs_sampled_reconciliation_20261129_r2` (rerun 1 of 3). Source: plan, Task 7.
 - Deviation (final review): six findings fixed after the final review, among them a control directory confined to `derived/acs/target-controls` under the data root (it could sit inside r5's bundle) and `mkdir` errors turned into refusals. Source: ledger.
+
+## 26-cps-job-change-flows — 2026-11-30
+Plan: specs/plans/completed/26-cps-job-change-flows.md · Spec: specs/completed/cps-job-change-flows.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 27
+
+Differences from the design:
+- Ruling: Run the planned offline fixture and full pytest suites directly and skip only the shared xdist coverage hook on code commits. Task 1 initially invoked the overlay hook before it was interrupted. This protects the plan venv constraint. The consequence is absence of a completed hook coverage report.
+- Deviation (Task 3): a Codex Desktop restart interrupted the initial pytest run. The complete detached rerun passed all 10,574 selected tests in the same checkout and venv. Both Behave scenarios passed. Source: plan, Task 3.
+
+Closed earlier deferred items:
+- "The independent reconciler `scripts/reconcile_cps_job_flows.py` does not compare the" (deferred by 23-cps-job-change-flows).

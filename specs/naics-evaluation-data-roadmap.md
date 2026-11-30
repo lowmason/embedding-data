@@ -373,15 +373,18 @@ Ranked lists of Tracks F and G on 2026-11-28. Stage 28 came from Track F's list 
 > Stage 26: COMPLETE (2026-11-29) — implemented by plan 25 (specs/plans/completed/25-acs-targets-sampled-reconciliation.md). Its Handoff section names what O29, O20 and Stage 27 consume.
 > Next: resume the roadmap.
 
-- [ ] Stage 27: CPS job-change flows, hardening
+- [x] Stage 27: CPS job-change flows, hardening
       Objective: Stage 11's CPS bundle gets its exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins.
       Outcomes: O28
       Track: G
       Consumes: Stage 11's run `stage11_cps_job_flows_20261124_r1`, detached pin `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e`, built at `2fdf373` from references snapshot `stage11_cps_references_20261124_r1` (receipt pin `89c59cfa3fa8b4d70bc726b00628db23287b5cc998b05fc8ee71910fafff6c2d`), and its build arguments in README's CPS `build` invocation (plan 23, Handoff). A checkout in which every file of `cps_flow_bundle.SOFTWARE_FILES` is byte-identical to the one that built Stage 11's run. On 2026-11-28 all 51 recorded files matched (Resolved at resume, 2026-11-28). `specs/naics-evaluation-data-stage-11-findings.md` and the spec `specs/completed/cps-job-change-flows.md`. Deferred into it: the reconciler's reach and the `_refuse_outside` subset check (`specs/deferred_items.md`, section `23-cps-job-change-flows`; plan 23, Handoff). The owner's go-ahead for each production write and the host rule of `CLAUDE.md`. See plan 25, Handoff for the one-job limit, the Stage 9 process check before full-data work, and optional reuse of the supervisor and its memory profile (Resolved at resume, 2026-11-30).
-      Produces: a replay bundle under a new run ID and its `compare-runs` result. A committed long-form acceptance finding under `specs/findings/`. README and CLAUDE.md run pins. README has no Stage 11 pin yet
+      Produces: exact replay `stage11_cps_job_flows_20261124_r1_replay`, detached pin `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe`. Both detached verifiers and all 12 independent checks passed, and all six tables and the report matched. The [acceptance finding](findings/stage-11-cps-job-change-flows.md) records the selected runs and measured evidence. README and CLAUDE.md carry both run pins.
       Exit: O28: `verify` of Stage 11's run with its detached pin passes from Stage 27's checkout and venv, because `compare-runs` does not check software identity. The replay bundle's `verify` with its own detached pin passes, and `compare-runs` against Stage 11's run reports equal. The acceptance finding is committed and records the replay run ID, its pin, and the wall time, maximum RSS and bundle size of the replay. README and CLAUDE.md name the selected CPS runs and their pins
       Leaves out: the CPS headline minimum count → O30. The CPS protocol section → O21. Per-period funnels → `specs/deferred_items.md`, section `23-cps-job-change-flows`. The R8.4 training-role amendment → a separate owner decision after naics-embedder's spec (reset prompt, Leave alone)
       ROUTING: writing-plans
+
+> Stage 27: COMPLETE (2026-11-30) — implemented by plan 26 (specs/plans/completed/26-cps-job-change-flows.md). Its Handoff section names what O30 and O21 consume.
+> Next: resume the roadmap.
 
 - [ ] Stage 28: Headline minimum count for the ACS targets
       Objective: Set the ACS headline minimum from the observed unweighted counts in the Stage 9 bundle.
