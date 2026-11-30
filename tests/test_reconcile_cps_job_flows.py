@@ -36,7 +36,9 @@ from embedding_data import manifest, target_io
 from embedding_data.cps_flow_bundle import FILES, build, run_directory
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'reconcile_cps_job_flows.py'
-CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se')
+CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se',
+          'industry_candidates', 'evidence', 'special_diagnostics', 'asec_flags',
+          'n_unweighted_distribution')
 RUN = 'first'
 FAILURE = 'CPS job flows reconcile failed: '
 SOURCE_EXCEPTION = 'empsame_in_mish_1_or_5'
@@ -293,6 +295,104 @@ MUTATIONS = {
     'products': ('eligibility', edit_row(
         'cps_linked_pairs', lambda row: bool(row['products']), put('products', []))),
 }
+
+
+ACCEPTANCE_MUTATIONS = {
+    'excluded_leaf': ('industry_candidates', edit_row(
+        'cps_category_units', lambda row: row['code'] == '1380',
+        lambda row: row['candidates'].append('311813'))),
+    'monthly_flag': ('evidence', edit_row(
+        'cps_flow_diagnostics', lambda row: row['topic'] == 'evidence'
+        and row['product'] == 'monthly_ee' and row['dimension'] == 'industry'
+        and row['reason'] == 'flag:QIND:allocated', add('count', 1))),
+    'special_end': ('special_diagnostics', edit_row(
+        'cps_flow_diagnostics', topic('special', 'special_end'), add('count', 1))),
+    'asec_diagnostic': ('asec_flags', edit_row(
+        'cps_flow_diagnostics', topic('evidence', 'QOCCLY/10/0'), add('count', 1))),
+    'asec_report': ('asec_flags', bump_report('asec_flags_by_empstat', 'QOCCLY', '10', '0')),
+    'support_percentile': ('n_unweighted_distribution', bump_report(
+        'n_unweighted_distribution', 'monthly_ee:industry:strict', 'p50')),
+}
+
+
+@pytest.mark.parametrize('name', ACCEPTANCE_MUTATIONS)
+def test_reconciler_detects_acceptance_mutation(built, tmp_path, name):
+    check, change = ACCEPTANCE_MUTATIONS[name]
+    root, new_pin = tampered(built, tmp_path, change)
+    status, out, err = run(root, new_pin)
+    assert (status, err) == (1, '')
+    result = json.loads(out)
+    assert result['equal'] is False
+    assert {key for key, equal in result['checks'].items() if not equal} == {check}
+
+
+def test_support_summary_nearest_rank_and_threshold_equality():
+    expected = reconcile.Expected()
+    for index, count in enumerate([1, 2, 10, 20, 50, 100]):
+        for measure in ('average_total', 'forward_share'):
+            key = ('monthly_ue:sensitivity', 'origin', str(index), measure)
+            expected.targets[key] = {'unit_a_type': 'cps_industry_category', 'n_unweighted': count}
+    summary = {'cells': 6, 'min': 1, 'max': 100, 'p10': 1, 'p25': 2, 'p50': 10,
+               'p75': 50, 'p90': 100, 'at_least': {'1': 6, '2': 5, '5': 4, '10': 4,
+                                                     '20': 3, '30': 2, '50': 2, '100': 1}}
+    report = {'n_unweighted_distribution': {'monthly_ue:industry:sensitivity': summary}}
+    assert reconcile.check_n_unweighted_distribution(expected, report)
+
+
+def test_industry_nodes_and_empty_sets_match_registry(built, tmp_path):
+    for code in ('1380', '9890', '9920'):
+        change = edit_row('cps_category_units', lambda r: r['code'] == code
+                          and r['unit_type'] == 'cps_industry_category',
+                          put('candidate_node_ids', ['wrong']))
+        root, pin = tampered(built, tmp_path / code, change)
+        status, result = result_of(root, pin)
+        assert status == 1
+        assert result['checks']['industry_candidates'] is False
+
+
+def test_evidence_compares_diagnostic_row_multiplicity(built, tmp_path):
+    def duplicate(directory):
+        file = directory / 'cps_flow_diagnostics.parquet'
+        frame = pl.read_parquet(file)
+        row = frame.filter(pl.col('topic') == 'evidence',
+                           pl.col('product') == 'monthly_ee').head(1)
+        pl.concat([frame, row]).write_parquet(file)
+
+    root, pin = tampered(built, tmp_path, duplicate)
+    status, result = result_of(root, pin)
+    assert status == 1
+    assert result['checks']['evidence'] is False
+
+
+def test_evidence_counts_distinct_reasons_and_null_flags(tmp_path):
+    variant = seeded_build(tmp_path, {'E8': {'QIND': 5, 'QEMPSTAT': ''}, 'A5': {'QOCCLY': ''}})
+    status, result = result_of(variant.data_dir, variant.pin)
+    assert status == 0
+    assert result['checks']['evidence'] and result['checks']['asec_flags']
+    rows = pl.read_parquet(variant.directory / 'cps_flow_diagnostics.parquet')
+    monthly = rows.filter(pl.col('topic') == 'evidence', pl.col('product') == 'monthly_ee',
+                          pl.col('dimension') == 'industry')
+    counts = dict(monthly.select('reason', 'count').rows())
+    assert counts['flag:QIND:allocated'] == 1
+    assert counts['flag_unavailable:QEMPSTAT'] == 1
+    assert rows.filter(pl.col('reason') == 'QOCCLY/21/null')['count'].to_list() == [1]
+
+
+def test_industry_expression_uses_nodes_and_inclusive_intervals():
+    descendants = {'31-33': {'311811', '311812', '311813'}, '44-45': {'444110'},
+                   '48-49': {'488111'}}
+    leaves = set.union(*descendants.values())
+    expression = 'Pts. 31, 32, 33 and Part of 44-45, pt. 48, 49 exc. 311811 - 311812'
+    assert reconcile.industry_members(expression, descendants, leaves) == {
+        '311813', '444110', '488111'}
+
+
+@pytest.mark.parametrize('expression', ['123', '311811-311899', '311812-311811',
+                                        '311811 exc. 311811', '311811 exc. 311812'])
+def test_industry_expression_refuses_unknown_or_empty(expression):
+    leaves = {'311811', '311812'}
+    with pytest.raises(reconcile.Refused):
+        reconcile.industry_members(expression, {leaf: {leaf} for leaf in leaves}, leaves)
 
 
 # Plan tests.

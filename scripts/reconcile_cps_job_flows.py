@@ -8,8 +8,8 @@ fastexcel. After the detached
 upstream file lives and the hash recorded for it, and checks every file it reads against that
 hash. It reads the two CPS Parquets, the literal weights of their raw CSV files with
 `decimal.Decimal` (row i of a CSV is row i of its Parquet, proved on every row), the delivered
-DDI labels of the quality flags, the two Census list workbooks, the Stage 4 SOC nodes and paths,
-and the Stage 8 PUMS member lists. With its own statement of the spec's rules it recomputes:
+DDI labels of the quality flags, the two Census list workbooks, the Stage 4 NAICS and SOC nodes and
+paths, and the Stage 8 PUMS member lists. It recomputes:
 
 - `value_classes`: the class of every delivered code, the specials by year, the registry rows;
 - `x_residuals`: the SOC candidates of every occupation row, the X residuals, their cross-check;
@@ -21,7 +21,12 @@ and the Stage 8 PUMS member lists. With its own statement of the spec's rules it
   the support rows, from exact Decimal sums with `float(S) / k`;
 - `asec_se`: the replicate SE of every ASEC row, its replicate rows and undefined-share rows.
 
-It never recomputes a bootstrap SE, which shares the build's algorithm.
+- `industry_candidates` compares NAICS leaves and node IDs for each Census industry.
+- `evidence` and `special_diagnostics` count eligible records by reason and special end.
+- `asec_flags` counts every delivered ASEC flag by employment status.
+- `n_unweighted_distribution` summarizes independently computed average-total cell counts.
+
+Monthly bootstrap SEs are outside the independent reconciliation.
 
     python scripts/reconcile_cps_job_flows.py --data-dir ROOT --run RUN_ID --outputs-sha256 PIN
 
@@ -66,7 +71,9 @@ PIN = re.compile('[0-9a-f]{64}')
 TABLES = ('cps_job_flows', 'cps_category_units', 'cps_flow_support', 'cps_flow_replicates',
           'cps_flow_diagnostics', 'cps_linked_pairs')
 INVENTORY = frozenset({*(name + '.parquet' for name in TABLES), 'inputs.json', 'report.json'})
-CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se')
+CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se',
+          'industry_candidates', 'evidence', 'special_diagnostics', 'asec_flags',
+          'n_unweighted_distribution')
 FAILURE = 'CPS job flows reconcile failed: '
 # Sums of literal weights must be exact: any rounding raises.
 EXACT = Context(prec=400, traps=[Inexact, InvalidOperation, Overflow, DivisionByZero])
@@ -121,6 +128,11 @@ GUARD_STATES = ('changed', 'same', 'unusable')
 WEIGHT_STATUSES = ('null', 'zero', 'positive')
 # Spec "Evidence policies": a flag shows nonallocation when its delivered DDI label is this one.
 NONALLOCATION = 'No change or children or armed forces'
+MONTHLY_FLAG_LABELS = {
+    NONALLOCATION: 'nonallocation', 'Value to blank': 'edited', 'Blank to value': 'edited',
+    'Value to value': 'edited', 'Allocated': 'allocated', 'Value to allocated value': 'allocated',
+    'Blank to allocated value': 'allocated', 'Blank to longitudinal value': 'longitudinal',
+}
 FLAG_VARIABLES = ('QEMPSTAT', 'QIND', 'QOCC')
 DIMENSION_FLAG = {'industry': 'qind', 'occupation': 'qocc'}
 DIMENSION_CODE = {'industry': 'ind', 'occupation': 'occ'}
@@ -281,6 +293,7 @@ class Upstream:
     asec: Delivery
     industry_list: Path
     occupation_list: Path
+    naics_nodes: Path
     soc_nodes: Path
     code_paths: Path
     pums_lookup: Path
@@ -349,6 +362,7 @@ def select_upstream(data_dir: Path, inputs: dict) -> Upstream:
                                            upstream['stage7_receipt'], 'census_industry_2022'),
             occupation_list=receipt_original(data_dir, Path('references/acs-mapping'),
                                              upstream['stage8_receipt'], 'census_occupation_2018'),
+            naics_nodes=run_file(data_dir, CODES, upstream['codes_run'], 'naics_nodes.parquet'),
             soc_nodes=run_file(data_dir, CODES, upstream['codes_run'], 'soc_nodes.parquet'),
             code_paths=run_file(data_dir, CODES, upstream['codes_run'], 'code_paths.parquet'),
             pums_lookup=run_file(data_dir, MAPPING, upstream['stage8_mapping_run'],
@@ -363,8 +377,8 @@ def local(tag: str) -> str:
     return tag.rpartition('}')[2]
 
 
-def nonallocation_values(ddi: Path) -> dict[str, list[int]]:
-    '''The values of each quality flag whose delivered DDI label is the nonallocation label.'''
+def monthly_flag_classes(ddi: Path) -> dict[str, dict[int, str]]:
+    '''Interpret each delivered monthly flag through its own DDI categories.'''
     try:
         tree = ElementTree.parse(ddi)
     except (ElementTree.ParseError, OSError):
@@ -374,17 +388,18 @@ def nonallocation_values(ddi: Path) -> dict[str, list[int]]:
         name = element.get('name')
         if local(element.tag) != 'var' or name not in FLAG_VARIABLES:
             continue
-        values = set()
+        values = {}
         for category in element.iter():
             if local(category.tag) != 'catgry':
                 continue
             parts = {local(part.tag): (part.text or '').strip() for part in category}
-            if parts.get('labl') == NONALLOCATION:
-                try:
-                    values.add(int(parts.get('catValu', '')))
-                except ValueError:
-                    raise Refused('ddi category value is not an integer') from None
-        found[name] = sorted(values)
+            try:
+                values[int(parts['catValu'])] = MONTHLY_FLAG_LABELS[parts['labl']]
+            except ValueError:
+                raise Refused('ddi category value is not an integer') from None
+            except KeyError:
+                raise Refused('ddi is unreadable') from None
+        found[name] = values
     if set(found) != set(FLAG_VARIABLES):
         raise Refused('ddi lacks a flag variable')
     return found
@@ -429,6 +444,70 @@ def industry_statuses(file: Path) -> dict[str, str]:
         if expression is not None or code not in statuses:
             statuses[code] = 'mapped' if expression is not None else 'no_naics_equivalent'
     return statuses
+
+
+def industry_members(expression: str, descendants: dict, leaves: set[str]) -> set[str]:
+    '''Resolve each written union against the NAICS tree, then subtract exclusions.'''
+    def union(clause: str) -> set[str]:
+        unmarked = re.sub(r'\b(?:part\s+of|pts?\.)\s+', '', clause, flags=re.I)
+        unmarked = re.sub(r'\s+and\s+', ',', unmarked)
+        unmarked = re.sub(r'\s*-\s*', '-', unmarked)
+        for spelling, sector in ((r'31\s*,\s*32\s*,\s*33', '31-33'),
+                                 (r'44\s*,\s*45', '44-45'), (r'48\s*,\s*49', '48-49')):
+            unmarked = re.sub(r'\b' + spelling + r'\b', sector, unmarked)
+        members = set()
+        for term in re.split(r'\s*,\s*', unmarked.strip()):
+            interval = re.fullmatch(r'(\d{6})-(\d{6})', term)
+            if interval:
+                first, last = interval.groups()
+                if first not in leaves or last not in leaves or first > last:
+                    raise Refused('list workbook layout differs')
+                members.update(code for code in leaves if first <= code <= last)
+            elif descendants.get(term):
+                members.update(descendants[term])
+            else:
+                raise Refused('list workbook layout differs')
+        return members
+
+    positive, separator, exclusions = expression.partition(' exc. ')
+    members = union(positive)
+    if separator:
+        excluded = union(exclusions)
+        if not excluded <= members:
+            raise Refused('list workbook layout differs')
+        members -= excluded
+    if not members:
+        raise Refused('list workbook layout differs')
+    return members
+
+
+def check_industry_candidates(industry_list: Path, naics_nodes: Path, code_paths: Path,
+                              units: pl.DataFrame) -> bool:
+    nodes = pl.read_parquet(naics_nodes, columns=['node_id', 'code', 'level'])
+    codes = dict(nodes.select('node_id', 'code').iter_rows())
+    leaf_ids = dict(nodes.filter(pl.col('level') == 'national_industry')
+                    .select('code', 'node_id').iter_rows())
+    leaves = set(leaf_ids)
+    paths = pl.read_parquet(code_paths, columns=['node_id', 'path'])
+    descendants = defaultdict(set)
+    leaf_paths = paths.filter(pl.col('node_id').is_in(list(leaf_ids.values())))
+    for node_id, path in leaf_paths.iter_rows():
+        for ancestor in (*path, node_id):
+            if ancestor in codes:
+                descendants[codes[ancestor]].add(codes[node_id])
+    categories = defaultdict(set)
+    for code, expression in list_rows(industry_list, INDUSTRY_SHEET, 5, 3, 4):
+        if expression:
+            categories[code].update(industry_members(expression, descendants, leaves))
+        else:
+            categories.setdefault(code, set())
+    if any(not members and code != '9920' for code, members in categories.items()):
+        raise Refused('list workbook layout differs')
+    categories[SPECIAL['industry']] = set()
+    expected = [(code, sorted(members), [leaf_ids[leaf] for leaf in sorted(members)])
+                for code, members in categories.items()]
+    actual = units.filter(pl.col('unit_type') == UNIT_TYPE['industry'])
+    return same_rows(expected, actual.select('code', 'candidates', 'candidate_node_ids').rows())
 
 
 def occupation_tokens(file: Path) -> dict[str, str | None]:
@@ -998,7 +1077,7 @@ def check_eligibility(links: pl.DataFrame, ours: pl.DataFrame, reasons: dict[str
 
 def asec_frame(parquet: Path) -> pl.DataFrame:
     return (pl.scan_parquet(parquet)
-            .select('YEAR', 'EMPSTAT', 'IND', 'OCC', 'INDLY', 'OCCLY')
+            .select('YEAR', 'EMPSTAT', 'IND', 'OCC', 'INDLY', 'OCCLY', *FLAG_VARIABLES, 'QOCCLY')
             .with_row_index('row').with_columns(pl.col('row').cast(pl.Int64)).collect())
 
 
@@ -1233,6 +1312,85 @@ def check_asec_se(expected: Expected, targets: pl.DataFrame, support: pl.DataFra
 
 # Reconciliation.
 
+def flag_reason_counts(variable: str, classes: dict[int, str]) -> list[pl.Expr]:
+    '''One link may contribute each distinct reason once across its two flag values.'''
+    ends = [pl.col(f'{variable.lower()}_{side}') for side in 'ab']
+    found = [pl.any_horizontal(end.is_null() for end in ends).sum()
+             .alias(f'flag_unavailable:{variable}')]
+    by_class = defaultdict(list)
+    for value, kind in classes.items():
+        if kind != 'nonallocation':
+            by_class[kind].append(value)
+    for kind, values in by_class.items():
+        present = pl.any_horizontal(end.is_in(values) for end in ends)
+        found.append(present.sum().alias(f'flag:{variable}:{kind}'))
+    return found
+
+
+def check_evidence(links: pl.DataFrame, asec: pl.DataFrame, reasons: dict[str, pl.DataFrame],
+                   monthly_ddi: Path, report: dict, diagnostics: pl.DataFrame) -> dict[str, bool]:
+    classes = monthly_flag_classes(monthly_ddi)
+    monthly_rows, special_rows, asec_rows = [], [], []
+    for dimension in DIMENSIONS:
+        code = DIMENSION_CODE[dimension]
+        flag = DIMENSION_FLAG[dimension]
+        special = pl.any_horizontal(pl.col(f'{code}_{side}') == SPECIAL[dimension]
+                                    for side in 'ab')
+        aggregates = [special.sum().alias(SPECIAL_FLAG),
+                      *flag_reason_counts('QEMPSTAT', classes['QEMPSTAT']),
+                      *flag_reason_counts(flag.upper(), classes[flag.upper()])]
+        for product in MONTHLY_PRODUCTS:
+            counts = (links.lazy().filter(pl.col(f'{product}:{dimension}:sensitivity'))
+                      .select(aggregates).collect().row(0, named=True))
+            context = {'product': product, 'dimension': dimension}
+            special_rows.append(diagnostic('special', 'special_end', counts[SPECIAL_FLAG],
+                                           **context))
+            monthly_rows.extend(diagnostic('evidence', reason, count, **context)
+                                for reason, count in counts.items() if count)
+        eligible = reasons[dimension].filter(pl.col('reason') == 'eligible')
+        count = eligible.filter(pl.any_horizontal(pl.col('a', 'b') == SPECIAL[dimension])).height
+        special_rows.append(diagnostic('special', 'special_end', count, product='asec_retro',
+                                       dimension=dimension))
+
+    flags = {}
+    for variable in (*FLAG_VARIABLES, 'QOCCLY'):
+        by_empstat = defaultdict(dict)
+        for empstat, value, count in asec.group_by('EMPSTAT', variable).len().iter_rows():
+            status = 'null' if empstat is None else str(empstat)
+            key = 'null' if value is None else str(value)
+            by_empstat[status][key] = count
+            asec_rows.append(diagnostic('evidence', f'{variable}/{status}/{key}', count,
+                                        product='asec_retro'))
+        flags[variable] = by_empstat
+    evidence = diagnostics_rows(diagnostics, 'evidence')
+    return {
+        'evidence': same_rows(monthly_rows, (row for row in evidence if row[1] != 'asec_retro')),
+        'special_diagnostics': same_rows(special_rows, diagnostics_rows(diagnostics, 'special')),
+        'asec_flags': (same_json(flags, report.get('asec_flags_by_empstat'))
+                       and same_rows(asec_rows, (r for r in evidence if r[1] == 'asec_retro')))
+    }
+
+
+def check_n_unweighted_distribution(expected: Expected, report: dict) -> bool:
+    groups = defaultdict(list)
+    dimensions = {unit_type: name for name, unit_type in UNIT_TYPE.items()}
+    for (universe, _, _, measure), row in expected.targets.items():
+        if measure == 'average_total':
+            product, policy = universe.split(':')
+            dimension = dimensions[row['unit_a_type']]
+            groups[f'{product}:{dimension}:{policy}'].append(row['n_unweighted'])
+    summaries = {}
+    for group, counts in groups.items():
+        counts.sort()
+        cells = len(counts)
+        summaries[group] = {
+            'cells': cells, 'min': counts[0], 'max': counts[-1],
+            **{f'p{p}': counts[math.ceil(p * cells / 100) - 1] for p in (10, 25, 50, 75, 90)},
+            'at_least': {str(t): sum(n >= t for n in counts)
+                         for t in (1, 2, 5, 10, 20, 30, 50, 100)}}
+    return same_json(summaries, report.get('n_unweighted_distribution'))
+
+
 def reconcile(data_dir: Path, run_id: str, pin: str) -> dict[str, bool]:
     '''Authenticate the bundle and its inputs, recompute, and compare.'''
     directory = open_bundle(data_dir, run_id, pin)
@@ -1249,7 +1407,8 @@ def reconcile(data_dir: Path, run_id: str, pin: str) -> dict[str, bool]:
     statuses = {'industry': industry_statuses(upstream.industry_list)}
     tokens = occupation_tokens(upstream.occupation_list)
     statuses['occupation'] = {code: occupation_status(token) for code, token in tokens.items()}
-    nonallocation = nonallocation_values(upstream.monthly.ddi)
+    nonallocation = {name: [value for value, kind in values.items() if kind == 'nonallocation']
+                     for name, values in monthly_flag_classes(upstream.monthly.ddi).items()}
 
     panel = monthly_panel(upstream.monthly.parquet)
     asec = asec_frame(upstream.asec.parquet)
@@ -1272,7 +1431,11 @@ def reconcile(data_dir: Path, run_id: str, pin: str) -> dict[str, bool]:
     expected = recompute_estimates(links, link_weights, reasons, asec_weights.full,
                                    asec_weights.replicates, tables['cps_flow_replicates'])
     ours = expected_pairs(links)
+    checks.update(check_evidence(links, asec, reasons, upstream.monthly.ddi, report, diagnostics))
     checks |= {
+        'industry_candidates': check_industry_candidates(
+            upstream.industry_list, upstream.naics_nodes, upstream.code_paths, units),
+        'n_unweighted_distribution': check_n_unweighted_distribution(expected, report),
         'links': check_links(links, ours, pairs, linkage, link_rows, report, diagnostics),
         'guards': check_guards(links, ours, pairs, report, diagnostics, exceptions),
         'eligibility': check_eligibility(links, ours, reasons, pairs, report, diagnostics),
