@@ -574,3 +574,16 @@ def test_receipt_identity_and_original_must_match(built, tmp_path, stage, kind, 
     reason = ('upstream file differs from its record' if field in ('file', 'citation')
               else 'upstream receipt pin differs')
     assert run(root, pin) == (2, '', FAILURE + reason + '\n')
+
+
+def test_raw_citation_order_does_not_change_reconciliation(built, tmp_path):
+    def reverse_monthly_citations(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        inputs['deliveries']['monthly']['raw_citations'].reverse()
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, reverse_monthly_citations)
+    status, result = result_of(root, pin)
+    assert status == 0
+    assert result == {'checks': dict.fromkeys(CHECKS, True), 'equal': True}
