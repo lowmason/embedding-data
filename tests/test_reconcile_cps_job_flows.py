@@ -520,3 +520,57 @@ def test_duplicate_person_month_is_refused(built, tmp_path, monkeypatch):
     monkeypatch.setattr(load_script(), 'select_upstream', duplicate_monthly_row)
     assert run(built.data_dir, built.pin) == (
         2, '', FAILURE + 'a CPSIDV repeats inside one month\n')
+
+
+@pytest.mark.parametrize('name', ['monthly', 'asec'])
+@pytest.mark.parametrize('field', ['delivery_id', 'parquet', 'parquet_record', 'raw_citations'])
+def test_delivery_must_match_stage7(built, tmp_path, name, field):
+    def change(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        delivery = inputs['deliveries'][name]
+        if field == 'raw_citations':
+            delivery[field][0]['client'] = 'other'
+        elif field == 'parquet_record':
+            delivery[field]['rows'] += 1
+        elif field == 'parquet':
+            other = tmp_path / 'data' / 'other.parquet'
+            shutil.copyfile(tmp_path / 'data' / delivery[field], other)
+            delivery[field] = other.name
+        else:
+            delivery[field] = 'cps_99999'
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, change)
+    assert run(root, pin) == (2, '', FAILURE + 'delivery differs from its Stage 7 record\n')
+
+
+@pytest.mark.parametrize(('stage', 'kind'), [
+    ('stage7_receipt', 'census_industry_2022'), ('stage8_receipt', 'census_occupation_2018')])
+@pytest.mark.parametrize('field', ['path', 'reference_id', 'receipt_sha256', 'file', 'citation'])
+def test_receipt_identity_and_original_must_match(built, tmp_path, stage, kind, field):
+    def change(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        record = inputs['upstream'][stage]
+        if field == 'path':
+            record['receipt']['path'] = 'references/other/receipt.json'
+        elif field == 'reference_id':
+            root = tmp_path / 'data/raw'
+            receipt = root / record['receipt']['path']
+            other = receipt.parent.with_name('other')
+            shutil.copytree(receipt.parent, other)
+            record['reference_id'] = 'other'
+            record['receipt']['path'] = (other / 'receipt.json').relative_to(root).as_posix()
+        elif field == 'receipt_sha256':
+            record[field] = '0' * 64
+        elif field == 'file':
+            record['originals'][kind]['file']['size'] += 1
+        else:
+            record['originals'][kind]['citation']['client'] = 'other'
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, change)
+    reason = ('upstream file differs from its record' if field in ('file', 'citation')
+              else 'upstream receipt pin differs')
+    assert run(root, pin) == (2, '', FAILURE + reason + '\n')
