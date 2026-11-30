@@ -7,6 +7,7 @@ unequal and no other. Each refusal prints one fixed line to stderr, nothing to s
 
 import ast
 import contextlib
+import dataclasses
 import functools
 import importlib.util
 import io
@@ -23,7 +24,11 @@ import pytest
 from cps_flow_fixtures import (
     JOB_FLOW_CPSID,
     JOB_FLOW_CPSIDV,
+    SEED_IDS,
+    SEED_INDUSTRY_ROWS,
     V12_RUNS,
+    cps_ddi_xml,
+    industry_list_workbook,
     job_flow_rows,
     no_live_clients,  # noqa: F401
     run_cps_flow_v12,
@@ -34,7 +39,9 @@ from embedding_data import manifest, target_io
 from embedding_data.cps_flow_bundle import FILES, build, run_directory
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'reconcile_cps_job_flows.py'
-CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se')
+CHECKS = ('value_classes', 'x_residuals', 'links', 'guards', 'eligibility', 'targets', 'asec_se',
+          'industry_candidates', 'evidence', 'special_diagnostics', 'asec_flags',
+          'n_unweighted_distribution')
 RUN = 'first'
 FAILURE = 'CPS job flows reconcile failed: '
 SOURCE_EXCEPTION = 'empsame_in_mish_1_or_5'
@@ -293,6 +300,139 @@ MUTATIONS = {
 }
 
 
+ACCEPTANCE_MUTATIONS = {
+    'excluded_leaf': ('industry_candidates', edit_row(
+        'cps_category_units', lambda row: row['code'] == '1380',
+        lambda row: row['candidates'].append('311813'))),
+    'monthly_flag': ('evidence', edit_row(
+        'cps_flow_diagnostics', lambda row: row['topic'] == 'evidence'
+        and row['product'] == 'monthly_ee' and row['dimension'] == 'industry'
+        and row['reason'] == 'flag:QIND:allocated', add('count', 1))),
+    'special_end': ('special_diagnostics', edit_row(
+        'cps_flow_diagnostics', topic('special', 'special_end'), add('count', 1))),
+    'asec_diagnostic': ('asec_flags', edit_row(
+        'cps_flow_diagnostics', topic('evidence', 'QOCCLY/10/0'), add('count', 1))),
+    'asec_report': ('asec_flags', bump_report('asec_flags_by_empstat', 'QOCCLY', '10', '0')),
+    'support_percentile': ('n_unweighted_distribution', bump_report(
+        'n_unweighted_distribution', 'monthly_ee:industry:strict', 'p50')),
+}
+
+
+@pytest.mark.parametrize('name', ACCEPTANCE_MUTATIONS)
+def test_reconciler_detects_acceptance_mutation(built, tmp_path, name):
+    check, change = ACCEPTANCE_MUTATIONS[name]
+    root, new_pin = tampered(built, tmp_path, change)
+    status, out, err = run(root, new_pin)
+    assert (status, err) == (1, '')
+    result = json.loads(out)
+    assert result['equal'] is False
+    assert {key for key, equal in result['checks'].items() if not equal} == {check}
+
+
+def test_support_summary_nearest_rank_and_threshold_equality():
+    expected = reconcile.Expected()
+    for index, count in enumerate([1, 2, 10, 20, 50, 100]):
+        for measure in ('average_total', 'forward_share'):
+            key = ('monthly_ue:sensitivity', 'origin', str(index), measure)
+            expected.targets[key] = {'unit_a_type': 'cps_industry_category', 'n_unweighted': count}
+    summary = {'cells': 6, 'min': 1, 'max': 100, 'p10': 1, 'p25': 2, 'p50': 10,
+               'p75': 50, 'p90': 100, 'at_least': {'1': 6, '2': 5, '5': 4, '10': 4,
+                                                     '20': 3, '30': 2, '50': 2, '100': 1}}
+    report = {'n_unweighted_distribution': {'monthly_ue:industry:sensitivity': summary}}
+    assert reconcile.check_n_unweighted_distribution(expected, report)
+
+
+def test_industry_nodes_and_empty_sets_match_registry(built, tmp_path):
+    for code in ('1380', '9890', '9920'):
+        change = edit_row('cps_category_units', lambda r: r['code'] == code
+                          and r['unit_type'] == 'cps_industry_category',
+                          put('candidate_node_ids', ['wrong']))
+        root, pin = tampered(built, tmp_path / code, change)
+        status, result = result_of(root, pin)
+        assert status == 1
+        assert result['checks']['industry_candidates'] is False
+
+
+def test_populated_9920_workbook_and_matching_registry_are_refused(built, tmp_path, monkeypatch):
+    workbook = tmp_path / 'industry.xlsx'
+    rows = [[*row[:4], '211120'] if row[3] == '9920' else row for row in SEED_INDUSTRY_ROWS]
+    industry_list_workbook(workbook, rows)
+    select = reconcile.select_upstream
+    monkeypatch.setattr(load_script(), 'select_upstream', lambda root, inputs:
+                        dataclasses.replace(select(root, inputs), industry_list=workbook))
+
+    def populate(directory):
+        file = directory / 'cps_category_units.parquet'
+        frame = pl.read_parquet(file)
+        exemplar = frame.filter(pl.col('unit_type') == 'cps_industry_category',
+                                pl.col('code') == '0170').row(0, named=True)
+        change = {key: exemplar[key] for key in ('status', 'candidates', 'candidate_node_ids')}
+        edit_row('cps_category_units', lambda row: row['unit_type'] == 'cps_industry_category'
+                 and row['code'] == '9920', lambda row: row.update(change))(directory)
+
+    root, pin = tampered(built, tmp_path, populate)
+    assert run(root, pin) == (2, '', FAILURE + 'list workbook layout differs\n')
+
+
+def test_unfamiliar_monthly_ddi_flag_label_is_refused(built, tmp_path, monkeypatch):
+    ddi = tmp_path / 'monthly.xml'
+    ddi.write_text(cps_ddi_xml('monthly', []).replace('Blank to value', 'Unfamiliar label', 1))
+    select = reconcile.select_upstream
+
+    def select_with_ddi(root, inputs):
+        upstream = select(root, inputs)
+        monthly = dataclasses.replace(upstream.monthly, ddi=ddi)
+        return dataclasses.replace(upstream, monthly=monthly)
+
+    monkeypatch.setattr(load_script(), 'select_upstream', select_with_ddi)
+    assert run(built.data_dir, built.pin) == (2, '', FAILURE + 'ddi is unreadable\n')
+
+
+def test_evidence_compares_diagnostic_row_multiplicity(built, tmp_path):
+    def duplicate(directory):
+        file = directory / 'cps_flow_diagnostics.parquet'
+        frame = pl.read_parquet(file)
+        row = frame.filter(pl.col('topic') == 'evidence',
+                           pl.col('product') == 'monthly_ee').head(1)
+        pl.concat([frame, row]).write_parquet(file)
+
+    root, pin = tampered(built, tmp_path, duplicate)
+    status, result = result_of(root, pin)
+    assert status == 1
+    assert result['checks']['evidence'] is False
+
+
+def test_evidence_counts_distinct_reasons_and_null_flags(tmp_path):
+    variant = seeded_build(tmp_path, {'E8': {'QIND': 5, 'QEMPSTAT': ''}, 'A5': {'QOCCLY': ''}})
+    status, result = result_of(variant.data_dir, variant.pin)
+    assert status == 0
+    assert result['checks']['evidence'] and result['checks']['asec_flags']
+    rows = pl.read_parquet(variant.directory / 'cps_flow_diagnostics.parquet')
+    monthly = rows.filter(pl.col('topic') == 'evidence', pl.col('product') == 'monthly_ee',
+                          pl.col('dimension') == 'industry')
+    counts = dict(monthly.select('reason', 'count').rows())
+    assert counts['flag:QIND:allocated'] == 1
+    assert counts['flag_unavailable:QEMPSTAT'] == 1
+    assert rows.filter(pl.col('reason') == 'QOCCLY/21/null')['count'].to_list() == [1]
+
+
+def test_industry_expression_uses_nodes_and_inclusive_intervals():
+    descendants = {'31-33': {'311811', '311812', '311813'}, '44-45': {'444110'},
+                   '48-49': {'488111'}}
+    leaves = set.union(*descendants.values())
+    expression = 'Pts. 31, 32, 33 and Part of 44-45, pt. 48, 49 exc. 311811 - 311812'
+    assert reconcile.industry_members(expression, descendants, leaves) == {
+        '311813', '444110', '488111'}
+
+
+@pytest.mark.parametrize('expression', ['123', '311811-311899', '311812-311811',
+                                        '311811 exc. 311811', '311811 exc. 311812'])
+def test_industry_expression_refuses_unknown_or_empty(expression):
+    leaves = {'311811', '311812'}
+    with pytest.raises(reconcile.Refused):
+        reconcile.industry_members(expression, {leaf: {leaf} for leaf in leaves}, leaves)
+
+
 # Plan tests.
 
 def test_script_imports_no_embedding_data_module():
@@ -488,3 +628,100 @@ def test_the_output_line_holds_no_identifier(built):
     assert status == 0
     for number in (JOB_FLOW_CPSIDV, JOB_FLOW_CPSID):
         assert str(number)[:6] not in out
+
+
+@pytest.mark.parametrize(('root_path', 'seed', 'filename', 'reason'), [
+    ('derived/ipums/verification', 'stage7_run', 'outputs.json', 'upstream pin differs'),
+    ('raw/references/ipums-verification', 'stage7_receipt', 'receipt.json',
+     'upstream receipt pin differs'),
+    ('raw/references/acs-mapping', 'stage8_receipt', 'receipt.json',
+     'upstream receipt pin differs'),
+])
+def test_changed_upstream_pin_is_refused(built, tmp_path, root_path, seed, filename, reason):
+    root = shutil.copytree(built.data_dir, tmp_path / 'data', symlinks=True)
+    with (root / root_path / SEED_IDS[seed] / filename).open('ab') as stream:
+        stream.write(b'\n')
+    assert run(root, built.pin) == (2, '', FAILURE + reason + '\n')
+
+
+def test_duplicate_person_month_is_refused(built, tmp_path, monkeypatch):
+    select = reconcile.select_upstream
+
+    def duplicate_monthly_row(data_dir, inputs):
+        upstream = select(data_dir, inputs)
+        frame = pl.read_parquet(upstream.monthly.parquet)
+        parquet = tmp_path / 'duplicate.parquet'
+        pl.concat([frame, frame.head(1)]).write_parquet(parquet)
+        monthly = dataclasses.replace(upstream.monthly, parquet=parquet)
+        return dataclasses.replace(upstream, monthly=monthly)
+
+    monkeypatch.setattr(load_script(), 'select_upstream', duplicate_monthly_row)
+    assert run(built.data_dir, built.pin) == (
+        2, '', FAILURE + 'a CPSIDV repeats inside one month\n')
+
+
+@pytest.mark.parametrize('name', ['monthly', 'asec'])
+@pytest.mark.parametrize('field', ['delivery_id', 'parquet', 'parquet_record', 'raw_citations'])
+def test_delivery_must_match_stage7(built, tmp_path, name, field):
+    def change(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        delivery = inputs['deliveries'][name]
+        if field == 'raw_citations':
+            delivery[field][0]['client'] = 'other'
+        elif field == 'parquet_record':
+            delivery[field]['rows'] += 1
+        elif field == 'parquet':
+            other = tmp_path / 'data' / 'other.parquet'
+            shutil.copyfile(tmp_path / 'data' / delivery[field], other)
+            delivery[field] = other.name
+        else:
+            delivery[field] = 'cps_99999'
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, change)
+    assert run(root, pin) == (2, '', FAILURE + 'delivery differs from its Stage 7 record\n')
+
+
+@pytest.mark.parametrize(('stage', 'kind'), [
+    ('stage7_receipt', 'census_industry_2022'), ('stage8_receipt', 'census_occupation_2018')])
+@pytest.mark.parametrize('field', ['path', 'reference_id', 'receipt_sha256', 'file', 'citation'])
+def test_receipt_identity_and_original_must_match(built, tmp_path, stage, kind, field):
+    def change(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        record = inputs['upstream'][stage]
+        if field == 'path':
+            record['receipt']['path'] = 'references/other/receipt.json'
+        elif field == 'reference_id':
+            root = tmp_path / 'data/raw'
+            receipt = root / record['receipt']['path']
+            other = receipt.parent.with_name('other')
+            shutil.copytree(receipt.parent, other)
+            record['reference_id'] = 'other'
+            record['receipt']['path'] = (other / 'receipt.json').relative_to(root).as_posix()
+        elif field == 'receipt_sha256':
+            record[field] = '0' * 64
+        elif field == 'file':
+            record['originals'][kind]['file']['size'] += 1
+        else:
+            record['originals'][kind]['citation']['client'] = 'other'
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, change)
+    reason = ('upstream file differs from its record' if field in ('file', 'citation')
+              else 'upstream receipt pin differs')
+    assert run(root, pin) == (2, '', FAILURE + reason + '\n')
+
+
+def test_raw_citation_order_does_not_change_reconciliation(built, tmp_path):
+    def reverse_monthly_citations(directory):
+        path = directory / 'inputs.json'
+        inputs = json.loads(path.read_text())
+        inputs['deliveries']['monthly']['raw_citations'].reverse()
+        target_io.write_json(path, inputs)
+
+    root, pin = tampered(built, tmp_path, reverse_monthly_citations)
+    status, result = result_of(root, pin)
+    assert status == 0
+    assert result == {'checks': dict.fromkeys(CHECKS, True), 'equal': True}
