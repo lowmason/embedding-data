@@ -246,3 +246,11 @@ Differences from the design:
 
 Closed earlier deferred items:
 - "The independent reconciler `scripts/reconcile_cps_job_flows.py` does not compare the" (deferred by 23-cps-job-change-flows).
+
+## 27-cps-headline-minimum-count — 2026-11-30
+Plan: specs/plans/completed/27-cps-headline-minimum-count.md · Spec: specs/completed/cps-headline-minimum-count.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
+
+Differences from the design:
+
+- Deviation (Task 3): Plan 27 initially stopped at the owner handoff after two identical `no_cutoff` measurements. The owner then amended the Stage 29 exit. Source: plan, Task 3.
+- Decision D2 (spec amendment): The owner adopted descriptive-only use for all ten groups of the selected Stage 11 original and verified replay. O30 closes with null cutoff and coverage. Source: plan, `## Decisions`.

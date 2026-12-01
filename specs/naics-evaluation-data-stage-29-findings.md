@@ -1,7 +1,7 @@
 # V9 (CPS job-change flows) Stage 29 headline minimum count
 
 Measured on 2026-11-30 with the owner-approved matched-month recurrence rule.
-[Stage 29 design](cps-headline-minimum-count.md)
+[Stage 29 design](completed/cps-headline-minimum-count.md)
 
 ## 1. Decision
 
@@ -12,9 +12,14 @@ merged bands failed. In the final band, `3+`, strict industry and occupation
 cells, respectively. Strict industry and occupation `monthly_ue` recurred in
 84 of 101 (83.17%) and 85 of 103 (82.52%). Each rate fell below 90%.
 
-O30, Stage 29 and the CPS decisions under R7.3 and V9 remain open. Revising
-the rule requires a new owner decision. O21 owns the later scoring protocol
-and any precision requirements. [Evaluation data specification](embedding-evaluation-data-spec.md) · [Roadmap](naics-evaluation-data-roadmap.md)
+**Owner decision, 2026-11-30.** The selected original and its verified replay support
+descriptive reporting only. This covers all ten groups, including the four strict
+monthly groups above and the six industry and occupation sensitivity groups for
+`monthly_ee`, `monthly_ue` and `asec_retro`. Every group is unscored. The measured
+`cutoff` and `coverage` are both null. This decision closes O30 and Stage 29 under
+the amended exit and records the CPS disposition in R7.3 and V9. A scored panel would
+require a separate owner decision reopening headline use, evidence for an eligibility
+rule and an approved O21 protocol section. [Owner amendment](completed/cps-descriptive-disposition.md) · [Selected runs and detached pins](findings/stage-11-cps-job-change-flows.md#selected-runs) · [Roadmap stamp](naics-evaluation-data-roadmap.md#stages)
 
 ## 2. Rule and constants
 
@@ -38,7 +43,7 @@ would be the lowest band boundary whose band and all higher bands qualify.
 The script and tests were committed before the first real run. Both runs used
 rule commit `a63f42cab4f7c7b55fa2e5156e38fd695bf555d4`. Design approval is recorded
 at `baf5be1`. Execution started at plan approval commit `7f2ef85`.
-[Band rule](cps-headline-minimum-count.md#from-recurrence-to-one-cutoff)
+[Band rule](completed/cps-headline-minimum-count.md#from-recurrence-to-one-cutoff)
 
 ## 3. Inputs
 
@@ -139,7 +144,7 @@ values. Any coverage for the six sensitivity groups would be descriptive.
 The proposed gate would apply to published pooled `n_unweighted` for
 `average_total` and `forward_share` where published, with shares retaining
 their original pooled denominators. Every target still carries
-`size_gate_pending`. [Coverage design](cps-headline-minimum-count.md#apply-the-cutoff-and-report-coverage)
+`size_gate_pending`. [Coverage design](completed/cps-headline-minimum-count.md#apply-the-cutoff-and-report-coverage)
 
 The calibration counts eight month pairs per year. The published monthly
 count pools 18 pairs, including November→December 2025 and December
@@ -148,7 +153,7 @@ numeric count. Returning CPS households can contribute in both years, so
 the rates describe repeated observation in overlapping panels. Changes
 in observed flows and category availability both affect recurrence. A
 base cell whose origin or destination is unavailable in the follow-up
-still counts in its denominator. [Recurrence design](cps-headline-minimum-count.md#matched-month-recurrence)
+still counts in its denominator. [Recurrence design](completed/cps-headline-minimum-count.md#matched-month-recurrence)
 
 Stage 11's coding, guard, linkage and sampling limits apply. Category
 candidate sets express mapping uncertainty. Dependent interviewing and the

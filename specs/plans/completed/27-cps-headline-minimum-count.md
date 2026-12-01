@@ -1,14 +1,16 @@
 # CPS Headline Minimum Count Implementation Plan
 
+**Status: COMPLETE (2026-11-30)** — executed via subagent-driven-development. Nothing deferred.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Measure matched-month recurrence to determine one headline minimum count for the four strict monthly CPS job-change flow groups and report coverage under that rule.
+**Goal:** Measure matched-month recurrence in the four strict monthly CPS job-change flow groups and record the owner’s decision on headline use of the selected bundle.
 
-**Architecture:** An offline script authenticates the three allowed Stage 11 files and reconstructs the published pooled distributions from support counts. It then applies the common-band rule to the matched windows and emits aggregate JSON. Two runs at the same rule commit supply the Stage 29 finding and, if the rule yields a cutoff, the R7.3 and V9 decision.
+**Architecture:** An offline script authenticates the three allowed Stage 11 files and reconstructs the published pooled distributions from support counts. It then applies the common-band rule to the matched windows and emits aggregate JSON. Two runs at the same rule commit supply the Stage 29 finding. An adopted cutoff or an owner-approved descriptive-only disposition under D2 supplies the CPS decision for R7.3 and V9.
 
 **Tech Stack:** Python 3.14, Polars, argparse, pytest, uv, and macOS `/usr/bin/time -l`.
 
-**Spec:** `specs/cps-headline-minimum-count.md` (owner approved 2026-11-30, `baf5be1`).
+**Spec:** `specs/completed/cps-headline-minimum-count.md` (owner approved 2026-11-30, `baf5be1`). The owner adopted the [descriptive-only amendment](../../completed/cps-descriptive-disposition.md) on 2026-11-30.
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
 
@@ -18,7 +20,7 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
 - Read only `outputs.json`, `report.json` and `cps_flow_support.parquet` in the selected bundle. Treat the data root as read-only. Keep production output and timing outside the data root and git.
 - Preserve the Stage 11 bundle, all `size_gate_pending` flags and every path in `cps_flow_bundle.SOFTWARE_FILES`, including `pyproject.toml` and `uv.lock`. Use the existing locked environment. The standalone script uses Polars and the standard library, runs offline, and emits aggregates only.
 - Fix `LEVEL = 0.90`, `TOP_BAND = 10` and `MIN_BAND_CELLS = 50`. Commit the rule and tests before the first real run. Use that same commit for both runs and keep its SHA reachable through integration.
-- Apply the common cutoff to pooled `n_unweighted` in strict `monthly_ee` and `monthly_ue`, for industry and occupation, for `average_total` and `forward_share` where published. Consumers use the original pooled share denominators. Coverage for the other six groups is descriptive.
+- If the rule establishes a common cutoff, apply it to pooled `n_unweighted` in strict `monthly_ee` and `monthly_ue`, for industry and occupation, for `average_total` and `forward_share` where published. Consumers use the original pooled share denominators. Coverage for the other six groups is descriptive.
 - R8.4 bars CPS data from embedder training, curriculum, hard-negative mining and model selection. O21 owns the scoring protocol and precision requirements.
 - Follow the `CLAUDE.md` host rule before every commit, full pytest run and real measurement. Run the two checks below, inspect any matches, and stop on a real Stage 9 hit or competing acquisition or full-data job. Run one full-data job at a time.
 
@@ -38,6 +40,7 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
 ## Decisions
 
 - **D1** (owner, plan review, 2026-11-30): “Approved as proposed.” The owner chose `subagent-driven-development` for execution in a fresh session. Applied in: Global Constraints and Tasks 1–3.
+- **D2** (owner, 2026-11-30): An authenticated, reproducible no-cutoff finding can close O30 when the owner adopts descriptive-only use for the selected bundle. The owner chose that disposition for the original and its verified replay. Applied in: Task 3 (spec amendment), R7.3, V9 and the Stage 29 exit.
 
 ## File Structure
 
@@ -64,7 +67,7 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
 - Produces `load_counts(data_dir: Path, run_id: str, outputs_sha256: str) -> CheckedCounts`. `CheckedCounts` carries `run_id: str`, `outputs_sha256: str`, `file_sha256: dict[str, str]` for the report and support Parquet, `support: pl.DataFrame`, `pooled: pl.DataFrame` and `distributions: dict[str, dict]`.
 - `support` has one row per observed cell-period with `product`, `dimension`, `policy`, `unit_a`, `unit_b`, `period` as strings and `n_unweighted` as `UInt64`. `pooled` has the five cell key columns and `pooled: UInt64`. Failures raise `Refused` with a fixed reason code.
 
-- [ ] **Step 1. Write the failing synthetic tests.** Load the standalone module by file path using the pattern in `tests/test_measure_tri_minimum_counts.py`. A `publish(data_dir: Path, rows: list[dict], distributions: dict[str, dict]) -> tuple[Path, str, str]` fixture helper writes the frozen schema, report headers and detached inventory. Use the frozen production schema in fixtures and supply expected report distributions independently. Include an inventory entry for an unneeded table that is absent on disk.
+- [x] **Step 1. Write the failing synthetic tests.** Load the standalone module by file path using the pattern in `tests/test_measure_tri_minimum_counts.py`. A `publish(data_dir: Path, rows: list[dict], distributions: dict[str, dict]) -> tuple[Path, str, str]` fixture helper writes the frozen schema, report headers and detached inventory. Use the frozen production schema in fixtures and supply expected report distributions independently. Include an inventory entry for an unneeded table that is absent on disk.
 
   The `tiny` fixture gives `monthly_ee:industry:strict` the following cell counts. The displayed vectors give `(period, n_unweighted)` for each pair.
 
@@ -112,17 +115,17 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
           script.load_counts(*mutated_bundle)
   ```
 
-- [ ] **Step 2. Verify red.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect failure when the loader looks for the missing script.
+- [x] **Step 2. Verify red.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect failure when the loader looks for the missing script.
 
-- [ ] **Step 3. Implement `load_counts` and `Refused`.** Check the run ID against `[A-Za-z0-9][A-Za-z0-9_-]*` and the pin against `[0-9a-f]{64}`. Use fixed bundle filenames and refuse symlinks beneath the supplied root, following `target_io.relative_file`. Authenticate the inventory bytes ahead of JSON decoding. Authenticate the report and support bytes against their `size` and `sha256` entries before parsing either. Parse the bytes that were authenticated with `json.loads`, `pl.read_parquet_schema` and `pl.read_parquet`. The standalone reader declares the frozen schema and contract locally, with fixture tests against their source definitions.
+- [x] **Step 3. Implement `load_counts` and `Refused`.** Check the run ID against `[A-Za-z0-9][A-Za-z0-9_-]*` and the pin against `[0-9a-f]{64}`. Use fixed bundle filenames and refuse symlinks beneath the supplied root, following `target_io.relative_file`. Authenticate the inventory bytes ahead of JSON decoding. Authenticate the report and support bytes against their `size` and `sha256` entries before parsing either. Parse the bytes that were authenticated with `json.loads`, `pl.read_parquet_schema` and `pl.read_parquet`. The standalone reader declares the frozen schema and contract locally, with fixture tests against their source definitions.
 
   Require the report `run_id` to equal the argument, `schema_version` to be `cps-job-flows-v1`, and `contracts` to be `{'bundle': 'cps-job-flows-v1', 'references': 'cps-job-flows-references-v1', 'targets': 'targets-v1'}`. Check the complete ordered Parquet schema against `SUPPORT_SCHEMA` before projecting columns. Select `kind == 'cell'`, check the allowed groups and periods, require non-null key/count values, and refuse repeated cell-period keys. Use all 18 monthly periods from `LINK_MONTHS` for each monthly group and `asec-2025` and `asec-2026` for the ASEC groups.
 
   Sum by the five cell key columns and retain observed zero counts. For each group, calculate `cells`, `min`, `max`, nearest ranks `ceil(p * cells / 100)` at `p10`, `p25`, `p50`, `p75`, `p90`, and the inclusive `at_least` counts with string keys `1`, `2`, `5`, `10`, `20`, `30`, `50`, `100`. Require the exact ten group keys (`product:dimension:policy`), field keys and integer values in the report. Each distribution describes one count per observed cell. Return `CheckedCounts` after the exact match.
 
-- [ ] **Step 4. Verify green.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect every synthetic reconciliation and refusal test to pass.
+- [x] **Step 4. Verify green.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect every synthetic reconciliation and refusal test to pass.
 
-- [ ] **Step 5. Commit after the host checks.**
+- [x] **Step 5. Commit after the host checks.**
 
   ```bash
   git add scripts/measure_cps_minimum_count.py tests/test_measure_cps_minimum_count.py
@@ -144,7 +147,7 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
 - Status `'cutoff'` exits 0 with an integer `cutoff` and null `reason`. Status `'no_cutoff'` exits 1 with null `cutoff` and `coverage`, plus reason `'insufficient_base_cells'` or `'top_band_below_level'`. Status `'refused'` exits 2 with only `status` and a fixed `reason` in JSON.
 - With a cutoff, `coverage` has all ten group keys. Each value has `scope` (`'headline'` or `'descriptive'`), `total_cells`, `kept_cells`, `cell_fraction`, `total_count`, `kept_count`, `count_fraction` and `matched_windows`. For strict groups, `matched_windows` has `below_base`, `below_both` and `present_both`, each with `cells` and `fraction`. It is null for descriptive groups.
 
-- [ ] **Step 1. Write failing band tests.** Generate strict cells from `(base_count, base_cells, recurring_cells)` triples with `followup = 1` for the first `recurring_cells` and 0 for the rest. In `thin_tail`, give three groups `(1, 50, 45)`, `(2, 1, 1)`, `(3, 50, 44)`, `(4, 50, 45)`, `(12, 50, 45)`. For `monthly_ue:industry:strict` use `(1, 49, 44)` and `(12, 1, 1)` in place of the corresponding triples.
+- [x] **Step 1. Write failing band tests.** Generate strict cells from `(base_count, base_cells, recurring_cells)` triples with `followup = 1` for the first `recurring_cells` and 0 for the rest. In `thin_tail`, give three groups `(1, 50, 45)`, `(2, 1, 1)`, `(3, 50, 44)`, `(4, 50, 45)`, `(12, 50, 45)`. For `monthly_ue:industry:strict` use `(1, 49, 44)` and `(12, 1, 1)` in place of the corresponding triples.
 
   ```python
   def test_common_bands_select_trailing_passes(script, thin_tail):
@@ -177,7 +180,7 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
           assert result['merged_bands'] == []
   ```
 
-- [ ] **Step 2. Write failing command tests.** Build a pinned `cutoff_bundle` through `publish`. Give each strict group 50 cells with base count 1 and 50 cells with base count 10. For the latter, distribute counts `(1, 1, 1, 1, 1, 1, 1, 3)` over the base periods and give 45 cells follow-up count 1, cycling their follow-up periods across all eight. Among the base-count-1 cells, give 45 a follow-up count of 1 in each group except `monthly_ee:industry:strict`, where 44 recur. In that group add a follow-up-only reverse of a nonrecurring base-count-1 pair with count 2, a cell with one count in each unmatched monthly period, and a zero-count observed cell. Use distinct pair keys apart from the deliberate reversal. Give each descriptive group one zero-count cell.
+- [x] **Step 2. Write failing command tests.** Build a pinned `cutoff_bundle` through `publish`. Give each strict group 50 cells with base count 1 and 50 cells with base count 10. For the latter, distribute counts `(1, 1, 1, 1, 1, 1, 1, 3)` over the base periods and give 45 cells follow-up count 1, cycling their follow-up periods across all eight. Among the base-count-1 cells, give 45 a follow-up count of 1 in each group except `monthly_ee:industry:strict`, where 44 recur. In that group add a follow-up-only reverse of a nonrecurring base-count-1 pair with count 2, a cell with one count in each unmatched monthly period, and a zero-count observed cell. Use distinct pair keys apart from the deliberate reversal. Give each descriptive group one zero-count cell.
 
   For the fixture report, the selected group's pooled histogram is `0:1, 1:6, 2:46, 10:5, 11:45`. The other strict groups have `1:5, 2:45, 10:5, 11:45`. All four strict groups have `p10`, `p25`, `p50` equal to 2 and `p75`, `p90` equal to 11. Each descriptive group's only count is 0. A local `command(script, bundle, capsys) -> tuple[int, str]` calls `main` with the three explicit options and returns its exit status and captured stdout.
 
@@ -243,15 +246,15 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
           assert result == {'status': 'refused', 'reason': expected_reason}
   ```
 
-- [ ] **Step 3. Verify red.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect the new tests to fail on missing `select_cutoff` and `main`, with Task 1 still green.
+- [x] **Step 3. Verify red.** Run `uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py`. Expect the new tests to fail on missing `select_cutoff` and `main`, with Task 1 still green.
 
-- [ ] **Step 4. Implement `select_cutoff`.** Tabulate only cells with positive `base` into `1` through `9` and `10+`, counting `followup > 0` as recurring. Preserve all initial bands. If any group has fewer than `MIN_BAND_CELLS` base cells across the bands, return `insufficient_base_cells`. Otherwise, scan upward, accumulating adjacent initial bands until all four group denominators reach `MIN_BAND_CELLS`. If the final open-ended remainder is too small, add it to the immediately preceding closed band and extend that band's `high` to null. Derive the integer ratio 9/10 from `Fraction(str(LEVEL))` and set `qualifies` when `10 * recurring_cells >= 9 * base_cells` for every group. Choose the lower bound of the trailing run of qualifying bands. A failing top band returns `top_band_below_level`.
+- [x] **Step 4. Implement `select_cutoff`.** Tabulate only cells with positive `base` into `1` through `9` and `10+`, counting `followup > 0` as recurring. Preserve all initial bands. If any group has fewer than `MIN_BAND_CELLS` base cells across the bands, return `insufficient_base_cells`. Otherwise, scan upward, accumulating adjacent initial bands until all four group denominators reach `MIN_BAND_CELLS`. If the final open-ended remainder is too small, add it to the immediately preceding closed band and extend that band's `high` to null. Derive the integer ratio 9/10 from `Fraction(str(LEVEL))` and set `qualifies` when `10 * recurring_cells >= 9 * base_cells` for every group. Choose the lower bound of the trailing run of qualifying bands. A failing top band returns `top_band_below_level`.
 
-- [ ] **Step 5. Implement `measure` and `main`.** From `CheckedCounts.support`, sum `base` over `2025-01>2025-02` through `2025-08>2025-09` and `followup` over the corresponding eight 2026 pairs. Retain every pooled strict cell with zero for a missing window. Use the full directed key and keep every positive-base cell eligible even if its origin or destination is absent from follow-up. Pass the matched counts to `select_cutoff`.
+- [x] **Step 5. Implement `measure` and `main`.** From `CheckedCounts.support`, sum `base` over `2025-01>2025-02` through `2025-08>2025-09` and `followup` over the corresponding eight 2026 pairs. Retain every pooled strict cell with zero for a missing window. Use the full directed key and keep every positive-base cell eligible even if its origin or destination is absent from follow-up. Pass the matched counts to `select_cutoff`.
 
   If a cutoff exists, sum `pooled` and count cells for both the whole group and the subset with `pooled >= cutoff`. For the strict subset count `base < cutoff`, `base < cutoff and followup < cutoff`, and `base > 0 and followup > 0`. Divide each by that group's `kept_cells`. Use null for a ratio with denominator zero. Serialize with `json.dumps(..., sort_keys=True, allow_nan=False)` and one trailing newline. Use a fixed `'unexpected_error'` reason for unexpected read or computation failures so diagnostic text contains no row values. Invoke `raise SystemExit(main())` in the script entry point.
 
-- [ ] **Step 6. Verify green and run the repository checks.** Run the focused suite and lint, then apply the host checks before the full offline suite.
+- [x] **Step 6. Verify green and run the repository checks.** Run the focused suite and lint, then apply the host checks before the full offline suite.
 
   ```bash
   uv run --offline --locked pytest -q tests/test_measure_cps_minimum_count.py
@@ -267,7 +270,7 @@ Read the inventory format in `src/embedding_data/target_io.py`, the report contr
 
   Expect all selected tests and scenarios to pass and Ruff to report `All checks passed!`.
 
-- [ ] **Step 7. Commit the rule after the host checks.**
+- [x] **Step 7. Commit the rule after the host checks.**
 
   ```bash
   git add scripts/measure_cps_minimum_count.py tests/test_measure_cps_minimum_count.py
@@ -286,9 +289,9 @@ Use `specs/findings/v9-ita-naics-minimum-counts.md` for the finding format.
 **Interfaces**
 
 - Consumes the committed `scripts/measure_cps_minimum_count.py` CLI, statuses and aggregate JSON from Task 2.
-- Produces the aggregate Stage 29 finding. On adoption it supplies O21 with the cutoff, scope, input pin and interpretation limits.
+- Produces the aggregate Stage 29 finding. On adoption it supplies O21 with the disposition, both run pins, and the interpretation limits.
 
-- [ ] **Step 1. Record execution identity and prepare external evidence paths.** From the execution checkout at the Task 2 rule commit, run `git status --porcelain`. Expect empty output. Open a shell at the repository root, record the commit, and define the run command.
+- [x] **Step 1. Record execution identity and prepare external evidence paths.** From the execution checkout at the Task 2 rule commit, run `git status --porcelain`. Expect empty output. Open a shell at the repository root, record the commit, and define the run command.
 
   ```bash
   stage29_out="$(mktemp -d /tmp/embedding-data-stage29.XXXXXX)"
@@ -305,11 +308,11 @@ Use `specs/findings/v9-ita-naics-minimum-counts.md` for the finding format.
   }
   ```
 
-- [ ] **Step 2. Run the first measurement after the host checks.** Run `stage29_measure 1`. Expect one aggregate JSON line and exit 0 or 1 in `run-1.exit`. An exit 2 is a refusal to diagnose before measuring again.
+- [x] **Step 2. Run the first measurement after the host checks.** Run `stage29_measure 1`. Expect one aggregate JSON line and exit 0 or 1 in `run-1.exit`. An exit 2 is a refusal to diagnose before measuring again.
 
-- [ ] **Step 3. Run the replication after fresh host checks.** Confirm `git rev-parse HEAD` still matches `rule-commit`, then run `stage29_measure 2` with the same locked environment and input pin. Expect the same status and result.
+- [x] **Step 3. Run the replication after fresh host checks.** Confirm `git rev-parse HEAD` still matches `rule-commit`, then run `stage29_measure 2` with the same locked environment and input pin. Expect the same status and result.
 
-- [ ] **Step 4. Verify determinism and extract measured costs.**
+- [x] **Step 4. Verify determinism and extract measured costs.**
 
   ```bash
   cmp "$stage29_out/run-1.json" "$stage29_out/run-2.json"
@@ -319,9 +322,9 @@ Use `specs/findings/v9-ita-naics-minimum-counts.md` for the finding format.
 
   Both comparisons must exit 0 and the digests must match. Read `real` wall time in seconds and `maximum resident set size` in bytes from each timing file, on the same basis as Stage 27. If a run is refused or the results differ, resolve the cause before publishing a decision. If a correction is needed to implement the approved rule, record the deviation and rerun both measurements from the corrected committed script and tests. Cite the original rule commit and the commit that produced the accepted results. A change to the rule requires an owner decision.
 
-- [ ] **Step 5. Write the finding from the verified outputs.** Record the full rule commit, input run and detached pin, checked file digests, commands, output digests, exits, both wall times and peak RSS values with units. Include the ten reconciled distributions, initial and merged band boundaries, the four groups' recurrence numerators, denominators and rates, the verdict and the coverage and matched-window diagnostics when available. Label the six sensitivity groups' coverage descriptive. Explain that design used the published Stage 11 findings and frozen schema and that the deciding curves were first read after the rule commit. Explain the eight-pair calibration versus 18-pair pooled application, returning household overlap, category availability and the Stage 11 limits on coding, guards, linkage and sampling. Cite the Stage 11 first-build and replay findings.
+- [x] **Step 5. Write the finding from the verified outputs.** Record the full rule commit, input run and detached pin, checked file digests, commands, output digests, exits, both wall times and peak RSS values with units. Include the ten reconciled distributions, initial and merged band boundaries, the four groups' recurrence numerators, denominators and rates, the verdict and the coverage and matched-window diagnostics when available. Label the six sensitivity groups' coverage descriptive. Explain that design used the published Stage 11 findings and frozen schema and that the deciding curves were first read after the rule commit. Explain the eight-pair calibration versus 18-pair pooled application, returning household overlap, category availability and the Stage 11 limits on coding, guards, linkage and sampling. Cite the Stage 11 first-build and replay findings.
 
-- [ ] **Step 6. Apply the result to the decision record.** For a cutoff, append the following paragraphs within R7.3 before R7.4 and within V9 before V10, substituting the positive integer from the result for `<cutoff>`. Stage 28 also adds links in these blocks. Base each addition on the current section text and retain every existing family decision during integration.
+- [x] **Step 6. Apply the result to the decision record.** For a cutoff, append the following paragraphs within R7.3 before R7.4 and within V9 before V10, substituting the positive integer from the result for `<cutoff>`. Stage 28 also adds links in these blocks. Base each addition on the current section text and retain every existing family decision during integration.
 
   ```markdown
   Strict monthly CPS job-change flows use a headline minimum of `<cutoff>` pooled
@@ -333,14 +336,28 @@ Use `specs/findings/v9-ita-naics-minimum-counts.md` for the finding format.
     the adopted minimum. [Stage 29 finding](naics-evaluation-data-stage-29-findings.md)
   ```
 
-  A valid no-cutoff result ends with the finding and an owner handoff. Keep O30, Stage 29 and the CPS decisions under R7.3 and V9 open. Give the owner the stop reason and the supporting band counts.
+  A valid no-cutoff result goes to the owner with its stop reason and the supporting band counts. Under D2, owner adoption of descriptive-only use records the decision in the finding, R7.3 and V9.
 
-- [ ] **Step 7. Verify and commit the finding after the host checks.** Compare the finding's numbers to the verified JSON and both timing logs. Check the R7.3 and V9 links on the cutoff path. Stage the applicable files below and run `git diff --cached --check`. Expect no whitespace errors.
+  > Deviation: The measured no-cutoff result initially stopped at the owner handoff. The owner then amended the exit and adopted descriptive-only use for all ten groups of the selected original and its replay.
+
+- [x] **Step 7. Verify and commit the finding after the host checks.** Compare the finding's numbers to the verified JSON and both timing logs. Check the R7.3 and V9 links on the cutoff path. Stage the applicable files below and run `git diff --cached --check`. Expect no whitespace errors.
 
   ```bash
   git add specs/naics-evaluation-data-stage-29-findings.md
   ```
 
-  On the cutoff path also run `git add specs/embedding-evaluation-data-spec.md`. Commit with `git commit -m 'docs(cps): record the Stage 29 headline count measurement'`.
+  Stage the R7.3 and V9 links on adoption of either disposition. The measurement finding was committed before adoption. Its recorded design approval was corrected from plan approval at `7f2ef85` to design approval at `baf5be1` in `9849f15`. The original commit command was `git commit -m 'docs(cps): record the Stage 29 headline count measurement'`.
 
-- [ ] **Step 8. Hand off the adopted cutoff.** On the cutoff path, run the writing-plans Plan Completion Protocol after execution review. In `## Handoff to later stages`, name O21 and give it the finding, cutoff and scope, pin, denominator rule and interpretation limits. Tick and stamp Stage 29 through that protocol and preserve the rule commit through integration. O21's protocol is a separate design session.
+- [x] **Step 8. Hand off the adopted disposition.** Complete the writing-plans Plan Completion Protocol after review. Give O21 the finding, adopted scope, pins, pooled denominator rule and interpretation limits. Tick and stamp Stage 29 and preserve the measured rule commit through integration. O21 owns the separate protocol design.
+
+## Execution evidence
+
+Task 1 passed 17 focused tests at `4f59e57`. Task 2 passed 27 focused tests, Ruff,
+10,601 selected pytest tests and both Behave scenarios before the rule commit
+`a63f42c`. The finding landed at `00930e0`. Whole-branch review accepted the
+approval-provenance correction at `9849f15`. The [run records](../../naics-evaluation-data-stage-29-findings.md#4-runs)
+give the identical aggregate digest, both exit statuses and measured cost.
+
+## Handoff to later stages
+
+- **O21, CPS protocol design.** The [Stage 29 finding](../../naics-evaluation-data-stage-29-findings.md#1-decision) records descriptive-only use for all four strict monthly groups and all six sensitivity groups of `stage11_cps_job_flows_20261124_r1` (detached pin `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e`) and `stage11_cps_job_flows_20261124_r1_replay` (pin `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe`). Both measurements used the original. The replay matched all six tables. The precommitted rule at `a63f42c` returned `no_cutoff` and `top_band_below_level`, with null `cutoff` and `coverage`. Exit 1 is valid evidence. Exit 2 indicates a refusal. Recurrence measures presence across the eight matched month pairs per year. Published monthly shares retain their original pooled denominators across 18 pairs. A future score requires an owner decision reopening headline use, evidence for an eligibility rule and an approved O21 section. Monthly bootstrap uncertainty omits strata and primary sampling units. The existing per-period funnels item belongs to `specs/deferred_items.md`, section `23-cps-job-change-flows`. [Adopted scope](../../completed/cps-descriptive-disposition.md) · [Replay and pins](../../findings/stage-11-cps-job-change-flows.md#selected-runs) · [Protocol prerequisites](../../evaluation-protocol.md#rules-for-every-family)

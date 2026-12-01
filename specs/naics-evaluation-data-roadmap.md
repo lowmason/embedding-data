@@ -85,7 +85,7 @@ Choices made:
 | O27 | ACS targets hardening: Stage 9's bundle gets a sampled independent reconciliation, which recomputes a seeded sample of cells from every product without `embedding_data` code, and a long-form acceptance finding (owner, 2026-11-23; redefined, owner, 2026-11-28) | F | 2 | Estimate: minutes to about an hour and a few GB, because the sample reads only the persons of its cells. Basis: Stage 8's core table has 3,206,859 rows. The full replay it replaced was measured by Stage 9: about 23.3 h at a 21.15 GiB peak, plus about 19.3 h for each `verify` |
 | O28 | CPS hardening: Stage 11's bundle gets an exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins (owner, 2026-11-28) | G | 2 | Small: Stage 11's build took 19.4 s at 6.97 GB and its `verify` 17.9 s at 7.19 GB (`specs/naics-evaluation-data-stage-11-findings.md`, "Cost") |
 | O29 | A headline minimum count for the ACS targets, set from their observed counts (owner, 2026-11-28; from the old Stage 13 item) | F | 3 | Small: one pass over the support counts in `report.json` and `target_support.parquet`, like O4 |
-| O30 | A headline minimum count for the CPS job-change flows, set from their observed counts (owner, 2026-11-28; from the old Stage 13 item) | G | 3 | Small: one pass over `n_unweighted_distribution` and `cps_flow_support.parquet`, like O4 |
+| O30 | A recorded decision on headline use of the selected CPS job-change flows, based on their observed unweighted counts and the approved recurrence rule (O30 completed under the owner amendment of 2026-11-30) | G | 3 | Small: one pass over `n_unweighted_distribution` and `cps_flow_support.parquet`, like O4 |
 
 Tracks: A — ITA NAICS targets (known progression, complete). B — EPA TRI parent
 links (research). C — USAspending subawards with SAM.gov (research). D — BEA
@@ -398,15 +398,18 @@ respectively, on 2026-11-30.
       Leaves out: the ACS protocol section → O20. Full replay and `compare-runs` → `specs/deferred_items.md`, section `24-acs-targets-first-build`.
       ROUTING: brainstorming
 
-- [ ] Stage 29: Headline minimum count for CPS job-change flows
-      Objective: Set the CPS headline minimum from the observed unweighted counts in the Stage 11 bundle.
+- [x] Stage 29: Headline minimum count for CPS job-change flows
+      Objective: Determine whether the selected Stage 11 bundle supports a headline minimum for strict monthly flows.
       Outcomes: O30
       Track: G
       Consumes: `report.json` (`n_unweighted_distribution`) and `cps_flow_support.parquet` from Stage 11's pinned original run (Stage 27, Consumes). The replay matched the original, and independent reconciliation confirmed the count distributions. All published targets carry `size_gate_pending` (plan 26, Handoff) (Resolved at resume, 2026-11-30). R7.3 and V9 of `specs/embedding-evaluation-data-spec.md` and the decision format in `specs/findings/v9-ita-naics-minimum-counts.md`.
       Produces: a committed V9 decision and measured cost in `specs/naics-evaluation-data-stage-29-findings.md`, linked from R7.3 and V9.
-      Exit: O30: the decision records the observed count distributions, the adopted headline minimum and the resulting coverage. The finding reports wall time and peak memory of the real-data measurement.
+      Exit: O30: the finding records the observed count distributions, recurrence by group, wall time and peak memory. For an adopted cutoff, it gives the minimum and the resulting pooled coverage. For a reproducible `no_cutoff` on authenticated inputs, the owner may adopt descriptive-only use for the bundle. The finding then records the stop reason and supporting band counts, with `cutoff` and `coverage` both null. The owner adopted descriptive-only use for all ten groups of the selected original and its verified replay on 2026-11-30. [Stage 29 decision](naics-evaluation-data-stage-29-findings.md#1-decision)
       Leaves out: the CPS protocol section → O21.
       ROUTING: brainstorming
+
+> Stage 29: COMPLETE (2026-11-30) — implemented by plan 27 (specs/plans/completed/27-cps-headline-minimum-count.md). Its Handoff section names what O21 consumes.
+> Next: resume the roadmap.
 
 ## Ranked list — Track B
 

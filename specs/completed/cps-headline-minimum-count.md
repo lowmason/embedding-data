@@ -2,24 +2,21 @@
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29
 
-Status: APPROVED (2026-11-30, owner: "Approved as proposed").
+**Status: COMPLETE (2026-11-30).** The owner approved the recurrence design at `baf5be1` and adopted the descriptive-only disposition under the amended Stage 29 exit. [Owner amendment](cps-descriptive-disposition.md)
 
 ## Intent
 
-Set one headline minimum count for the strict monthly CPS job-change flows (O30).
-Measure how often flows with a given count recur across matched months. Report how
-much of the published family clears the resulting cutoff. This gives the future CPS
-scoring protocol (O21) a count standard before it defines scoring.
+Determine whether matched-month recurrence supports one headline minimum for strict monthly CPS job-change flows (O30). Report pooled coverage when the rule yields a cutoff. If an authenticated, reproducible result yields no cutoff, return the finding for the owner’s decision on descriptive-only use. O21 receives the adopted scope.
 
 Every Stage 11 group has a median count of 1. Of the 12,770 strict monthly cells,
 385 have at least 10 links in the full window. A coverage curve shows how many cells
 clear a cutoff. The matched-month analysis supplies the evidence for choosing it.
-[Stage 11 support counts](naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
+[Stage 11 support counts](../naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
 
 This design addresses the family-specific minimum in R7.3 and its measurement in V9.
 R8.4 governs use of all CPS evaluation data. Treat the Stage 11 tables and their
 `size_gate_pending` flags as immutable bundle records. O21 owns scoring and any
-precision requirements. [Evaluation data specification](embedding-evaluation-data-spec.md)
+precision requirements. [Evaluation data specification](../embedding-evaluation-data-spec.md)
 
 ## Approaches
 
@@ -32,7 +29,7 @@ The owner chose recurrence on 2026-11-30. It uses the two pinned inputs and matc
 the purpose of the ITA minimum-count precedent. The calendar windows, four separate
 strict groups, and pooled coverage were part of that proposal. The band constants,
 common band boundaries, and application details below are designer proposals.
-[ITA decision](findings/v9-ita-naics-minimum-counts.md) · [CPS estimation design](completed/cps-job-change-flows.md#estimation)
+[ITA decision](../findings/v9-ita-naics-minimum-counts.md) · [CPS estimation design](cps-job-change-flows.md#estimation)
 
 ## Inputs and count reconciliation
 
@@ -40,7 +37,7 @@ Read the original Stage 11 bundle under `derived/cps/job-flows/` in the supplied
 data root. Use run `stage11_cps_job_flows_20261124_r1` and detached `outputs.json`
 SHA-256 `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e`.
 Stage 27 established exact replay parity and independently checked the count
-distributions. [CPS acceptance finding](findings/stage-11-cps-job-change-flows.md)
+distributions. [CPS acceptance finding](../findings/stage-11-cps-job-change-flows.md)
 
 Check `outputs.json` against the detached pin. Check the size and SHA-256 of
 `report.json` and `cps_flow_support.parquet` against their inventory entries before
@@ -52,7 +49,7 @@ A **group** is `(product, dimension, policy)`. A **cell** is an ordered pair
 Use `kind = 'cell'` support rows. The other support rows describe origin denominators
 or undefined shares. Each cell has at most one row per period. Its `n_unweighted`
 counts positive-weight monthly links or positive-weight ASEC person records.
-[Support schema and period counts](../src/embedding_data/cps_flow_estimation.py)
+[Support schema and period counts](../../src/embedding_data/cps_flow_estimation.py)
 
 Sum the cell counts over all periods to reconstruct the pooled count. Keep observed
 cells with pooled count zero in the distribution and coverage denominator. Recompute
@@ -60,7 +57,7 @@ the ten group distributions and match `report.json`'s `n_unweighted_distribution
 exactly before the recurrence analysis. Compare cell count, minimum and maximum.
 Compare nearest-rank percentiles at 10, 25, 50, 75 and 90. Compare counts at the
 published thresholds 1, 2, 5, 10, 20, 30, 50 and 100. The report counts each cell
-once via `average_total`. [Report definition](../src/embedding_data/cps_flow_targets.py)
+once via `average_total`. [Report definition](../../src/embedding_data/cps_flow_targets.py)
 
 ## Matched-month recurrence
 
@@ -72,7 +69,7 @@ Use two windows. The 2025 window starts at `2025-01>2025-02` and ends at
 `2025-08>2025-09`. The 2026 window uses the same eight month pairs in 2026. The
 November→December 2025 and December 2025→January 2026 pairs contribute to the
 published pooled counts. Both sit outside the calibration windows.
-[Frozen monthly periods](completed/cps-job-change-flows.md#weights)
+[Frozen monthly periods](cps-job-change-flows.md#weights)
 
 Within each calibration group, sum each cell's counts over the eight pairs in each
 window. Call these the base count and follow-up count. A missing cell in a window
@@ -107,14 +104,15 @@ constants from the ITA and TRI precedents (**designer proposals**).
 4. Select the lowest band boundary such that the band at that boundary and all
    higher bands qualify. This boundary is the common cutoff. A cutoff of 1 is valid.
    If the top band fails or a group supplies insufficient evidence, record a
-   measurement with no cutoff. Keep O30 open and return the result to the owner.
+   measurement with no cutoff. Return the result to the owner, who can adopt the
+   descriptive-only disposition under the amended exit.
 
 The merge rule uses base cell counts alone. Common boundaries let every group
 provide evidence for the same numeric cutoff. The published pooled counts already
 show that strict industry `monthly_ue` has at most 38 cells in the initial `10+`
 band in 2025. The top band can therefore require a merge. Keep the initial band
 counts in the finding so readers can see which counts share a rate after merging.
-[TRI band rule](completed/tri-minimum-counts.md#from-curves-to-a-minimum)
+[TRI band rule](tri-minimum-counts.md#from-curves-to-a-minimum)
 
 ## Apply the cutoff and report coverage
 
@@ -140,7 +138,7 @@ above the cutoff as the denominator for these three fractions.
 Returning CPS households can contribute in both years. The rates describe repeated
 observation in the matched panel. They support a count rule for this bundle. The
 Stage 11 limits on coding, guard error, linkage, and sampling still govern estimates.
-[CPS methodological limits](findings/stage-11-cps-job-change-flows.md#methodological-limits)
+[CPS methodological limits](../findings/stage-11-cps-job-change-flows.md#methodological-limits)
 
 ## Measurement and finding
 
@@ -160,19 +158,20 @@ Stage 11 limits on coding, guard error, linkage, and sampling still govern estim
   recurrence counts and rates, cutoff or stopping reason, and coverage. Record
   that design used the published Stage 11 findings and the frozen schema. Reserve
   the deciding curves for execution after the rule commit.
-- When the rule yields a cutoff, link the finding from R7.3 and V9. Give O21 the
-  cutoff, its scope, the input pin, and the limits on interpretation. When the rule
-  yields no cutoff, record the evidence and leave the R7.3 and V9 CPS decision open.
-  Require a new owner decision to revise the rule.
+- Link the adopted disposition from R7.3 and V9. Give O21 both selected run pins,
+  the scope and interpretation limits, and any adopted cutoff. On the descriptive-only
+  path, record the reason, supporting band counts and null cutoff and coverage. The owner
+  approved this alternative on 2026-11-30 after both measurements. The recurrence rule
+  and its observed results retain their original definitions.
 
 The builder chooses the script name, internal structure, output keys, fixture data,
-and exact wording of the R7.3 and V9 links. The [ITA decision record](findings/v9-ita-naics-minimum-counts.md)
-gives the format for the finding. [Host rule](../CLAUDE.md#conventions)
+and exact wording of the R7.3 and V9 links. The [ITA decision record](../findings/v9-ita-naics-minimum-counts.md)
+gives the format for the finding. [Host rule](../../CLAUDE.md#conventions)
 
 ## Rollout
 
-Use writing-plans in a fresh session after the owner approves this design. Preserve
-the rule commit cited by the finding through integration.
+Plan 27 implemented the rule at `a63f42c`. The Stage 29 finding records both measurements
+and the owner’s descriptive-only disposition. [Retired plan](../plans/completed/27-cps-headline-minimum-count.md) · [Decision](../naics-evaluation-data-stage-29-findings.md#1-decision)
 
 > Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 29 — on plan
 > completion, tick the stage and re-validate later stages against what shipped.
