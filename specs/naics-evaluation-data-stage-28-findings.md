@@ -1,8 +1,7 @@
 # Stage 28 findings for the ACS headline minimum count
 
 Measured on 2026-11-30 for R7.3 and V9 using the selected Stage 9 r5 bundle.
-The proposed floors and their coverage are pending owner adoption. Stage 28
-remains open for decisions on all four families.
+Stage 28 remains open with three families deferred for headline use.
 
 ## 1. Decision
 
@@ -13,12 +12,26 @@ and canonical products below use strict evidence. Each product supplies separate
 
 | Family | Proposed minimum | Adopted minimum | Basis |
 | --- | --- | --- | --- |
-| Staffing pattern | — | — | Highest band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total` |
-| Area mix | — | — | Highest band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total` |
-| Commuting flow | 32 | Pending | Passing suffix starts at 32 |
-| Migration flow | 32 | Pending | Passing suffix starts at 32 |
+| Staffing pattern | — | — | Headline use deferred. Highest band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total` |
+| Area mix | — | — | Headline use deferred. Highest band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total` |
+| Commuting flow | 32 | 32 | Owner adopted on 2026-11-30. Passing suffix starts at 32. |
+| Migration flow | 32 | — | Headline use deferred. Passing suffix starts at 32. |
 
-Eligible products and periods
+The adopted commuting floor applies to both measures and both universes in
+the strict observed 2023–2024 products. It retains every denominator group
+and 90.83–92.70% of unweighted support across the four strata.
+
+The measured migration floor remains a candidate for a restricted high-support
+panel. Across its four strata, it retains 21.81–40.64% of denominator
+groups and 24.05–43.20% of cells meeting the precision criterion. Every precision
+failure in the failing highest-band strata for staffing pattern and area mix
+came from relative SE above 30%.
+
+The next decision round starts by defining the denominator-group coverage O20
+needs in each deferred family. That requirement will guide an evaluation of
+a direct per-cell precision screen.
+
+Products eligible for calibration and their periods
 
 | Family | Product ID | Dimension | View | Universe | Period |
 | --- | --- | --- | --- | --- | --- |
@@ -2802,22 +2815,23 @@ record kind at the pooled and annual grains.
 
 </details>
 
-### 5.5 Proposed-floor coverage
+### 5.5 Coverage at a floor of 32
 
-The denominator group is the distinct typed pair
-`(unit_a_type, unit_a)` within one product and measure. A group is retained if at
-least one cell clears the proposed floor, so a retained group can contain cells
+The commuting rows report the adopted floor. The migration rows report the
+measured candidate. The denominator group is the distinct typed pair
+`(unit_a_type, unit_a)` within one product and measure. A group is retained
+if at least one cell clears the floor, so a retained group can contain cells
 below the floor. A cell that clears the floor can still fail the RSE criterion.
 Counts are kept separate across overlapping views, universes and measures.
 Each coverage fraction is retained over published.
 
-| Family | Product | Measure | Cells | Unweighted support | Denominator groups | Count pass, precision fail | Count fail, precision pass |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Commuting flow | `150b962c` | `annual_average_total` | 5,640 / 39,608 (14.2395%) | 1,301,539 / 1,432,938 (90.8301%) | 2,462 / 2,462 (100.0000%) | 10 | 2,014 |
-| Commuting flow | `150b962c` | `forward_share` | 5,640 / 39,608 (14.2395%) | 1,301,539 / 1,432,938 (90.8301%) | 2,462 / 2,462 (100.0000%) | 8 | 2,081 |
-| Commuting flow | `8d38d5d4` | `annual_average_total` | 6,449 / 45,273 (14.2447%) | 1,830,249 / 1,974,424 (92.6979%) | 2,462 / 2,462 (100.0000%) | 10 | 2,161 |
-| Commuting flow | `8d38d5d4` | `forward_share` | 6,449 / 45,273 (14.2447%) | 1,830,249 / 1,974,424 (92.6979%) | 2,462 / 2,462 (100.0000%) | 9 | 2,203 |
-| Migration flow | `6dba2820` | `annual_average_total` | 770 / 31,652 (2.4327%) | 35,130 / 118,442 (29.6601%) | 408 / 1,004 (40.6375%) | 27 | 977 |
-| Migration flow | `6dba2820` | `forward_share` | 770 / 31,652 (2.4327%) | 35,130 / 118,442 (29.6601%) | 408 / 1,004 (40.6375%) | 15 | 1,209 |
-| Migration flow | `9c1a4689` | `annual_average_total` | 397 / 27,027 (1.4689%) | 17,249 / 92,005 (18.7479%) | 219 / 1,004 (21.8127%) | 9 | 912 |
-| Migration flow | `9c1a4689` | `forward_share` | 397 / 27,027 (1.4689%) | 17,249 / 92,005 (18.7479%) | 219 / 1,004 (21.8127%) | 5 | 1,238 |
+| Family | Floor status | Product | Measure | Cells | Unweighted support | Denominator groups | Count pass, precision fail | Count fail, precision pass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Commuting flow | Adopted | `150b962c` | `annual_average_total` | 5,640 / 39,608 (14.2395%) | 1,301,539 / 1,432,938 (90.8301%) | 2,462 / 2,462 (100.0000%) | 10 | 2,014 |
+| Commuting flow | Adopted | `150b962c` | `forward_share` | 5,640 / 39,608 (14.2395%) | 1,301,539 / 1,432,938 (90.8301%) | 2,462 / 2,462 (100.0000%) | 8 | 2,081 |
+| Commuting flow | Adopted | `8d38d5d4` | `annual_average_total` | 6,449 / 45,273 (14.2447%) | 1,830,249 / 1,974,424 (92.6979%) | 2,462 / 2,462 (100.0000%) | 10 | 2,161 |
+| Commuting flow | Adopted | `8d38d5d4` | `forward_share` | 6,449 / 45,273 (14.2447%) | 1,830,249 / 1,974,424 (92.6979%) | 2,462 / 2,462 (100.0000%) | 9 | 2,203 |
+| Migration flow | Proposed | `6dba2820` | `annual_average_total` | 770 / 31,652 (2.4327%) | 35,130 / 118,442 (29.6601%) | 408 / 1,004 (40.6375%) | 27 | 977 |
+| Migration flow | Proposed | `6dba2820` | `forward_share` | 770 / 31,652 (2.4327%) | 35,130 / 118,442 (29.6601%) | 408 / 1,004 (40.6375%) | 15 | 1,209 |
+| Migration flow | Proposed | `9c1a4689` | `annual_average_total` | 397 / 27,027 (1.4689%) | 17,249 / 92,005 (18.7479%) | 219 / 1,004 (21.8127%) | 9 | 912 |
+| Migration flow | Proposed | `9c1a4689` | `forward_share` | 397 / 27,027 (1.4689%) | 17,249 / 92,005 (18.7479%) | 219 / 1,004 (21.8127%) | 5 | 1,238 |
