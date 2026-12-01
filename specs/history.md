@@ -270,3 +270,10 @@ Differences from the design
 
 - The primary measurement landed in `d25cbfc`. A separate regression test in `c499d33` checked that groups contributing to the same histogram bin are counted across partitions. [Plan 29, Task 1](plans/completed/29-acs-headline-eligibility.md#task-1-measure-per-product-coverage-from-authenticated-matched-cells)
 - Before the production reads, review found that the independent checker could miss duplicate alternatives and skip invalid native measures. Fixes in `0d222e8` and `49bdfd9` closed both gaps. [Plan 29, Task 2](plans/completed/29-acs-headline-eligibility.md#task-2-reproduce-the-histogram-from-the-published-target-files)
+
+## 31-staffing-relatedness — 2026-12-01
+Plan: specs/plans/completed/31-staffing-relatedness.md · Spec: specs/staffing-relatedness.md (live)
+
+Differences from the design:
+- Deviation (Tasks 1–4): The initial coverage hook was interrupted. Code commits used the standard file hooks and scripted verification. Source: plan, Tasks 1–4.
+- Deviation (Task 4): The complete offline suite used the locked xdist overlay and a fresh bytecode cache for the relocated checkout. Source: plan, Task 4.
