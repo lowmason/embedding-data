@@ -37,7 +37,7 @@ approved a follow-up to measure direct-screen coverage for six civilian-employed
 forward-share products. On 2026-12-01 the owner adopted the screen for the five
 products that met the 90% group-coverage requirement and deferred headline use
 of canonical workplace industry mix and the unmeasured staffing and workplace
-scopes. [Six product decisions and their coverage](#11-direct-screen-coverage) · [Approved scope and coverage rule](acs-headline-eligibility.md#cell-precision-and-group-coverage)
+scopes. [Six product decisions and their coverage](#11-direct-screen-coverage) · [Approved scope and coverage rule](completed/acs-headline-eligibility.md#cell-precision-and-group-coverage)
 
 Products eligible for calibration and their periods
 

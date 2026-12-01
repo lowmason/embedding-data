@@ -84,7 +84,7 @@ Choices made:
 | O26 | A headline minimum count for the USAspending family, set from its observed counts (owner, 2026-11-22) | C | 3 | Small: one pass over the family's `n_unweighted` counts, like O4 and O13 |
 | O27 | ACS targets hardening: Stage 9's bundle gets a sampled independent reconciliation, which recomputes a seeded sample of cells from every product without `embedding_data` code, and a long-form acceptance finding (owner, 2026-11-23; redefined, owner, 2026-11-28) | F | 2 | Estimate: minutes to about an hour and a few GB, because the sample reads only the persons of its cells. Basis: Stage 8's core table has 3,206,859 rows. The full replay it replaced was measured by Stage 9: about 23.3 h at a 21.15 GiB peak, plus about 19.3 h for each `verify` |
 | O28 | CPS hardening: Stage 11's bundle gets an exact replay check, a long-form acceptance finding and README and CLAUDE.md run pins (owner, 2026-11-28) | G | 2 | Small: Stage 11's build took 19.4 s at 6.97 GB and its `verify` 17.9 s at 7.19 GB (`specs/naics-evaluation-data-stage-11-findings.md`, "Cost") |
-| O29 | Record an owner decision on headline use for each of the four ACS families in the selected r5 bundle. [Owner amendment, 2026-11-30](acs-headline-eligibility.md#approved-amendments) | F | 3 | Initial count calibration took 27.73 s. Follow-up coverage cost awaits measurement. [Stage 28 run](naics-evaluation-data-stage-28-findings.md#4-run) |
+| O29 | Record an owner decision on headline use for each of the four ACS families in the selected r5 bundle. [Owner amendment, 2026-11-30](completed/acs-headline-eligibility.md#approved-amendments) | F | 3 | Initial count calibration took 27.73 s. Direct-screen measurement took 46.01 s and its independent check took 6.19 s. [Stage 28 runs](naics-evaluation-data-stage-28-findings.md#4-run) |
 | O30 | A recorded decision on headline use of the selected CPS job-change flows, based on their observed unweighted counts and the approved recurrence rule (O30 completed under the owner amendment of 2026-11-30) | G | 3 | Small: one pass over `n_unweighted_distribution` and `cps_flow_support.parquet`, like O4 |
 
 Tracks: A — ITA NAICS targets (known progression, complete). B — EPA TRI parent
@@ -390,15 +390,18 @@ respectively, on 2026-11-30.
 
 <a name="stage-28"></a>
 
-- [ ] Stage 28: Headline minimum count for the ACS targets
+- [x] Stage 28: Headline minimum count for the ACS targets
       Objective: Record an owner decision on headline use for each of the four ACS families in the selected r5 bundle.
       Outcomes: O29
       Track: F
-      Consumes: `report.json` and `target_support.parquet` from Stage 9's pinned r5 bundle (Stage 26 inputs and Plan 24 handoff). The `size_gate_pending` ruling for zero-person component-year support rows (Plan 25 handoff, resolved at resume on 2026-11-30). R7.3 and V9 of `specs/embedding-evaluation-data-spec.md` and the decision format in `specs/findings/v9-ita-naics-minimum-counts.md`. The staffing and area-mix follow-up approved on 2026-11-30 also uses the pinned observed and canonical target tables. [Stage 28 input pins](naics-evaluation-data-stage-28-findings.md#3-inputs) · [Follow-up design](acs-headline-eligibility.md)
+      Consumes: `report.json` and `target_support.parquet` from Stage 9's pinned r5 bundle (Stage 26 inputs and Plan 24 handoff). The `size_gate_pending` ruling for zero-person component-year support rows (Plan 25 handoff, resolved at resume on 2026-11-30). R7.3 and V9 of `specs/embedding-evaluation-data-spec.md` and the decision format in `specs/findings/v9-ita-naics-minimum-counts.md`. The staffing and area-mix follow-up approved on 2026-11-30 also uses the pinned observed and canonical target tables. [Stage 28 input pins](naics-evaluation-data-stage-28-findings.md#3-inputs) · [Count calibration design](completed/acs-headline-minimum-count.md) · [Follow-up design](completed/acs-headline-eligibility.md)
       Produces: a committed V9 decision and measured cost in `specs/naics-evaluation-data-stage-28-findings.md`, linked from R7.3 and V9.
-      Exit: O29: Record an owner decision on headline use for each of the four ACS families in the selected r5 bundle. For each scope, record an adopted count minimum with measured coverage, an adopted direct precision screen with measured coverage, or an explicit headline deferral with its reason and evidence. Identify any restricted secondary use separately. The finding names the products, measures, universes, views and periods and reports the observed count distributions, wall time and peak memory. Stage 28 closes when all four families have owner-approved dispositions in the committed finding and R7.3 and V9 link to it.
+      Exit: O29: The owner adopted the direct precision screen for five strict civilian-employed 2023–2024 forward-share products. These cover observed and supported-canonical staffing, observed workplace industry, and observed and supported-canonical workplace occupation. Headline use remains deferred for supported-canonical workplace industry and the unmeasured staffing and workplace scopes. Strict observed 2023–2024 commuting retains its minimum count of 32. Strict observed 2024 domestic migration has a restricted secondary panel under the direct precision screen. The nationwide migration headline remains deferred. R7.3 and V9 link to the finding with the decisions, coverage, count distributions and measured costs. [Stage 28 decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Six-product coverage](naics-evaluation-data-stage-28-findings.md#11-direct-screen-coverage)
       Leaves out: the ACS protocol section → O20. Full replay and `compare-runs` → `specs/deferred_items.md`, section `24-acs-targets-first-build`.
       ROUTING: brainstorming
+
+> Stage 28: COMPLETE (2026-12-01) — implemented by plan 28 (specs/plans/completed/28-acs-headline-minimum-count.md). Its Handoff section names what O20 consumes.
+> Next: resume the roadmap.
 
 - [x] Stage 29: Headline minimum count for CPS job-change flows
       Objective: Determine whether the selected Stage 11 bundle supports a headline minimum for strict monthly flows.
