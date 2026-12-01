@@ -130,6 +130,13 @@ not design a scoring method.
    family with no unweighted count, such as a published aggregate, says so in
    its section (my call).
 
+   For the selected Stage 9 r5 ACS targets, an owner-adopted V9 direct precision
+   screen with measured coverage also satisfies the count prerequisite for the
+   exact products, measures and use named in the decision. A secondary-panel
+   decision applies only to that panel. A deferred headline scope remains
+   unscored. Scoring within an eligible scope requires its own approved O20
+   section, authenticated evidence and the role permitted by R8.4.
+
 ## Section 1: ITA text–code pairs
 
 ### Evidence

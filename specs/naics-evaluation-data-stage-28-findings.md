@@ -1,7 +1,8 @@
 # Stage 28 findings for the ACS headline minimum count
 
-Measured on 2026-11-30 for R7.3 and V9 using the selected Stage 9 r5 bundle.
-Stage 28 remains open with three families deferred for headline use.
+The owner completed the R7.3 and V9 headline decisions for all four ACS
+families in the selected Stage 9 r5 bundle on 2026-12-01. The evidence comes
+from the 2026-11-30 count calibration and the 2026-12-01 direct-screen follow-up.
 
 ## 1. Decision
 
@@ -10,12 +11,12 @@ adopted headline floor when its count is at least that family's minimum. The obs
 and canonical products below use strict evidence. Each product supplies separate
 `annual_average_total` and `forward_share` strata.
 
-| Family | Proposed minimum | Adopted minimum | Basis |
+| Family | Proposed count minimum | Adopted count minimum | Headline decision and count evidence |
 | --- | --- | --- | --- |
-| Staffing pattern | — | — | Headline use deferred. Highest band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total` |
-| Area mix | — | — | Headline use deferred. Highest band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total` |
+| Staffing pattern | `null` | `null` | Direct screen adopted for two forward-share products. Highest count band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total`. |
+| Workplace area mix | `null` | `null` | Direct screen adopted for three forward-share products. Canonical workplace industry mix is deferred. Highest count band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total`. |
 | Commuting flow | 32 | 32 | Owner adopted on 2026-11-30. Passing suffix starts at 32. |
-| Migration flow | 32 | — | Headline use deferred. Passing suffix starts at 32. |
+| Migration flow | 32 | `null` | Nationwide headline deferred. Passing suffix starts at 32. The direct screen applies to the restricted secondary panel. |
 
 The adopted commuting floor applies to both measures and both universes in
 the strict observed 2023–2024 products. It retains every denominator group
@@ -24,15 +25,19 @@ and 90.83–92.70% of unweighted support across the four strata.
 The candidate migration count floor of 32 retained 21.81–40.64% of denominator
 groups and 24.05–43.20% of cells meeting the precision criterion across the four
 strata. On 2026-11-30 the owner adopted a direct precision screen for the
-restricted secondary migration panel. In the strict observed 2024 products, a
-published cell qualifies when its replicate SE is positive and
+restricted secondary migration panel. In the strict observed 2024 domestic
+flows, across both worker universes and both measures, a published cell
+qualifies when its replicate SE is positive and
 `se / value ≤ 0.30`. The nationwide migration headline remains deferred.
 [Secondary-panel decision and coverage](findings/acs-migration-secondary-panel.md#owner-decision)
 
 For staffing pattern and area mix, every precision failure in a failing
-highest-band stratum came from relative SE above 30%. The next decision for
-each family is how much denominator-group coverage O20 needs before evaluating
-a direct per-cell precision screen.
+highest-band stratum came from relative SE above 30%. On 2026-11-30 the owner
+approved a follow-up to measure direct-screen coverage for six civilian-employed
+forward-share products. On 2026-12-01 the owner adopted the screen for the five
+products that met the 90% group-coverage requirement and deferred headline use
+of canonical workplace industry mix and the unmeasured staffing and workplace
+scopes. [Six product decisions and their coverage](#11-direct-screen-coverage) · [Approved scope and coverage rule](completed/acs-headline-eligibility.md#cell-precision-and-group-coverage)
 
 Products eligible for calibration and their periods
 
@@ -54,6 +59,66 @@ Products eligible for calibration and their periods
 | Commuting flow | `8d38d5d4875b7d3082d94d3d1e442153feb841e1a66bc852dd64598b4ca7116a` | `flow` | `observed` | `civilian_employed` | 2023–2024 |
 | Migration flow | `6dba282015514413b9c234ce9538874ae370ea768658e413452c8299063c0c05` | `flow` | `observed` | `civilian_employed` | 2024 |
 | Migration flow | `9c1a46892bcbe15133eae87f9209e076c96a6fb0143f5fbb8cc0b3037ec4600d` | `flow` | `observed` | `private_wage_salary` | 2024 |
+
+### 1.1 Direct-screen coverage
+
+The six products below measure pooled 2023–2024 `forward_share` for strict
+`civilian_employed` workers. In staffing, a group is an industry and its
+alternatives are occupations. In workplace area mix, a group is a workplace
+Public Use Microdata Area (PUMA) and its alternatives are industries or occupations. Observed shares use
+published ACS categories. Canonical shares use only workers assigned to
+supported classification leaves, with their own published denominators.
+For staffing, that restriction leaves five published industries in the
+canonical product compared with 257 in the observed product.
+
+A published, defined share qualifies when it is positive, has at least one
+contributing record, and has a positive replicate SE with `se / value ≤ 0.30`
+at stored precision. Each qualifying share keeps its original denominator,
+and omitted alternatives remain missing.
+A product passes when at least 90% of all its published groups have at least
+one qualifying alternative. Groups with zero qualifying alternatives count in
+both group denominators below. The cell and support columns each use their
+own published denominator. Support sums `n_unweighted` with multiplicity.
+
+| Product and view | Groups with ≥1 qualifying alternative | Groups with ≥2 qualifying alternatives | Qualifying / published shares | Retained / published support | 90% group test | Owner decision, 2026-12-01 |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Staffing · observed `52407c90` | 257/257 (100.00%) | 255/257 (99.22%) | 11,399/48,345 (23.58%) | 2,398,507/2,547,252 (94.16%) | Pass | Adopt screened shares |
+| Staffing · canonical `8e01bf27` | 5/5 (100.00%) | 5/5 (100.00%) | 79/418 (18.90%) | 23,281/24,641 (94.48%) | Pass | Adopt screened shares for these five industries |
+| Workplace industry · observed `62dc8d65` | 1,004/1,004 (100.00%) | 1,004/1,004 (100.00%) | 22,207/161,478 (13.75%) | 1,381,269/1,974,424 (69.96%) | Pass | Adopt screened shares |
+| Workplace industry · canonical `b5e02fb1` | 563/1,004 (56.08%) | 71/1,004 (7.07%) | 667/3,704 (18.01%) | 13,317/22,579 (58.98%) | Miss | Defer headline use |
+| Workplace occupation · observed `ae8af693` | 997/1,004 (99.30%) | 971/1,004 (96.71%) | 24,999/276,514 (9.04%) | 1,067,871/1,974,424 (54.09%) | Pass | Adopt screened shares |
+| Workplace occupation · canonical `03c4e852` | 934/1,004 (93.03%) | 839/1,004 (83.57%) | 15,594/195,955 (7.96%) | 633,350/1,272,830 (49.76%) | Pass | Adopt screened shares |
+
+| Product and view | Qualifying cells | Undefined SE | Zero SE | Relative SE above 30% |
+| --- | ---: | ---: | ---: | ---: |
+| Staffing · observed `52407c90` | 11,399 | 0 | 0 | 36,946 |
+| Staffing · canonical `8e01bf27` | 79 | 0 | 0 | 339 |
+| Workplace industry · observed `62dc8d65` | 22,207 | 0 | 0 | 139,271 |
+| Workplace industry · canonical `b5e02fb1` | 667 | 0 | 26 | 3,011 |
+| Workplace occupation · observed `ae8af693` | 24,999 | 0 | 0 | 251,515 |
+| Workplace occupation · canonical `03c4e852` | 15,594 | 0 | 0 | 180,361 |
+
+The five adoptions apply only to qualifying shares in the listed strict
+civilian-employed products. The owner deferred canonical workplace industry
+mix because only 563 of 1,004 workplace areas retained one or more shares,
+below the 90% requirement. Just 71 retained two or more.
+
+The owner also deferred headline use of staffing and workplace
+`annual_average_total`, either measure in the `private_wage_salary`
+universe, sensitivity products and population-allocated workplace views.
+These scopes have no adopted count floor or measured direct-screen group
+coverage. The count minimum is `null` for every screen or deferral.
+
+Canonical workplace occupation illustrates the distinction between group
+coverage and breadth. At least one qualifying share remains in 93.03% of
+published workplace PUMAs, while only 7.96% of published shares qualify.
+The receipt gives the exact number of groups with each number of qualifying
+alternatives. O20 must use those histograms to justify the breadth of any
+comparison requiring several alternatives. Replicate SEs measure sampling
+uncertainty conditional on product construction. Classification, allocation
+and the precision of a difference between shares require separate evidence.
+AM4 bars ACS workplace area mix from judging an embedding trained on ITA
+area mix. [Aggregate receipt and histograms](findings/stage-28-acs-headline-eligibility-result.json) · [Run record](#41-direct-screen-measurement-and-independent-check) · [Evaluation protocol](evaluation-protocol.md#rules-for-every-family)
 
 ## 2. Rule and constants
 
@@ -126,6 +191,43 @@ matched build commit `b42a8de`. The timed command was
 | Maximum resident set size, bytes | 1,870,938,112 |
 
 The timed invocation followed the approved run procedure.
+
+### 4.1 Direct-screen measurement and independent check
+
+On 2026-12-01 the two authorized commands ran sequentially from clean rule
+commit `49bdfd99bc3f938cf3c034a7d7e851a4e11c282b`, a descendant of
+`25836dc`. All 66 frozen r5 software files matched `b42a8de`. Both host
+checks were clear before each command. Each read authenticated the detached
+inventory and the four members listed in section 3, and rechecked input
+identity at the end. Timings include authentication. The private receipt
+directory for this run was `/tmp/acs-eligibility.xXrqOcLs`.
+
+```bash
+umask 077
+stage28_receipts=$(mktemp -d /tmp/acs-eligibility.XXXXXXXX)
+stage28_args=(--data-dir /Users/lowell/Projects/embedding-data/data
+              --run stage9_acs_targets_20261126_r5
+              --outputs-sha256 674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26)
+export POLARS_MAX_THREADS=2
+/usr/bin/time -l uv run --offline --locked python -m scripts.measure_acs_headline_eligibility \
+  "${stage28_args[@]}" > "$stage28_receipts/measure.json" 2> "$stage28_receipts/measure.time"
+/usr/bin/time -l uv run --offline --locked python -m scripts.check_acs_headline_eligibility \
+  "${stage28_args[@]}" --receipt "$stage28_receipts/measure.json" \
+  > "$stage28_receipts/check.json" 2> "$stage28_receipts/check.time"
+```
+
+| Command | Exit | Wall seconds | Maximum resident set size (bytes) | Stdout SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Measurement | 0 | 46.01 | 1,621,966,848 | `3a215bc4013ae608e1db0063cfe8193a8a3f7c4fa6770cef82694f57400e310b` |
+| Independent check | 0 | 6.19 | 851,869,696 | `3cee03982bdf527f816d7c779b79a2d0357905ac8c309ec4ca461be920ea3010` |
+
+The primary calculation joined published targets to defined pooled support.
+The independent checker reconstructed all six histograms from the physical
+observed and canonical target files. It confirmed all receipt fields and
+matched published cell and support counts to §5.1 and the four precision
+counts to the disjoint base bins in §5.4. The receipt is a byte-for-byte
+copy of measurement stdout. Both commands followed the approved procedure
+without deviations. [Aggregate receipt](findings/stage-28-acs-headline-eligibility-result.json)
 
 ## 5. Distributions and coverage
 

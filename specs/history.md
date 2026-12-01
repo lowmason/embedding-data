@@ -254,3 +254,19 @@ Differences from the design:
 
 - Deviation (Task 3): Plan 27 initially stopped at the owner handoff after two identical `no_cutoff` measurements. The owner then amended the Stage 29 exit. Source: plan, Task 3.
 - Decision D2 (spec amendment): The owner adopted descriptive-only use for all ten groups of the selected Stage 11 original and verified replay. O30 closes with null cutoff and coverage. Source: plan, `## Decisions`.
+
+## 28-acs-headline-minimum-count — 2026-12-01
+Plan: specs/plans/completed/28-acs-headline-minimum-count.md · Spec: specs/completed/acs-headline-minimum-count.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
+
+Differences from the design
+
+- The initial count calibration ran at local commit `90e7444`. The script and tests in the published commit `fed87e7` are byte-identical. [Plan 28, Task 2](plans/completed/28-acs-headline-minimum-count.md#task-2-measure-precision-count-floors-and-coverage)
+- The calibration supported no count floor for staffing or workplace area mix. D2 allowed Stage 28 to record a measured direct screen or an explicit headline deferral. Rule 5 now accepts an adopted screen only for the named scope and use. In D4 the owner adopted five screens and deferred the missed and unmeasured scopes. [Plan 28 decisions](plans/completed/28-acs-headline-minimum-count.md#decisions) · [Approved amendments](completed/acs-headline-eligibility.md#approved-amendments)
+
+## 29-acs-headline-eligibility — 2026-12-01
+Plan: specs/plans/completed/29-acs-headline-eligibility.md · Spec: specs/completed/acs-headline-eligibility.md (retired)
+
+Differences from the design
+
+- The primary measurement landed in `d25cbfc`. A separate regression test in `c499d33` checked that groups contributing to the same histogram bin are counted across partitions. [Plan 29, Task 1](plans/completed/29-acs-headline-eligibility.md#task-1-measure-per-product-coverage-from-authenticated-matched-cells)
+- Before the production reads, review found that the independent checker could miss duplicate alternatives and skip invalid native measures. Fixes in `0d222e8` and `49bdfd9` closed both gaps. [Plan 29, Task 2](plans/completed/29-acs-headline-eligibility.md#task-2-reproduce-the-histogram-from-the-published-target-files)
