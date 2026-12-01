@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) or executing-plans when the owner chooses inline execution. Use the checkboxes for the execution record.
 
-**Status:** Proposed for owner review.
+**Status:** Approved for implementation and testing on synthetic fixtures, 2026-11-30.
 
 **Goal:** Measure how many published industries or workplace areas retain precise forward shares in each of six ACS products. Deliver the verified coverage to Plan 28 for the owner's headline decisions.
 
@@ -49,6 +49,7 @@ All six rows refer to `forward_share`. Expected cells and support are from §5.1
 ## Decisions
 
 - **D1** (owner, sequencing approval in the O20 handoff discussion, 2026-11-30). Complete Stage 28 before O20. Applied in Task 3. The scientific scope, coverage rule and exit amendment were already approved in the design at `25836dc`.
+- **D2** (owner, plan review, 2026-11-30). Implement and test the two commands in the plan reviewed at `845a399` on synthetic fixtures. Applied in Tasks 1 and 2. The production measurement and comparison are subject to Task 3's separate authorization.
 
 ### Task 1. Measure per-product coverage from authenticated, matched cells
 
