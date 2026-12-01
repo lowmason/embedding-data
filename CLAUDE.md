@@ -588,4 +588,7 @@ the replay. [CPS replay and acceptance finding](specs/findings/stage-11-cps-job-
 | `stage11_cps_job_flows_20261124_r1_replay` | `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe` |
 
 R8.4 bars use in embedder training, curriculum, hard-negative mining and model selection.
-Every target keeps `size_gate_pending`. Reads for scoring await the protocol section (O21).
+Every target keeps `size_gate_pending`. The owner adopted descriptive-only use for all ten
+groups of these two runs. A scored panel requires a separate owner decision reopening
+headline use, evidence for an eligibility rule and an approved O21 protocol section.
+[Stage 29 CPS decision](specs/naics-evaluation-data-stage-29-findings.md#1-decision)

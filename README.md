@@ -1032,8 +1032,9 @@ fixture chain show software readiness only. Fixture results are never benchmarks
 
 Both selected CPS runs passed detached verification. The replay matches the original's
 six tables in schema, values and row order, and their reports match apart from the run ID.
-All 12 independent checks passed on the replay.
-[CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md)
+All 12 independent checks passed on the replay. The owner adopted descriptive-only use for
+all ten groups of these two runs after the recurrence rule yielded no headline minimum.
+[CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md) · [CPS headline-use decision](specs/naics-evaluation-data-stage-29-findings.md#1-decision)
 
 | Run ID | Detached `outputs.json` SHA-256 |
 | --- | --- |

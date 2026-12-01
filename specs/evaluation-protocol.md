@@ -779,6 +779,10 @@ decision. It also does not check naics-embedder's selection log.
 
 ## Families with no section
 
+The selected Stage 11 CPS job-change flow bundle and its verified replay serve descriptive
+reporting only. Reopening headline use requires a separate owner decision, evidence
+for an eligibility rule and an approved O21 section before scoring. [CPS headline-use decision](naics-evaluation-data-stage-29-findings.md#1-decision)
+
 These are not scored until a section exists: every other ACS family, every CPS
 family, and each new family of
 `specs/uncovered-uses-evidence-sources.md` other than the USAspending vendor
