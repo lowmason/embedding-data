@@ -581,9 +581,17 @@ The adopted commuting minimum is `n_unweighted ≥ 32` for strict observed
 secondary panel of strict observed 2024 domestic flows. A cell qualifies when
 its replicate SE is positive and `se / value ≤ 0.30` at stored precision.
 Both decisions cover `annual_average_total` and `forward_share` in both worker
-universes. Nationwide migration remains deferred for headline use. Staffing and
-workplace area mix remain deferred pending follow-up. *(owner, 2026-11-30)*
+universes. Nationwide migration remains deferred for headline use. *(owner, 2026-11-30)*
 [Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Restricted migration panel](findings/acs-migration-secondary-panel.md#owner-decision)
+
+For strict 2023–2024 `civilian_employed` `forward_share`, the owner adopted
+the same cell precision screen for observed and supported-canonical staffing,
+observed workplace industry mix, and observed and supported-canonical
+workplace occupation mix. Canonical staffing covers its five published
+industries. Canonical workplace industry mix and the staffing and workplace
+scopes outside this measurement are deferred for headline use. Each retained
+share uses its published denominator. *(owner, 2026-12-01)*
+[Product decisions and measured coverage](naics-evaluation-data-stage-28-findings.md#11-direct-screen-coverage)
 
 **R7.4** Outputs are Parquet. Pairwise families share one long schema —
 `source`, `family`, `unit_a_type`, `unit_a`, `unit_b_type`, `unit_b`, `measure`,
@@ -695,15 +703,17 @@ bullet here.
   wage microdata after their first full build. *(owner, plan 17, 2026-11-22)*
   The [V9 TRI decision](findings/v9-tri-minimum-counts.md) covers the TRI parent-link family
   after its first full build. *(owner, plan 20, 2026-11-23)*
-  For the four ACS families in the selected Stage 9 r5 bundle, record the owner's
-  disposition by product, measure, universe, view and period. Report measured
-  coverage for each count minimum or direct precision screen tested, with its
-  scope and adoption status. Record the reason and evidence for a headline
-  deferral. A direct screen or deferral has a null count minimum. The adopted
-  commuting minimum of 32 covers the strict observed 2023–2024 products. Record
-  the restricted secondary migration panel separately from the nationwide
-  headline deferral. *(owner, 2026-11-30)*
-  [Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Measured migration coverage](findings/acs-migration-secondary-panel.md#measured-coverage)
+  Stage 28 records all four ACS families in the selected Stage 9 r5 bundle by
+  product, measure, universe, view and period. Five strict civilian-employed
+  forward-share products use the direct precision screen adopted under R7.3.
+  Canonical workplace industry mix reached 563 of 1,004 groups (56.08%) and
+  is deferred. The other unmeasured staffing and workplace scopes are also
+  deferred. A direct screen or deferral has a null count minimum. Commuting
+  uses 32 for strict observed 2023–2024 flows in both worker universes and
+  measures. Nationwide migration headline use is deferred. Its screen applies
+  to the restricted secondary panel of strict observed 2024 domestic flows in
+  both universes and measures. *(owner, 2026-11-30 and 2026-12-01)*
+  [Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Screen coverage by product](naics-evaluation-data-stage-28-findings.md#11-direct-screen-coverage) · [Measured migration coverage](findings/acs-migration-secondary-panel.md#measured-coverage)
 - **V10 — totals reproduction**. Compare ITA rows per year with OSHA's published
   submission counts, ACS pooled employment by state with published ACS
   estimates, and CPS monthly employment with BLS levels. CPS totals use

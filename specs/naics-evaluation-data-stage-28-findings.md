@@ -1,8 +1,8 @@
 # Stage 28 findings for the ACS headline minimum count
 
-The count calibration (2026-11-30) and direct-screen follow-up (2026-12-01)
-use the selected Stage 9 r5 bundle for R7.3 and V9. Stage 28 remains open
-pending the owner's staffing and workplace area-mix decisions.
+The owner completed the R7.3 and V9 headline decisions for all four ACS
+families in the selected Stage 9 r5 bundle on 2026-12-01. The evidence comes
+from the 2026-11-30 count calibration and the 2026-12-01 direct-screen follow-up.
 
 ## 1. Decision
 
@@ -11,12 +11,12 @@ adopted headline floor when its count is at least that family's minimum. The obs
 and canonical products below use strict evidence. Each product supplies separate
 `annual_average_total` and `forward_share` strata.
 
-| Family | Proposed minimum | Adopted minimum | Basis |
+| Family | Proposed count minimum | Adopted count minimum | Headline decision and count evidence |
 | --- | --- | --- | --- |
-| Staffing pattern | — | — | Headline use deferred. Highest band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total` |
-| Area mix | — | — | Headline use deferred. Highest band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total` |
+| Staffing pattern | `null` | `null` | Direct screen adopted for two forward-share products. Highest count band [8, ∞) fails in 8 of 8 strata. The lowest share is 57.4627% (77 of 134) for `8e01bf27` `annual_average_total`. |
+| Workplace area mix | `null` | `null` | Direct screen adopted for three forward-share products. Canonical workplace industry mix is deferred. Highest count band [16, ∞) fails in 14 of 16 strata. The lowest share is 81.9876% (132 of 161) for `81caaebe` `annual_average_total`. |
 | Commuting flow | 32 | 32 | Owner adopted on 2026-11-30. Passing suffix starts at 32. |
-| Migration flow | 32 | — | Headline use deferred. Passing suffix starts at 32. |
+| Migration flow | 32 | `null` | Nationwide headline deferred. Passing suffix starts at 32. The direct screen applies to the restricted secondary panel. |
 
 The adopted commuting floor applies to both measures and both universes in
 the strict observed 2023–2024 products. It retains every denominator group
@@ -34,10 +34,10 @@ qualifies when its replicate SE is positive and
 For staffing pattern and area mix, every precision failure in a failing
 highest-band stratum came from relative SE above 30%. On 2026-11-30 the owner
 approved a follow-up to measure direct-screen coverage for six civilian-employed
-forward-share products. Five met the 90% group-coverage requirement. Workplace
-industry mix in the supported-canonical view reached 56.08%. Headline use of
-staffing and workplace area mix remains deferred pending the owner's disposition
-of each scope. [Six measured results](#11-direct-screen-coverage) · [Approved scope and coverage rule](acs-headline-eligibility.md#cell-precision-and-group-coverage)
+forward-share products. On 2026-12-01 the owner adopted the screen for the five
+products that met the 90% group-coverage requirement and deferred headline use
+of canonical workplace industry mix and the unmeasured staffing and workplace
+scopes. [Six product decisions and their coverage](#11-direct-screen-coverage) · [Approved scope and coverage rule](acs-headline-eligibility.md#cell-precision-and-group-coverage)
 
 Products eligible for calibration and their periods
 
@@ -65,7 +65,7 @@ Products eligible for calibration and their periods
 The six products below measure pooled 2023–2024 `forward_share` for strict
 `civilian_employed` workers. In staffing, a group is an industry and its
 alternatives are occupations. In workplace area mix, a group is a workplace
-PUMA and its alternatives are industries or occupations. Observed shares use
+Public Use Microdata Area (PUMA) and its alternatives are industries or occupations. Observed shares use
 published ACS categories. Canonical shares use only workers assigned to
 supported classification leaves, with their own published denominators.
 For staffing, that restriction leaves five published industries in the
@@ -80,14 +80,14 @@ one qualifying alternative. Groups with zero qualifying alternatives count in
 both group denominators below. The cell and support columns each use their
 own published denominator. Support sums `n_unweighted` with multiplicity.
 
-| Product and view | Groups with ≥1 qualifying alternative | Groups with ≥2 qualifying alternatives | Qualifying / published shares | Retained / published support | 90% group test |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Staffing · observed `52407c90` | 257/257 (100.00%) | 255/257 (99.22%) | 11,399/48,345 (23.58%) | 2,398,507/2,547,252 (94.16%) | Pass |
-| Staffing · canonical `8e01bf27` | 5/5 (100.00%) | 5/5 (100.00%) | 79/418 (18.90%) | 23,281/24,641 (94.48%) | Pass |
-| Workplace industry · observed `62dc8d65` | 1,004/1,004 (100.00%) | 1,004/1,004 (100.00%) | 22,207/161,478 (13.75%) | 1,381,269/1,974,424 (69.96%) | Pass |
-| Workplace industry · canonical `b5e02fb1` | 563/1,004 (56.08%) | 71/1,004 (7.07%) | 667/3,704 (18.01%) | 13,317/22,579 (58.98%) | Miss |
-| Workplace occupation · observed `ae8af693` | 997/1,004 (99.30%) | 971/1,004 (96.71%) | 24,999/276,514 (9.04%) | 1,067,871/1,974,424 (54.09%) | Pass |
-| Workplace occupation · canonical `03c4e852` | 934/1,004 (93.03%) | 839/1,004 (83.57%) | 15,594/195,955 (7.96%) | 633,350/1,272,830 (49.76%) | Pass |
+| Product and view | Groups with ≥1 qualifying alternative | Groups with ≥2 qualifying alternatives | Qualifying / published shares | Retained / published support | 90% group test | Owner decision, 2026-12-01 |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Staffing · observed `52407c90` | 257/257 (100.00%) | 255/257 (99.22%) | 11,399/48,345 (23.58%) | 2,398,507/2,547,252 (94.16%) | Pass | Adopt screened shares |
+| Staffing · canonical `8e01bf27` | 5/5 (100.00%) | 5/5 (100.00%) | 79/418 (18.90%) | 23,281/24,641 (94.48%) | Pass | Adopt screened shares for these five industries |
+| Workplace industry · observed `62dc8d65` | 1,004/1,004 (100.00%) | 1,004/1,004 (100.00%) | 22,207/161,478 (13.75%) | 1,381,269/1,974,424 (69.96%) | Pass | Adopt screened shares |
+| Workplace industry · canonical `b5e02fb1` | 563/1,004 (56.08%) | 71/1,004 (7.07%) | 667/3,704 (18.01%) | 13,317/22,579 (58.98%) | Miss | Defer headline use |
+| Workplace occupation · observed `ae8af693` | 997/1,004 (99.30%) | 971/1,004 (96.71%) | 24,999/276,514 (9.04%) | 1,067,871/1,974,424 (54.09%) | Pass | Adopt screened shares |
+| Workplace occupation · canonical `03c4e852` | 934/1,004 (93.03%) | 839/1,004 (83.57%) | 15,594/195,955 (7.96%) | 633,350/1,272,830 (49.76%) | Pass | Adopt screened shares |
 
 | Product and view | Qualifying cells | Undefined SE | Zero SE | Relative SE above 30% |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,14 +98,16 @@ own published denominator. Support sums `n_unweighted` with multiplicity.
 | Workplace occupation · observed `ae8af693` | 24,999 | 0 | 0 | 251,515 |
 | Workplace occupation · canonical `03c4e852` | 15,594 | 0 | 0 | 180,361 |
 
-**Owner decision pending.** Each of the five passing products can be adopted
-for its screened shares or explicitly deferred. The canonical workplace
-industry product misses the requirement and calls for explicit headline
-deferral. This follow-up did not measure staffing or workplace
+The five adoptions apply only to qualifying shares in the listed strict
+civilian-employed products. The owner deferred canonical workplace industry
+mix because only 563 of 1,004 workplace areas retained one or more shares,
+below the 90% requirement. Just 71 retained two or more.
+
+The owner also deferred headline use of staffing and workplace
 `annual_average_total`, either measure in the `private_wage_salary`
-universe, sensitivity products, or population-allocated workplace views.
-Continued headline deferral is proposed for those scopes. The count minimum
-is `null` for a direct screen or deferral.
+universe, sensitivity products and population-allocated workplace views.
+These scopes have no adopted count floor or measured direct-screen group
+coverage. The count minimum is `null` for every screen or deferral.
 
 Canonical workplace occupation illustrates the distinction between group
 coverage and breadth. At least one qualifying share remains in 93.03% of
