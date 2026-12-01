@@ -21,14 +21,17 @@ The adopted commuting floor applies to both measures and both universes in
 the strict observed 2023–2024 products. It retains every denominator group
 and 90.83–92.70% of unweighted support across the four strata.
 
-The measured migration floor remains a candidate for a restricted high-support
-panel. Across its four strata, it retains 21.81–40.64% of denominator
-groups and 24.05–43.20% of cells meeting the precision criterion. Every precision
-failure in the failing highest-band strata for staffing pattern and area mix
-came from relative SE above 30%.
+The candidate migration count floor of 32 retained 21.81–40.64% of denominator
+groups and 24.05–43.20% of cells meeting the precision criterion across the four
+strata. On 2026-11-30 the owner adopted a direct precision screen for the
+restricted secondary migration panel. In the strict observed 2024 products, a
+published cell qualifies when its replicate SE is positive and
+`se / value ≤ 0.30`. The nationwide migration headline remains deferred.
+[Secondary-panel decision and coverage](findings/acs-migration-secondary-panel.md#owner-decision)
 
-The next decision round starts by defining the denominator-group coverage O20
-needs in each deferred family. That requirement will guide an evaluation of
+For staffing pattern and area mix, every precision failure in a failing
+highest-band stratum came from relative SE above 30%. The next decision for
+each family is how much denominator-group coverage O20 needs before evaluating
 a direct per-cell precision screen.
 
 Products eligible for calibration and their periods

@@ -1,20 +1,28 @@
 # Coverage of a secondary ACS migration panel
 
-On 2026-11-30 the owner approved designing a secondary panel for domestic
-migration whose results describe only the origins it covers. A nationwide
-migration headline stays deferred. The owner approved comparing two existing
-eligibility rules on the pinned Stage 9 aggregates before choosing a panel rule.
-The [Stage 28 finding](../naics-evaluation-data-stage-28-findings.md#1-decision)
-records the count proposal and the four product-by-measure strata.
+## Owner decision
+
+On 2026-11-30 the owner adopted the direct precision screen for a restricted
+secondary panel of strict observed 2024 domestic migration flows in Stage 9 r5.
+Apply it within each worker universe (`civilian_employed` and
+`private_wage_salary`) to each measure (`annual_average_total` and
+`forward_share`). A published cell qualifies when its replicate standard error
+is positive and `se / value ≤ 0.30` at stored precision. Each retained share
+uses its original published denominator.
+
+An origin is covered when at least one destination qualifies. Results describe
+only the retained flows within those origins. The count floor of 32 was the
+comparison rule. The nationwide migration headline remains deferred under V9,
+and scoring requires a separate O20 protocol section.
+[Stage 28 headline decision](../naics-evaluation-data-stage-28-findings.md#1-decision) ·
+[Evaluation protocol](../evaluation-protocol.md#rules-for-every-family)
 
 ## Measured coverage
 
 The direct precision screen retained forward shares for **897 of 1,004**
 published origins in the civilian-employed universe and **820 of 1,004** in the
 private-wage-and-salary universe. It retained **6.20%** and **6.03%** of their
-published origin–destination shares. These results support proposing the direct
-screen for the secondary panel. An origin can qualify with a single destination.
-The panel describes the qualifying flows within its covered origins.
+published origin–destination shares.
 
 Each percentage uses the published total for that universe and measure.
 There are 1,004 published origins in each stratum. Each civilian-employed
@@ -46,7 +54,7 @@ typed origin PUMAs with at least one retained destination, and the sum of
 `n_unweighted` over retained cells. The reference set is every published cell
 in that stratum. The universes overlap and the two measures describe the same
 moves, so report each stratum separately. These counts measure the reach of
-the two rules. Adopting a migration rule for O20 is a subsequent decision.
+the two rules. The owner chose the eligibility rule after reviewing the results.
 
 ## Verification
 
