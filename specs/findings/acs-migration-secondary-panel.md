@@ -7,6 +7,31 @@ eligibility rules on the pinned Stage 9 aggregates before choosing a panel rule.
 The [Stage 28 finding](../naics-evaluation-data-stage-28-findings.md#1-decision)
 records the count proposal and the four product-by-measure strata.
 
+## Measured coverage
+
+The direct precision screen retained forward shares for **897 of 1,004**
+published origins in the civilian-employed universe and **820 of 1,004** in the
+private-wage-and-salary universe. It retained **6.20%** and **6.03%** of their
+published origin–destination shares. These results support proposing the direct
+screen for the secondary panel. An origin can qualify with a single destination.
+The panel describes the qualifying flows within its covered origins.
+
+Each percentage uses the published total for that universe and measure.
+There are 1,004 published origins in each stratum. Each civilian-employed
+measure has 31,652 cells and 118,442 contributing records. Each private-wage
+measure has 27,027 cells and 92,005 contributing records.
+
+| Universe | Measure | Screen | Origins retained | Cells retained | Unweighted support retained |
+| --- | --- | --- | ---: | ---: | ---: |
+| Civilian employed | Annual average total | Count ≥32 | 408 (40.64%) | 770 (2.43%) | 35,130 (29.66%) |
+| Civilian employed | Annual average total | Direct precision | 718 (71.51%) | 1,720 (5.43%) | 49,734 (41.99%) |
+| Civilian employed | Forward share | Count ≥32 | 408 (40.64%) | 770 (2.43%) | 35,130 (29.66%) |
+| Civilian employed | Forward share | Direct precision | 897 (89.34%) | 1,964 (6.20%) | 55,825 (47.13%) |
+| Private wage and salary | Annual average total | Count ≥32 | 219 (21.81%) | 397 (1.47%) | 17,249 (18.75%) |
+| Private wage and salary | Annual average total | Direct precision | 556 (55.38%) | 1,300 (4.81%) | 31,224 (33.94%) |
+| Private wage and salary | Forward share | Count ≥32 | 219 (21.81%) | 397 (1.47%) | 17,249 (18.75%) |
+| Private wage and salary | Forward share | Direct precision | 820 (81.67%) | 1,630 (6.03%) | 38,199 (41.52%) |
+
 ## Comparison fixed before the measurement
 
 Use the published strict observed 2024 migration flows for the civilian-employed
@@ -23,12 +48,35 @@ in that stratum. The universes overlap and the two measures describe the same
 moves, so report each stratum separately. These counts measure the reach of
 the two rules. Adopting a migration rule for O20 is a subsequent decision.
 
+## Verification
+
+The comparison and query were committed at `9719156` before the first read.
+Two runs returned byte-identical sorted CSV with SHA-256
+`add197436e39b8c4e5362d78400a4f2d13d5fb0341446ae4dd31213ecc0c7113`.
+They took 2.08 s and 1.87 s including authentication, with maximum resident set
+sizes of 707,919,872 and 707,706,880 bytes.
+
+A separate PyArrow read matched all 117,358 published statistics one-to-one
+to their defined pooled support rows and checked each count and standard-error
+status. Using Python sets to count typed origins reproduced all 36 totals for
+the published cells and both screens. The four strata also matched the
+published count-floor coverage and cell-level disagreements in the
+[Stage 28 coverage table](../naics-evaluation-data-stage-28-findings.md#55-coverage-at-a-floor-of-32).
+The replicate standard errors reflect sampling uncertainty conditional on the
+published products. Classification uncertainty and the representativeness of the
+retained destinations would each require separate evidence.
+
 ## Reproduce the comparison
 
 Run the Python block below from the Stage 28 checkout or a descendant, using
 the repository's locked environment. Pass the production data directory as
 the sole argument. The Stage 28 reader verifies the detached inventory,
 member hashes, schemas, run identity and registered product roster.
+
+```sh
+sed -n '/^```python$/,/^```$/{ /^```/d; p; }' specs/findings/acs-migration-secondary-panel.md |
+  POLARS_MAX_THREADS=2 uv run --offline --locked python - /Users/lowell/Projects/embedding-data/data
+```
 
 ```python
 import sys
