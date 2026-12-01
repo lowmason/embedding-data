@@ -117,6 +117,7 @@ def _unique_keys(pairs: list) -> dict:
 def _read_inventory(source: EvidenceSource, pin: str) -> dict:
     try:
         with source.open_member('outputs.json') as stream:
+            stream.seek(0)
             encoded = stream.read()
     except (OSError, KeyError) as exc:
         raise StaffingRefused('inventory_pin') from exc

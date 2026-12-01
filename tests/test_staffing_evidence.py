@@ -27,7 +27,8 @@ def record(data):
 
 
 class TrackedSource:
-    def __init__(self, data):
+    def __init__(self, data, inventory_offset=0):
+        self.inventory_offset = inventory_offset
         self.source = FixtureSource(data)
         self.opened = []
         self.streams = []
@@ -35,6 +36,8 @@ class TrackedSource:
     def open_member(self, name):
         self.opened.append(name)
         stream = self.source.open_member(name)
+        if name == 'outputs.json':
+            stream.seek(self.inventory_offset)
         self.streams.append(stream)
         return stream
 
@@ -157,3 +160,22 @@ def test_authenticated_fixture_yields_verified_bytes(bundle):
             assert evidence.receipt.members[name].size == len(data[name])
             assert evidence.receipt.members[name].sha256 == digest(data[name])
     assert all(stream.closed for stream in source.streams)
+
+
+def test_prepositioned_inventory_verifies_from_start(bundle):
+    data, request = bundle
+    source = TrackedSource(data, inventory_offset=1)
+    approval = FixtureApproval(request)
+    with open_staffing_evidence(request, approval, source, lambda _: None) as opened:
+        assert opened.receipt.request == request
+
+
+def test_prepositioned_inventory_refuses_suffix_only_pin(bundle):
+    data, request = bundle
+    data['outputs.json'] = b'x' + data['outputs.json']
+    source = TrackedSource(data, inventory_offset=1)
+    with pytest.raises(StaffingRefused) as exc:
+        with open_staffing_evidence(request, FixtureApproval(request), source, lambda _: None):
+            pytest.fail('accepted a suffix-only pin')
+    assert exc.value.reason == 'inventory_pin'
+    assert source.opened == ['outputs.json']
