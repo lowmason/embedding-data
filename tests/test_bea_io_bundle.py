@@ -442,3 +442,105 @@ def test_build_refuses_unsafe_run_ids_before_staging(run_id, source):
         bundle.run_directory(source.data, run_id)
     with pytest.raises(ValueError, match='unsafe run ID'):
         source.build(run_id)
+
+
+@pytest.mark.parametrize('execution', [
+    None,
+    {},
+    {'commit': 'a' * 40, 'dirty': False, 'created_at': '2025-11-16T10:00:00',
+     'extra': True},
+    {'commit': 'b' * 40, 'dirty': 0, 'created_at': '2025-11-16T10:00:00+00:00'},
+    {'commit': 'deadbee', 'dirty': False, 'created_at': '2025-11-16T10:00:00+00:00'},
+    {'commit': 'z' * 40, 'dirty': False, 'created_at': '2025-11-16T10:00:00+00:00'},
+    {'commit': 'a' * 40, 'dirty': False, 'created_at': '2025-11-16T10:00:00'},
+    {'commit': 'a' * 40, 'dirty': False, 'created_at': '2025-02-30T10:00:00+00:00'},
+    {'commit': 'a' * 40, 'dirty': False, 'created_at': 72},
+])
+def test_verify_refuses_invalid_execution(execution, built, source, tmp_path):
+    directory = tmp_path / 'first'
+    shutil.copytree(built['directory'], directory)
+    inputs_file = directory / 'inputs.json'
+    inputs = json.loads(inputs_file.read_text())
+    inputs['execution'] = execution
+    target_io.write_json(inputs_file, inputs)
+    with pytest.raises(ValueError, match='recorded execution'):
+        bundle.verify_bundle(directory, source.data, expected_outputs_sha256=_repin(directory))
+
+
+def test_verify_preserves_valid_historical_execution(built, source, tmp_path):
+    directory = tmp_path / 'first'
+    shutil.copytree(built['directory'], directory)
+    inputs_file = directory / 'inputs.json'
+    inputs = json.loads(inputs_file.read_text())
+    inputs['execution'] = {
+        'commit': '0123456789abcdef' * 2 + '01234567',
+        'dirty': True,
+        'created_at': '2024-09-01T08:59:12.345678-04:00',
+    }
+    target_io.write_json(inputs_file, inputs)
+    before = inputs_file.read_bytes()
+    result = bundle.verify_bundle(
+        directory, source.data, expected_outputs_sha256=_repin(directory),
+    )
+    assert result['run_id'] == 'first'
+    assert inputs_file.read_bytes() == before
+
+
+@pytest.mark.parametrize('point', [
+    'write_failure', 'before_inventory', 'after_inventory', 'before_publication',
+])
+def test_build_preserves_a_replacement_staging_directory(point, source, monkeypatch):
+    final = bundle.run_directory(source.data, f'replaced_{point}')
+    stage = final.with_suffix('.part')
+    parked = final.with_suffix('.parked')
+    write_json = target_io.write_json
+    hash_file = manifest.sha256_file
+
+    def replace_staging():
+        stage.rename(parked)
+        stage.mkdir()
+        (stage / 'replacement').write_bytes(b'someone else')
+
+    def interrupted_write(file, value):
+        write_json(file, value)
+        if ((point == 'after_inventory' and file == stage / 'outputs.json')
+                or (point in {'before_inventory', 'write_failure'}
+                    and file == stage / 'report.json')):
+            replace_staging()
+            if point == 'write_failure':
+                raise OSError('injected after replacement')
+
+    def interrupted_hash(file):
+        digest = hash_file(file)
+        if point == 'before_publication' and file == stage / 'outputs.json':
+            replace_staging()
+        return digest
+
+    monkeypatch.setattr(target_io, 'write_json', interrupted_write)
+    monkeypatch.setattr(manifest, 'sha256_file', interrupted_hash)
+    error = OSError if point == 'write_failure' else ValueError
+    reason = 'injected after replacement' if point == 'write_failure' else 'staging directory'
+    with pytest.raises(error, match=reason):
+        source.build(final.name)
+    assert (stage / 'replacement').read_bytes() == b'someone else'
+    assert (parked / 'report.json').is_file()
+    assert not final.exists()
+
+
+def test_verify_decodes_the_authenticated_inventory_without_reopening(built, source, monkeypatch):
+    directory = Path(built['directory'])
+    outputs = directory / 'outputs.json'
+    original = Path.open
+    opened = []
+
+    def checked_open(path, *args, **kwargs):
+        if path == outputs:
+            opened.append(path)
+            assert len(opened) == 1, 'inventory was reopened after authentication'
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', checked_open)
+    result = bundle.verify_bundle(directory, source.data,
+                                  expected_outputs_sha256=built['outputs_sha256'])
+    assert result['run_id'] == 'first'
+    assert opened == [outputs]

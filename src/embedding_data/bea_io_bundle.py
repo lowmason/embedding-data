@@ -2,11 +2,14 @@
 
 import json
 import platform
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from importlib.metadata import distributions
 from pathlib import Path
 
@@ -67,6 +70,7 @@ INPUT_FIELDS = {
     'run_id', 'contracts', 'codes', 'raw', 'snapshot', 'layout', 'rules', 'software',
     'execution',
 }
+GIT_COMMIT = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?')
 RULES = {
     'estimand': (
         'Input share divides the Use cell by the published industry intermediate total, and '
@@ -171,10 +175,12 @@ def _reject_constant(name: str) -> None:
     raise ValueError('non-finite JSON number')
 
 
-def _read_object(file: Path) -> tuple[dict, str]:
-    if not file.is_file():
-        raise ValueError(f'{file.name}: bundle JSON file is missing')
-    body = file.read_bytes().decode('utf-8')
+def _read_object(file: Path, contents: bytes | None = None) -> tuple[dict, str]:
+    if contents is None:
+        if not file.is_file():
+            raise ValueError(f'{file.name}: bundle JSON file is missing')
+        contents = file.read_bytes()
+    body = contents.decode('utf-8')
     try:
         value = json.loads(body, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except json.JSONDecodeError:
@@ -196,9 +202,9 @@ def _require_file_set(directory: Path) -> None:
         raise ValueError('bundle file set differs')
 
 
-def _read_inventory(directory: Path, outputs_file: Path) -> None:
+def _read_inventory(directory: Path, outputs_file: Path, contents: bytes | None = None) -> None:
     _require_file_set(directory)
-    inventory, body = _read_object(outputs_file)
+    inventory, body = _read_object(outputs_file, contents)
     if any(not isinstance(record, dict) for record in inventory.values()):
         raise ValueError('output inventory records are malformed')
     target_io.verify_inventory(directory, inventory, set(FILES))
@@ -267,6 +273,21 @@ def _inputs(
     }
 
 
+def _directory_identity(directory: Path) -> tuple[int, int] | None:
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _require_owned_stage(staging: Path, identity: tuple[int, int]) -> None:
+    if _directory_identity(staging) != identity:
+        raise ValueError('staging directory changed')
+
+
 def build(
     data_dir: Path, run_id: str, *, codes_run: str, codes_outputs_sha256: str, snapshot: date,
     layout: Layout | None = None,
@@ -274,6 +295,9 @@ def build(
     '''Publish a new run after all checks and return its detached inventory pin.'''
     data_dir = Path(data_dir)
     final, staging = target_io.stage(run_directory(data_dir, run_id).parent, run_id, data_dir)
+    identity = _directory_identity(staging)
+    if identity is None:
+        raise ValueError('staging directory changed')
     try:
         software = freeze_software()
         layout = bea_io_layout.load_layout() if layout is None else layout
@@ -292,19 +316,38 @@ def build(
         if bea_io_raw.citations(data_dir, current_files) != raw:
             raise ValueError('cited raw provenance changed before publication')
 
+        _require_owned_stage(staging, identity)
         outputs_file = staging / 'outputs.json'
         target_io.write_json(outputs_file, target_io.inventory(staging, list(FILES)))
+        _require_owned_stage(staging, identity)
         _require_file_set(staging)
         safe_path(final, data_dir)
         if occupied(final):
             raise ValueError('final run name already exists')
         pin = manifest.sha256_file(outputs_file)
+        _require_owned_stage(staging, identity)
         staging.rename(final)
         return {'run_id': run_id, 'directory': str(final), 'outputs_sha256': pin}
     finally:
-        if staging.exists():
+        if _directory_identity(staging) == identity:
             safe_path(staging, data_dir)
             shutil.rmtree(staging)
+
+
+def _validate_execution(execution: object) -> None:
+    if not isinstance(execution, dict) or set(execution) != {'commit', 'dirty', 'created_at'}:
+        raise ValueError('recorded execution is malformed')
+    commit = execution['commit']
+    if not isinstance(commit, str) or GIT_COMMIT.fullmatch(commit) is None:
+        raise ValueError('recorded execution commit is malformed')
+    if not isinstance(execution['dirty'], bool):
+        raise ValueError('recorded execution dirty status is malformed')
+    try:
+        created_at = datetime.fromisoformat(execution['created_at'])
+    except (TypeError, ValueError):
+        raise ValueError('recorded execution creation timestamp is malformed') from None
+    if created_at.utcoffset() is None:
+        raise ValueError('recorded execution creation timestamp has no time zone')
 
 
 def _recorded(inputs: dict) -> tuple[str, str, date]:
@@ -323,6 +366,7 @@ def _recorded(inputs: dict) -> tuple[str, str, date]:
         for record in inputs['raw']
     ):
         raise ValueError('recorded raw citations are malformed')
+    _validate_execution(inputs['execution'])
     return codes_run, codes_pin, snapshot
 
 
@@ -337,9 +381,12 @@ def verify_bundle(
     if not isinstance(expected_outputs_sha256, str) or not PIN.fullmatch(expected_outputs_sha256):
         raise ValueError('invalid detached checksum')
     outputs_file = target_io.relative_file(directory, 'outputs.json')
-    if not outputs_file.is_file() or manifest.sha256_file(outputs_file) != expected_outputs_sha256:
+    if not outputs_file.is_file():
         raise ValueError('detached inventory checksum differs')
-    _read_inventory(directory, outputs_file)
+    contents = outputs_file.read_bytes()
+    if sha256(contents).hexdigest() != expected_outputs_sha256:
+        raise ValueError('detached inventory checksum differs')
+    _read_inventory(directory, outputs_file, contents)
     inputs = _read_json(directory / 'inputs.json')
     report = _read_json(directory / 'report.json')
     if inputs.get('run_id') != directory.name or not RUN_ID.fullmatch(directory.name):
