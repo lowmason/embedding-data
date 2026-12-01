@@ -572,6 +572,10 @@ number of headline earners for each category. *(owner, plan 17, 2026-11-22)*
 The [V9 TRI decision](findings/v9-tri-minimum-counts.md) sets it for the TRI parent-link
 family. That family is no longer among the families whose minimum stays open.
 *(owner, plan 20, 2026-11-23)*
+The owner adopted a minimum of 32 contributing records for the ACS commuting-flow
+family on 2026-11-30. The headline gate is `n_unweighted ≥ 32` for both measures
+in the strict observed 2023–2024 products.
+[Stage 28 ACS decision](naics-evaluation-data-stage-28-findings.md#1-decision)
 
 **R7.4** Outputs are Parquet. Pairwise families share one long schema —
 `source`, `family`, `unit_a_type`, `unit_a`, `unit_b_type`, `unit_b`, `measure`,
@@ -683,6 +687,9 @@ bullet here.
   wage microdata after their first full build. *(owner, plan 17, 2026-11-22)*
   The [V9 TRI decision](findings/v9-tri-minimum-counts.md) covers the TRI parent-link family
   after its first full build. *(owner, plan 20, 2026-11-23)*
+  For the ACS commuting-flow family, the owner adopted a headline minimum of 32
+  contributing records in the strict observed 2023–2024 products on 2026-11-30.
+  [Stage 28 ACS decision](naics-evaluation-data-stage-28-findings.md#1-decision)
 - **V10 — totals reproduction**. Compare ITA rows per year with OSHA's published
   submission counts, ACS pooled employment by state with published ACS
   estimates, and CPS monthly employment with BLS levels. CPS totals use
