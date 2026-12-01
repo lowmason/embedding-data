@@ -53,7 +53,7 @@ qualification review only. [Stage 28 finding][stage28] ·
 
 | Required item | Status and evidence needed |
 | --- | --- |
-| Workplace-by-industry development outcome | No authorized snapshot or immutable digest was identified in the reviewed sources. The QCEW evidence in the embedder receipts concerns disclosed national private-sector establishment, employment and wage statistics and a year-ahead outcome over 2022–2025. It does not supply the requested native workplace-PUMA-by-industry outcome or comparable population. The owner still needs to accept a source with documented industry meaning and granularity, unit of observation, worker or establishment population, dates, native workplace footprint, exclusions, upstream derivations and evidence of independence. [QCEW receipt][qcew] · [Consumer development contract][arms] |
+| Workplace-by-industry development outcome | The consumer owner has yet to accept a workplace-by-industry development outcome. The QCEW evidence in the embedder receipts concerns disclosed national private-sector establishment, employment and wage statistics and a year-ahead outcome over 2022–2025. That national series leaves workplace geography and population comparability open. The [public county feasibility check](#public-county-qcew-feasibility) measures a separate 2024 source. The owner still needs to accept a source with documented industry meaning and granularity, unit of observation, worker or establishment population, dates, native workplace footprint, exclusions, upstream derivations and evidence of independence. [QCEW receipt][qcew] · [Consumer development contract][arms] |
 | Place covariates and derived features | No authorized independent place-feature snapshot, release, input digest or feature recipe was identified. Before approval, document meanings, source populations, dates, native place keys, exclusion rules, transformations and any upstream ACS or ITA area-mix derivations for every covariate and interaction in both arms. Earlier releases and alternate products also need overlap review. [Consumer development contract][arms] |
 | Matched fit and output contract | The design uses a shared development population and vocabulary, category effects, and fixed place features interacted with pinned nonterminal NAICS hierarchy indicators. The candidate adds interactions with its frozen code vectors. Both arms need the same training objective and predeclared regularization and validation procedure. Neither arm has a reviewed immutable manifest specifying the actual hierarchy levels and encodings, model code and configuration, fitting and validation partitions, transformations, checkpoints and hashes, prior selection evidence, or finite per-key score output and precision. [Consumer development contract][arms] |
 
@@ -131,6 +131,66 @@ A county, MSA, residence PUMA, migration role or another vintage needs
 separately approved geographic mapping with documented uncertainty.
 [Workplace mapping rules][mapping] · [Stage 9 registry contract][units]
 
+## Public county QCEW feasibility
+
+The 2024 annual QCEW private payroll job records give complete geographic
+alignment and sparse employment coverage for the four documented category
+equivalents above. The IPUMS composition workbook maps 3,144 whole 2022
+counties or equivalents to all 1,004 native 2020 workplace PUMAs in the 50
+states and DC. The 2024 QCEW all-industry county slice matches 3,143 reporting
+areas after counting the combined Maui and Kalawao area once. Both counties
+belong to workplace PUMA `15/00100`. All nine Connecticut planning regions
+match. The check uses whole-area sums and excludes unknown-county records.
+Wired telecommunications alone has 43,530 disclosed private jobs reported with
+an unknown county, 9.7% of its published national private count.
+[IPUMS workplace PUMA definitions][qcew-puma] ·
+[BLS Connecticut geography][qcew-ct] · [BLS Hawaii reporting][qcew-hi] ·
+[BLS area codes][qcew-areas]
+
+The industry slices use 2024 annual-average employment, private ownership
+(`5`), all establishment sizes (`0`), and six-digit county detail (`78`).
+A complete PUMA-industry count requires a row with disclosed
+`annual_avg_emplvl` for every component reporting area. BLS marks suppressed
+rows `N` and zero-fills their withheld employment field. The main check treats
+both suppressed counts and absent county-industry rows as unavailable.
+[BLS annual file layout][qcew-layout] · [BLS disclosure rules][qcew-disclosure]
+
+| Census IND / NAICS 2022 | Industry | PUMAs with all component rows present | PUMAs with all component counts disclosed | PUMAs with positive disclosed employment under the absent-row sensitivity |
+| --- | --- | ---: | ---: | ---: |
+| `6680 / 517111` | Wired Telecommunications Carriers | 726 | 244 | 252 |
+| `8780 / 811192` | Car Washes | 640 | 386 | 423 |
+| `8970 / 812111` | Barber Shops | 468 | 251 | 272 |
+| `8980 / 812112` | Beauty Salons | 706 | 464 | 497 |
+| **At least two categories** | | **691** | **412** | **438** |
+
+Of 1,004 workplace PUMAs, 691 (68.8%) have every required county row for at
+least two categories before filtering on disclosure. Suppression removes 279
+of those PUMAs, leaving 412 (41.0%) with complete counts for at least two
+categories. The sensitivity lets absent county rows contribute zero, requires
+positive disclosed employment, and still excludes a category wherever a
+component county has a suppressed count. It reaches 438 PUMAs (43.6%).
+Independent Python and SQL counts reproduced the results from the public
+files.
+
+These four mappings yield limited direct development support. QCEW measures
+covered private payroll jobs at establishments. The consumer uses the strict
+at-work civilian population described above. The consumer owner still needs
+to accept the outcome population, independent covariates and mapping evidence.
+Plan 30 Tasks 5–9 remain pending. The consumer measures its 904-PUMA
+mapped-pair and resolved-pair floors during authorized preflight.
+[Consumer development contract][arms] · [Consumer coverage and opening][opening]
+
+The following SHA-256 values pin the public inputs for this check.
+
+| Public input | SHA-256 |
+| --- | --- |
+| [IPUMS 2020 workplace PUMA composition by 2022 county][qcew-county-map] | `bd42f18ee36a10d91404be78106e60c613b6ec8ce53e9bc5860753af497ffadf` |
+| [2024 all-industry slice][qcew-10] | `e73da8f6b2b415180b1910351327faa51183589021357535fd880f8761e12a12` |
+| [2024 NAICS 517111 slice][qcew-517111] | `72d7dee987e626726d347b9a9a2afbb8b5164d141e23e47f4c2508fcab89b1c0` |
+| [2024 NAICS 811192 slice][qcew-811192] | `3a06e2daa1737ece3294ad295e0b04f8718603f4c99fd3e5c74045494e2a2cdf` |
+| [2024 NAICS 812111 slice][qcew-812111] | `7b8d1527be8f81852cfc0aaefcc0356f3a6bc1af7c2273a51ecc2926ca38e7ce` |
+| [2024 NAICS 812112 slice][qcew-812112] | `5ebd2ac95ed0f0cfc284d10ed3157b65cb8f3c058c5de0b2afbfe126bc773fd7` |
+
 ## Remaining decisions
 
 1. The consumer owner needs to accept an authorized outcome and place
@@ -173,6 +233,18 @@ separately approved geographic mapping with documented uncertainty.
 [texts]: https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/specs/findings/supervision-target-and-text.md
 [summaries]: https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/specs/completed/window-fitting-summaries.md
 [export]: https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/src/naics_embedder/panels/text_only.py
+[qcew-puma]: https://usa.ipums.org/usa/volii/20pwpuma.shtml
+[qcew-county-map]: https://usa.ipums.org/usa/resources/volii/county_migpuma_pwpuma_2022.xls
+[qcew-ct]: https://www.bls.gov/cew/classifications/areas/new-2024-connecticut-counties.htm
+[qcew-hi]: https://www.bls.gov/regions/west/news-release/2025/countyemploymentandwages_hawaii_20250617.htm
+[qcew-areas]: https://www.bls.gov/cew/classifications/areas/qcew-area-titles.htm
+[qcew-layout]: https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm
+[qcew-disclosure]: https://www.bls.gov/cew/questions-and-answers.htm
+[qcew-10]: https://data.bls.gov/cew/data/api/2024/a/industry/10.csv
+[qcew-517111]: https://data.bls.gov/cew/data/api/2024/a/industry/517111.csv
+[qcew-811192]: https://data.bls.gov/cew/data/api/2024/a/industry/811192.csv
+[qcew-812111]: https://data.bls.gov/cew/data/api/2024/a/industry/812111.csv
+[qcew-812112]: https://data.bls.gov/cew/data/api/2024/a/industry/812112.csv
 [qcew]: https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/specs/findings/regressor-panel-splits.md
 [relatedness]: https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/specs/completed/relatedness-artifact.md#41-families-and-roles
 [minilm]: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/README.md
