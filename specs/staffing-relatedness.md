@@ -69,6 +69,8 @@ cells and their derivatives, and any feature, calibration, or tuning inputs.
 Give the readout, reference, mapping and any fitted components immutable
 identities. If any of these are unavailable, keep the panel sealed.
 
+On 2026-12-01, the owner left independent fit evidence approval pending.
+
 ## Typed mappings and eligible industries
 
 Freeze a versioned mapping keyed by `(unit_type, unit)` in both roles
