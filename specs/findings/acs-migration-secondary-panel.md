@@ -76,13 +76,16 @@ retained destinations would each require separate evidence.
 
 ## Reproduce the comparison
 
-Run the Python block below from the Stage 28 checkout or a descendant, using
-the repository's locked environment. Pass the production data directory as
-the sole argument. The Stage 28 reader verifies the detached inventory,
-member hashes, schemas, run identity and registered product roster.
+Run from the repository root at comparison commit `9719156`, or on the
+adoption branch with the same Stage 28 reader. The command extracts the
+measured query from that commit and passes the production data directory as
+its sole argument. The locked reader verifies the detached inventory, member
+hashes, schemas, run identity and registered product roster.
 
-```sh
-sed -n '/^```python$/,/^```$/{ /^```/d; p; }' specs/findings/acs-migration-secondary-panel.md |
+```bash
+set -o pipefail
+git show 9719156:specs/findings/acs-migration-secondary-panel.md |
+  sed -n '/^```python$/,/^```$/{ /^```/d; p; }' |
   POLARS_MAX_THREADS=2 uv run --offline --locked python - /Users/lowell/Projects/embedding-data/data
 ```
 
