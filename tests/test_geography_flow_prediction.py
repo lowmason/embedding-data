@@ -289,3 +289,70 @@ def test_each_frozen_gravity_coefficient_is_finite(package, parameter):
     with pytest.raises(FlowRefused, match='^prediction_parameters$'):
         load_predictors(change_envelope(package, lambda data: data.update(
             {parameter: 'overflow-float'})))
+
+
+def test_prediction_reads_literal_authenticated_root(tmp_path):
+    literal = tmp_path / 'package[12]'
+    package = write_predictors(literal)
+    sibling = write_predictors(tmp_path / 'package1')
+    change_rows(sibling, 'features', lambda rows: rows[-1].update(vector=None))
+    actual = load_predictors(package).predict_origin(origin('01'))
+    assert tuple(actual.candidate.values()) == pytest.approx((1/7, 2/7, 4/7))
+
+
+def test_evidence_reads_literal_authenticated_root(tmp_path):
+    from geography_flow_fixtures import write_evidence
+
+    from embedding_data.acs_target_contract import STAT_KEY_COLUMNS
+    from embedding_data.geography_flow_evidence import (
+        authenticate_evidence,
+        read_panel,
+        read_replicates,
+    )
+
+    source = write_evidence(tmp_path / 'bundle')
+    literal = tmp_path / 'bundle[12]'
+    source.data_root.rename(literal)
+    sibling = write_evidence(tmp_path / 'bundle1')
+    directory = sibling.data_root / 'derived/acs/targets' / sibling.run_id
+    for path in directory.glob('*.parquet'):
+        path.write_bytes(b'not the authenticated evidence member')
+    evidence = authenticate_evidence(replace(source, data_root=literal))
+    cells = read_panel(evidence).cells
+    assert cells.height == 3
+    replicates = read_replicates(evidence, cells.select(STAT_KEY_COLUMNS))
+    assert replicates.height == 240
+
+
+def test_feature_ids_are_scoped_to_the_ordered_role(package):
+    def remap(rows):
+        for row in rows:
+            if row['state_fips'] == '01':
+                row['feature_id'] = 'shared'
+    package = change_rows(package, 'endpoint_map', remap)
+    def keep_only_workplace(rows):
+        remap(rows)
+        rows.pop(0)
+    package = change_rows(package, 'features', keep_only_workplace)
+    predictors = load_predictors(package)
+    assert predictors.endpoint_disposition(origin('01'), 'origin') == ('missing', 'missing')
+    assert predictors.endpoint_disposition(workplace('01'), 'workplace') == (None, None)
+    missing = predictors.predict_origin(origin('01'))
+    assert missing.candidate is missing.reference is None
+    other = predictors.predict_origin(origin('02'))
+    assert tuple(other.candidate.values()) == pytest.approx((4/7, 1/7, 2/7))
+
+
+@pytest.mark.parametrize(('latitude', 'lon_a', 'lon_b'), [
+    (42., 180., -180.), (90., 123., -47.), (-90., -15., 92.),
+], ids=['antimeridian', 'north-pole', 'south-pole'])
+def test_equivalent_coordinates_have_zero_distance(package, latitude, lon_a, lon_b):
+    def place_endpoints(rows):
+        for row in rows:
+            row.update(latitude_deg=latitude, longitude_deg=lon_a)
+        rows[3].update(longitude_deg=lon_b)
+    package = change_rows(package, 'features', place_endpoints)
+    package = change_envelope(package, lambda data: data.update(alpha=1e20))
+    result = load_predictors(package).predict_origin(origin('01'))
+    assert tuple(result.reference.values()) == (1/3, 1/3, 1/3)
+    assert tuple(result.candidate.values()) == pytest.approx((1/7, 2/7, 4/7))

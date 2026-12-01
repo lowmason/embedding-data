@@ -204,11 +204,11 @@ class PublishedPanel:
 
 def _check_table(evidence, name, reported):
     member = name + '.parquet'
-    path = evidence.files.paths[member]
+    table = _scan(evidence, name)
     schema = TABLE_SCHEMAS[name]
-    if list(pl.read_parquet_schema(path).items()) != list(schema.items()):
+    if list(table.collect_schema().items()) != list(schema.items()):
         raise FlowRefused('report_identity')
-    rows = pl.scan_parquet(path).select(pl.len()).collect().item()
+    rows = table.select(pl.len()).collect().item()
     for metadata in (reported, evidence.files.records[member]):
         if (not isinstance(metadata, dict) or not _nonnegative_integer(metadata.get('rows'))
                 or metadata['rows'] != rows or metadata.get('columns') != list(schema)
@@ -243,7 +243,7 @@ def _reported_target_count(evidence):
 
 
 def _scan(evidence, name):
-    return pl.scan_parquet(evidence.files.paths[name + '.parquet'])
+    return pl.scan_parquet(evidence.files.paths[name + '.parquet'], glob=False)
 
 
 def _observed_support(evidence, reported_count):
@@ -360,11 +360,10 @@ def read_panel(evidence: AuthenticatedEvidence) -> PublishedPanel:
 def read_replicates(evidence: AuthenticatedEvidence, score_keys: pl.DataFrame) -> pl.DataFrame:
     '''Retain every replicate row for the scored keys, including evidence of conflicts.'''
     evidence.files.recheck()
-    member = 'replicate_estimates.parquet'
-    if list(pl.read_parquet_schema(evidence.files.paths[member]).items()) != list(
-            REPLICATE_SCHEMA.items()):
+    table = _scan(evidence, 'replicate_estimates')
+    if list(table.collect_schema().items()) != list(REPLICATE_SCHEMA.items()):
         raise FlowRefused('report_identity')
-    projected = (_scan(evidence, 'replicate_estimates').filter(**SCOPE, measure='forward_share')
+    projected = (table.filter(**SCOPE, measure='forward_share')
                  .select(*STAT_KEY_COLUMNS, 'product_id', 'replicate', 'estimate', 'status',
                          'reason').join(score_keys.lazy().select(STAT_KEY_COLUMNS),
                                         on=STAT_KEY_COLUMNS, how='semi').collect())

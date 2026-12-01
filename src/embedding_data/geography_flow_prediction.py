@@ -104,7 +104,7 @@ def _parameters(envelope):
 
 def _table(files, name, schema, reason):
     try:
-        frame = pl.read_parquet(files.paths[name])
+        frame = pl.read_parquet(files.paths[name], glob=False)
     except (OSError, pl.exceptions.PolarsError):
         raise FlowRefused(reason) from None
     if dict(frame.schema) != schema:
@@ -139,13 +139,19 @@ def _feature(row, dimension):
             or (jobs is not None and (not _finite(jobs) or jobs < 0))
             or invalid_vector):
         raise FlowRefused('prediction_features')
-    point = None if lat is None or lon is None else (math.radians(lat), math.radians(lon))
+    point = None
+    if lat is not None and lon is not None:
+        # Longitudes at either pole and the two date-line labels denote identical locations.
+        if abs(lat) == 90.:
+            lon = 0.
+        elif lon == 180.:
+            lon = -180.
+        point = (math.radians(lat), math.radians(lon))
     return _Feature(point, jobs, None if vector is None or None in vector else tuple(vector))
 
 
 def _mapping(files, matrix):
     records, counts = {}, Counter()
-    ids = set()
     for row in _table(files, 'features.parquet', FEATURE_SCHEMA, 'prediction_features'):
         role, ident = row['role'], row['feature_id']
         key = _endpoint(row, role, 'prediction_mapping')
@@ -153,7 +159,6 @@ def _mapping(files, matrix):
             raise FlowRefused('prediction_mapping')
         size = len(matrix) if role == 'origin' else len(matrix[0])
         records[role, ident] = (key, _feature(row, size))
-        ids.add(ident)
         counts[role, key] += 1
 
     mapping = {}
@@ -169,8 +174,6 @@ def _mapping(files, matrix):
             continue
         record = records.get((role, ident))
         if record is None:
-            if ident in ids:
-                raise FlowRefused('prediction_mapping')
             mapping[role, key] = 'missing'
         else:
             actual_key, feature = record
