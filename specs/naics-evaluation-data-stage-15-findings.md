@@ -1,11 +1,55 @@
 # NAICS evaluation data — Stage 15 findings: BEA input-output tables
 
 Task 5 passed on December 1, 2026, after the owner adopted decision D2 in
-[plan 22](plans/22-bea-input-output-tables.md). The evidence for O9 and O10
-awaits a first verified bundle.
+[plan 22](plans/22-bea-input-output-tables.md). The accepted bundle below supplies partial,
+non-headline evidence for O9 and O10.
 
 Stage 15 of `specs/naics-evaluation-data-roadmap.md` builds O9 and O10 from
 `specs/bea-input-output-tables.md` under `specs/plans/22-bea-input-output-tables.md`.
+
+## First verified bundle
+
+Run `stage15_bea_io_20261201_r1` uses the November 23, 2026 snapshot of the 2017 detail
+Use table before redefinitions at producer prices. Its detached `outputs.json` SHA-256 is
+`e2e439206066f77b5591ee2ba6c7413ffa731c3f351813daba34a135ff44c377`.
+The December 1 build from clean commit `3e4e534` took 4.93 seconds and used 804 KiB
+on disk (814,677 logical bytes). macOS denied the build timer's peak-memory reading.
+The post-build process list showed a separate pytest hook (98590, 98623–98625) and its
+ITA `--help` test (1837). No acquisition, other build or Stage 9 process appeared.
+
+The first `verify` matched the tables and failed at the report because Polars put
+the same rows in Parquet files with different row-group boundaries. Under decision D3,
+the repaired verifier authenticates the published bytes and compares the replayed
+tables and report. It passed against the original pin in 5.24 seconds (peak RSS
+1,652,572,160 bytes). The independent XML reconciler matched all three tables,
+the code and Use reports, and the table counts.
+
+The raw manifest matched its prebuild bytes, including its 1,552,347-byte
+pre-acquisition prefix. The append records are two BEA entries and eight existing
+CPS references. The raw audit found zero discrepancies. The pinned Stage 4
+inventory and all 14 artifacts verified. The existing BEA files matched the
+original detached pin.
+
+| Coverage | Measured in the bundle |
+| --- | --- |
+| Axes | 402 commodities, 402 industries, 20 final-demand columns, 3 value-added rows |
+| Nonzero flows | 49,411, including 7 negatives and 343 diagonal flows |
+| Other interior cells | 5,667 printed zeros and 106,526 blanks |
+| Products | 148,233 target rows, 406 BEA code rows, 5,365 totals rows |
+| Code-table flags | 267 expanded, 12 partial, 14 shared, 16 with no NAICS member, 4 one-to-many, 42 many-to-one, 7 many-to-many |
+| Total gaps | All 804 lines passed the hard bound. The largest absolute gap was $25m for commodity `333318`. The original-bound review retained `448000` ($20m in cells, $24m published). |
+
+### For the resume and O19
+
+Use the run ID, pin and snapshot above. `report.json` contains both share distributions
+and the code-table flag counts. The input share median is 0.14245% and its 95th percentile
+is 3.35730%. The customer share median is 0.05684% and its 95th percentile is 2.85222%.
+`bea_io_totals.parquet` holds the published denominators, margins, final demand and value
+added. BEA is one non-headline evidence family for O9 and O10. R8.4 excludes these tables
+from training, curriculum, hard-negative mining and model selection. Protocol VL6 calls
+the BEA tables “not built”. O19 carries the update.
+
+> BEA benchmark input-output accounts, 2017 detail Use table before redefinitions at producer prices, retrieved 2026-11-23. Values are BEA estimates for the whole U.S. economy in millions of dollars, as published, not counts of records. BEA codes follow NAICS 2017 and often stand for several NAICS industries. BEA publishes no standard errors or counts.
 
 ## November 23 preflight
 
@@ -100,7 +144,9 @@ The packaged layout has SHA-256
 An independent read of the workbook XML matched the strict reader on all 173,400
 value cells, including blank versus numeric form, and every one of the 483 NAICS
 memberships. The source dollar amounts and published intermediate totals supply the
-inputs to the future build.
+inputs to the verified build. The reader pairs its text pass with a typed numeric pass
+to keep the stored precision of numbers that the text rendering rounds. The two
+passes must agree on shape.
 
 | Check | Result for the pinned 2017 detail sheet |
 | --- | --- |
