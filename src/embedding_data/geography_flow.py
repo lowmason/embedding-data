@@ -250,6 +250,16 @@ def _panel_losses(panel, include_replicates):
     return [(reference / origin_count, candidate / origin_count) for reference, candidate in sums]
 
 
+def _paired_se(point_contrast, replicate_losses):
+    deviations = tuple(ref - cand - point_contrast for ref, cand in replicate_losses)
+    scale = max(map(abs, deviations))
+    if not scale:
+        return Fraction()
+    # Center before rounding and scale before squaring, so tiny sampling differences survive.
+    scaled = tuple(float(deviation / scale) for deviation in deviations)
+    return scale * Fraction(replicate_se(0.0, scaled))
+
+
 def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResult:
     '''Compare frozen predictions with the published shares on the same fixed panel.
 
@@ -261,18 +271,18 @@ def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResu
     reasons = _undefined_reasons(replicates)
     point, *replicate_losses = _panel_losses(panel, include_replicates=not reasons)
     reference, candidate = point
-    improvement = float(reference - candidate)
-    losses_pp = (float(100 * reference), float(100 * candidate), 100 * improvement)
+    improvement = reference - candidate
+    losses_pp = (float(100 * reference), float(100 * candidate), float(100 * improvement))
     if reasons:
         return ScoreResult(*losses_pp, None, None, 'inconclusive', reasons)
 
-    contrasts = tuple(float(ref - cand) for ref, cand in replicate_losses)
-    se = replicate_se(improvement, contrasts)
-    half_width = 1.96 * se
+    se = _paired_se(improvement, replicate_losses)
+    half_width = Fraction(1.96) * se
     lower, upper = improvement - half_width, improvement + half_width
     decision = 'inconclusive'
     if lower > 0:
         decision = 'candidate_better'
     elif upper < 0:
         decision = 'reference_better'
-    return ScoreResult(*losses_pp, 100 * se, (100 * lower, 100 * upper), decision, reasons)
+    interval_pp = float(100 * lower), float(100 * upper)
+    return ScoreResult(*losses_pp, float(100 * se), interval_pp, decision, reasons)

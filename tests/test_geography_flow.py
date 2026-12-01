@@ -552,3 +552,43 @@ def test_extreme_finite_replicates_preserve_the_paired_difference(scoring_panel,
     score = flow.score_panel(coverage, reps)
     expected_contrast = math.copysign(0.1875, estimate)
     assert score.se_pp == pytest.approx(200 * abs(expected_contrast - 0.125))
+
+
+def test_tiny_paired_deviations_can_change_the_decision(scoring_panel):
+    coverage, reps = scoring_panel
+    a = 2. ** -600
+    cell = coverage.score_cells.head(1).with_columns(
+        value=pl.lit(0.5), reference_share=pl.lit(a), candidate_share=pl.lit(2 * a))
+    score = flow.score_panel(replace(coverage, score_cells=cell),
+                             reps.head(80).with_columns(estimate=pl.lit(0.)))
+    assert score.improvement_pp == 100 * a
+    assert score.se_pp == 400 * a
+    assert score.interval_pp == pytest.approx((100 * a * (1 - 1.96 * 4),
+                                               100 * a * (1 + 1.96 * 4)), abs=0)
+    assert score.decision == 'inconclusive'
+
+
+def test_replicate_deviation_smaller_than_one_contrast_ulp(scoring_panel):
+    coverage, reps = scoring_panel
+    point = 0.0625
+    cell = coverage.score_cells.head(1).with_columns(
+        value=pl.lit(point), reference_share=pl.lit(point), candidate_share=pl.lit(0.8125))
+    reps = reps.head(80).with_columns(estimate=pl.lit(point))
+    score = flow.score_panel(replace(coverage, score_cells=cell),
+                             changed_row(reps, 79, estimate=math.nextafter(point, math.inf)))
+    assert score.improvement_pp == -75.
+    assert score.se_pp == pytest.approx(100 * math.sqrt(4 / 80) * 2. ** -55, abs=0)
+
+
+def test_subnormal_se_is_preserved_in_percentage_points(scoring_panel):
+    coverage, reps = scoring_panel
+    unit = math.ulp(0.)
+    cell = coverage.score_cells.head(1).with_columns(
+        value=pl.lit(0.), reference_share=pl.lit(0.), candidate_share=pl.lit(unit))
+    reps = reps.head(80).with_columns(estimate=pl.lit(0.))
+    score = flow.score_panel(replace(coverage, score_cells=cell),
+                             changed_row(reps, 0, estimate=unit))
+    assert score.improvement_pp == -100 * unit
+    assert score.se_pp == (200 * math.sqrt(4 / 80)) * unit
+    assert score.interval_pp == (-188 * unit, -12 * unit)
+    assert score.decision == 'reference_better'
