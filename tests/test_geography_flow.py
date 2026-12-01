@@ -613,3 +613,46 @@ def test_exact_decimal_interval_and_adjacent_points(scoring_panel, swap, step):
     assert score.interval_pp == ((-upper, -lower) if swap else (lower, upper))
     direction = 'reference_better' if swap else 'candidate_better'
     assert score.decision == (direction if step > 0 else 'inconclusive')
+
+
+def score_one_cell_origins(scoring_panel, points, perturbations, swap):
+    coverage, reps = scoring_panel
+    origins = pl.DataFrame({'origin_area_code': [f'{i:05d}' for i in range(1, len(points) + 1)],
+                            'value': points, 'perturbed': perturbations})
+    cells = (coverage.score_cells.head(1).drop('origin_area_code', 'value')
+             .join(origins, how='cross')
+             .with_columns(pl.concat_str(pl.lit('geography:2020:residence_puma:01'),
+                                         'origin_area_code').alias('unit_a'),
+                           reference_share=pl.lit(7 / 8 if swap else 1 / 8),
+                           candidate_share=pl.lit(1 / 8 if swap else 7 / 8)))
+    ids = reps.head(80).select('replicate', 'status', 'reason')
+    reps = (cells.select(*STAT_KEY_COLUMNS, 'product_id', 'value', 'perturbed')
+            .join(ids, how='cross')
+            .with_columns(pl.when(pl.col('replicate') <= 20).then('perturbed').otherwise('value')
+                          .alias('estimate')).drop('value', 'perturbed'))
+    return flow.score_panel(replace(coverage, score_cells=cells.drop('perturbed')), reps)
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['lower', 'upper'])
+@pytest.mark.parametrize('sign', [1, -1], ids=['clear', 'cross'])
+def test_origin_average_keeps_a_sub_ulp_endpoint(scoring_panel, swap, sign):
+    step = sign * 2. ** -53
+    points = [177 / 256 + step] + [177 / 256] * 15
+    perturbed = [152 / 256 + step] + [152 / 256] * 15
+    score = score_one_cell_origins(scoring_panel, points, perturbed, swap)
+    assert score.se_pp == 100 * 25 / 128
+    near = sign * 100 * 2. ** -56
+    assert score.interval_pp == ((-76.5625, -near) if swap else (near, 76.5625))
+    direction = 'reference_better' if swap else 'candidate_better'
+    assert score.decision == (direction if sign > 0 else 'inconclusive')
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['lower', 'upper'])
+def test_exact_nonbinary_origin_mean_touches_zero(scoring_panel, swap):
+    score = score_one_cell_origins(scoring_panel, [177 / 256, 0.5, 0.5],
+                                   [152 / 256, 0.5, 0.5], swap)
+    # Two origins contribute zero to the contrast, so both center and width are exactly 49/384.
+    far = 9_800 / 384
+    assert score.se_pp == 2_500 / 384
+    assert score.interval_pp == ((-far, 0.) if swap else (0., far))
+    assert score.decision == 'inconclusive'

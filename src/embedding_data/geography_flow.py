@@ -265,14 +265,15 @@ def _interval_pp(point, se):
         point_pp = float(100 * point)
         return point_pp, point_pp
     half_width = Fraction(49, 25) * se
-    # Round center and radius at the same binary64 precision, even for subnormal shares.
-    largest = max(abs(point), half_width)
-    exponent = largest.numerator.bit_length() - largest.denominator.bit_length()
+    # A center exactly equal to the working-precision radius is a touch. Keep the center
+    # and the decimal radius exact for every other endpoint, including nonbinary origin means.
+    exponent = half_width.numerator.bit_length() - half_width.denominator.bit_length()
     unit = Fraction(2) ** exponent
-    center, radius = float(point / unit), float(half_width / unit)
-    pp_per_unit = 100 * unit
-    lower = pp_per_unit * Fraction(center - radius)
-    upper = pp_per_unit * Fraction(center + radius)
+    rounded_width = unit * Fraction(float(half_width / unit))
+    if abs(point) == rounded_width:
+        half_width = rounded_width
+    lower = 100 * (point - half_width)
+    upper = 100 * (point + half_width)
     return float(lower), float(upper)
 
 
