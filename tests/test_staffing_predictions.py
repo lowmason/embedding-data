@@ -121,3 +121,17 @@ def test_share_tie_excludes_both_arms_and_score_tie_is_kept():
     ))
     assert result.exclusions['share_tied_pairs'] == 1
     assert [(p.candidate_order, p.reference_order) for p in result.pairs] == [(0, 1), (-1, 0)]
+
+
+def test_finite_scalar_scores_preserve_exact_order():
+    import numpy as np
+
+    panel, frozen = fixture_inputs([('A', 'x', .2), ('A', 'y', .1)])
+    large = 10**400
+    result = make_pairs(panel, replace(
+        frozen, candidate_scores={('A', 'x'): np.float64(.1), ('A', 'y'): np.float64(.2)},
+        reference_scores={('A', 'x'): large + 1, ('A', 'y'): large},
+    ))
+    pair, = result.pairs
+    assert (pair.candidate_order, pair.reference_order) == (-1, 1)
+    assert type(pair.candidate_order) is type(pair.reference_order) is int

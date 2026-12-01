@@ -85,9 +85,11 @@ def _resolve_units(panel, frozen):
 
 def _score(scores, key):
     value = scores.get(key)
-    if type(value) not in (float, int) or not math.isfinite(value):
-        raise StaffingRefused('score_integrity')
-    return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, float) and math.isfinite(value):
+        return float(value)
+    raise StaffingRefused('score_integrity')
 
 
 def _order(left, right):
