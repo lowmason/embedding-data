@@ -28,6 +28,7 @@ from embedding_data import (
 )
 from embedding_data.bea_io_layout import Layout
 from embedding_data.bea_io_selection import PIN, RUN_ID, SelectedCodes, select_codes
+from embedding_data.bea_io_verifier_compat import REPAIRED_BUNDLE_FILE
 from embedding_data.geography_references import occupied, safe_path
 from embedding_data.published_target_contract import write_published_targets
 from embedding_data.target_contract import TARGET_KEY_COLUMNS
@@ -40,10 +41,16 @@ CONTRACTS = {
     'targets': 'targets-published-v1',
     'layout': 'bea-io-layout-v1',
 }
+BUNDLE_SOURCE = 'src/embedding_data/bea_io_bundle.py'
+VERIFIER_COMPAT_SOURCE = 'src/embedding_data/bea_io_verifier_compat.py'
+LEGACY_BUNDLE_FILE = {
+    'sha256': '28e2f835f95190dcdc85e2ca34ff901180c842706823c35bcb75c1c443adf4e9',
+    'size': 20635,
+}
 SOFTWARE_FILES: tuple[str, ...] = (
     'pyproject.toml',
     'src/embedding_data/__init__.py',
-    'src/embedding_data/bea_io_bundle.py',
+    BUNDLE_SOURCE,
     'src/embedding_data/bea_io_code_table.py',
     'src/embedding_data/bea_io_layout.json',
     'src/embedding_data/bea_io_layout.py',
@@ -52,6 +59,7 @@ SOFTWARE_FILES: tuple[str, ...] = (
     'src/embedding_data/bea_io_selection.py',
     'src/embedding_data/bea_io_tables.py',
     'src/embedding_data/bea_io_targets.py',
+    VERIFIER_COMPAT_SOURCE,
     'src/embedding_data/geography_parsers.py',
     'src/embedding_data/geography_references.py',
     'src/embedding_data/ita_catalog.py',
@@ -126,6 +134,22 @@ def freeze_software() -> dict:
                                     for dist in distributions())),
         'uv_lock_sha256': manifest.sha256_file(SOFTWARE_ROOT / 'uv.lock'),
     }
+
+
+def _replay_software(recorded: object) -> dict:
+    '''Match the full software record, with one reviewed verifier replacement.'''
+    current = freeze_software()
+    frozen = _canonical(recorded)
+    if frozen == _canonical(current):
+        return current
+    files = current['files']
+    if files[BUNDLE_SOURCE] == REPAIRED_BUNDLE_FILE:
+        historical_files = files | {BUNDLE_SOURCE: LEGACY_BUNDLE_FILE}
+        del historical_files[VERIFIER_COMPAT_SOURCE]
+        historical = current | {'files': historical_files}
+        if frozen == _canonical(historical):
+            return historical
+    raise ValueError('executing software differs from the build')
 
 
 def ordered_equal(first: pl.LazyFrame, second: pl.LazyFrame) -> dict:
@@ -204,7 +228,7 @@ def _require_file_set(directory: Path) -> None:
         raise ValueError('bundle file set differs')
 
 
-def _read_inventory(directory: Path, outputs_file: Path, contents: bytes | None = None) -> None:
+def _read_inventory(directory: Path, outputs_file: Path, contents: bytes | None = None) -> dict:
     _require_file_set(directory)
     inventory, body = _read_object(outputs_file, contents)
     if any(not isinstance(record, dict) for record in inventory.values()):
@@ -214,6 +238,7 @@ def _read_inventory(directory: Path, outputs_file: Path, contents: bytes | None 
         raise ValueError('output inventory records differ')
     if body != _canonical(inventory):
         raise ValueError('outputs.json: not canonical JSON')
+    return inventory
 
 
 def _compute(
@@ -402,7 +427,7 @@ def verify_bundle(
     contents = outputs_file.read_bytes()
     if sha256(contents).hexdigest() != expected_outputs_sha256:
         raise ValueError('detached inventory checksum differs')
-    _read_inventory(directory, outputs_file, contents)
+    inventory = _read_inventory(directory, outputs_file, contents)
     inputs = _read_json(directory / 'inputs.json')
     report = _read_json(directory / 'report.json')
     if inputs.get('run_id') != directory.name or not RUN_ID.fullmatch(directory.name):
@@ -412,9 +437,7 @@ def verify_bundle(
     layout = bea_io_layout.load_layout() if layout is None else layout
     if _canonical(inputs.get('layout')) != _canonical(bea_io_layout.layout_json(layout)):
         raise ValueError('recorded layout differs from the supplied layout')
-    software = freeze_software()
-    if _canonical(inputs.get('software')) != _canonical(software):
-        raise ValueError('executing software differs from the build')
+    software = _replay_software(inputs.get('software'))
     codes_run, codes_pin, snapshot = _recorded(inputs)
     target_io.verify_raw(data_dir, inputs['raw'])
 
@@ -425,10 +448,14 @@ def verify_bundle(
         raw = bea_io_raw.citations(data_dir, files)
         rebuilt = _compute(scratch, files, selected, layout, snapshot)
         for name in TABLES:
-            published = pl.scan_parquet(directory / (name + '.parquet'))
-            replay = pl.scan_parquet(scratch / (name + '.parquet'))
+            filename = name + '.parquet'
+            published = pl.scan_parquet(directory / filename)
+            replay = pl.scan_parquet(scratch / filename)
             if not _same(ordered_equal(published, replay)):
                 raise ValueError(f'{name}: published table differs from the recomputation')
+            # The report describes the authenticated published encoding.
+            record = inventory[filename]
+            rebuilt['tables'][name].update(sha256=record['sha256'], size=record['size'])
         if _canonical(rebuilt) != _canonical(report):
             raise ValueError('published report differs from the recomputation')
         expected = _inputs(directory.name, selected, raw, snapshot, layout, software,

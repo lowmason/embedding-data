@@ -130,6 +130,80 @@ def test_verify_passes_then_refuses_a_changed_byte_report_or_pin(built, source, 
         bundle.verify_bundle(copy, source.data, expected_outputs_sha256=pin)
 
 
+@pytest.mark.parametrize('table', TABLES)
+def test_verify_accepts_same_rows_in_a_different_parquet_encoding(table, built, source, tmp_path):
+    directory = tmp_path / 'first'
+    shutil.copytree(built['directory'], directory)
+    parquet = directory / (table + '.parquet')
+    report_file = directory / 'report.json'
+    report = json.loads(report_file.read_text())
+    record = report['tables'][table]
+    original_hash = record['sha256']
+
+    pl.read_parquet(parquet).write_parquet(parquet, compression='uncompressed', row_group_size=1)
+    record.update(target_io.file_record(parquet))
+    assert record['sha256'] != original_hash
+    target_io.write_json(report_file, report)
+    pin = _repin(directory)
+
+    result = bundle.verify_bundle(directory, source.data, expected_outputs_sha256=pin)
+
+    assert result['outputs_sha256'] == pin
+    assert result['rows'][table] == record['rows']
+    assert manifest.sha256_file(parquet) == record['sha256']
+
+
+@pytest.mark.parametrize(('field', 'value'), [('sha256', '0' * 64), ('size', 1)])
+def test_verify_rejects_a_false_published_file_record(field, value, built, source, tmp_path):
+    directory = tmp_path / 'first'
+    shutil.copytree(built['directory'], directory)
+    report_file = directory / 'report.json'
+    report = json.loads(report_file.read_text())
+    report['tables'][TABLES[0]][field] = value
+    target_io.write_json(report_file, report)
+
+    with pytest.raises(ValueError, match='report differs'):
+        bundle.verify_bundle(directory, source.data, expected_outputs_sha256=_repin(directory))
+
+
+@pytest.mark.parametrize(
+    'change', ['known', 'old_verifier', 'other_file', 'dependency', 'current'],
+)
+def test_verify_only_allows_the_known_verifier_repair(
+    change, built, source, tmp_path, monkeypatch,
+):
+    directory = tmp_path / 'first'
+    shutil.copytree(built['directory'], directory)
+    inputs_file = directory / 'inputs.json'
+    inputs = json.loads(inputs_file.read_text())
+    files = inputs['software']['files']
+    bundle_source = 'src/embedding_data/bea_io_bundle.py'
+    files.pop('src/embedding_data/bea_io_verifier_compat.py', None)
+    files[bundle_source] = {
+        'sha256': '28e2f835f95190dcdc85e2ca34ff901180c842706823c35bcb75c1c443adf4e9',
+        'size': 20635,
+    }
+    if change == 'old_verifier':
+        files[bundle_source]['sha256'] = '0' * 64
+    if change == 'other_file':
+        files['uv.lock']['sha256'] = '0' * 64
+    if change == 'dependency':
+        inputs['software']['dependencies']['polars'] = 'changed'
+    if change == 'current':
+        current = bundle.freeze_software()
+        current['files'][bundle_source]['sha256'] = '0' * 64
+        monkeypatch.setattr(bundle, 'freeze_software', lambda: current)
+    target_io.write_json(inputs_file, inputs)
+    pin = _repin(directory)
+
+    if change == 'known':
+        assert bundle.verify_bundle(directory, source.data,
+                                    expected_outputs_sha256=pin)['outputs_sha256'] == pin
+    else:
+        with pytest.raises(ValueError, match='executing software differs'):
+            bundle.verify_bundle(directory, source.data, expected_outputs_sha256=pin)
+
+
 @pytest.mark.parametrize(('change', 'reason'), [
     ('raw_byte', 'raw file changed'),
     ('header_row', 'does not match its layout'),
