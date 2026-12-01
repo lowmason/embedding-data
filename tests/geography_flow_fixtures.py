@@ -1,6 +1,7 @@
 '''Synthetic Stage 9 aggregate files with independently supplied selection pins.'''
 
 import json
+import math
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from embedding_data.acs_target_contract import (
 )
 from embedding_data.acs_target_units import puma_unit
 from embedding_data.geography_flow_evidence import EvidenceSelection
+from embedding_data.geography_flow_prediction import PredictionSelection
 from embedding_data.manifest import sha256_file
 from embedding_data.target_contract import TARGET_SCHEMA
 
@@ -111,3 +113,77 @@ def write_evidence(root: Path) -> EvidenceSelection:
         'products': [{'product': asdict(PRODUCT), 'target_rows': 6}],
     })
     return repin_evidence(EvidenceSelection(root, FIXTURE_RUN, '', {}))
+
+
+NATIVE_SCHEMA = {
+    'unit_type': pl.String, 'state_fips': pl.String, 'area_code': pl.String,
+    'puma_vintage': pl.Int64,
+}
+PREDICTION_SCHEMAS = {
+    'frame.parquet': NATIVE_SCHEMA,
+    'endpoint_map.parquet': NATIVE_SCHEMA | {
+        'role': pl.String, 'feature_id': pl.String, 'unresolved_reason': pl.String,
+    },
+    'features.parquet': NATIVE_SCHEMA | {
+        'role': pl.String, 'feature_id': pl.String, 'latitude_deg': pl.Float64,
+        'longitude_deg': pl.Float64, 'jobs': pl.Float64, 'vector': pl.List(pl.Float64),
+    },
+}
+
+
+def repin_predictors(selection: PredictionSelection) -> PredictionSelection:
+    path = selection.root / 'package.json'
+    envelope = json.loads(path.read_bytes())
+    envelope['files'] = {
+        name: {'size': (selection.root / name).stat().st_size,
+               'sha256': sha256_file(selection.root / name)} for name in PREDICTION_SCHEMAS
+    }
+    target_io.write_json(path, envelope)
+    return replace(selection, package_sha256=sha256_file(path))
+
+
+def write_predictors(root: Path) -> PredictionSelection:
+    root = root.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    frame, maps, features = [], [], []
+    for role, state, vector in [
+        ('origin', '01', [1, 0]), ('origin', '02', [0, 1]),
+        ('workplace', '01', [0, math.log(4), 1]),
+        ('workplace', '02', [math.log(2), 0, 1]),
+        ('workplace', '04', [math.log(4), math.log(2), 1]),
+    ]:
+        native = {
+            'unit_type': 'residence_puma' if role == 'origin' else 'work_migration_puma',
+            'state_fips': state, 'area_code': '00001', 'puma_vintage': 2020,
+        }
+        record = native | {'role': role, 'feature_id': f'{role}-{state}'}
+        maps.append(record | {'unresolved_reason': None})
+        features.append(record | {
+            'latitude_deg': 0., 'longitude_deg': 0., 'jobs': 0. if role == 'workplace' else None,
+            'vector': list(map(float, vector)),
+        })
+        if role == 'workplace':
+            frame.append(native)
+    for (name, schema), rows in zip(PREDICTION_SCHEMAS.items(),
+                                    (frame[::-1], maps, features), strict=True):
+        pl.DataFrame(rows, schema=schema).write_parquet(root / name)
+    target_io.write_json(root / 'package.json', {
+        'schema_version': 'geography-flow-fixture-v1', 'package_id': 'fixture-predictions',
+        'package_version': '1', 'artifact_id': 'fixture-native-vectors', 'artifact_version': '1',
+        'artifact_sha256': 'a' * 64, 'feature_sources': ['synthetic role features'],
+        'training_lineage': 'synthetic vectors constructed independently of targets',
+        'frame_id': 'fixture-domestic-workplaces', 'frame_version': '1',
+        'eligibility_evidence': 'synthetic at-work non-home domestic workplace domain',
+        'map_version': '1', 'predictor_version': '1', 'preprocessing_sha256': 'b' * 64,
+        'prediction_code_sha256': 'c' * 64, 'reference_receipt': 'fixture distance-jobs fit',
+        'point_receipt': 'fixture role points', 'jobs_receipt': 'fixture job counts',
+        'calibration_receipt': {
+            'source': 'independent synthetic OD counts', 'scope': 'matching native choice frame',
+            'objective': 'conditional_likelihood', 'fit_order': ['reference', 'W'],
+            'reference_version': '1', 'candidate_version': '1',
+            'independence_evidence': 'independently constructed synthetic calibration inputs',
+            'descriptive_overlap_evidence': 'no inputs from descriptive uses',
+        },
+        'alpha': 1., 'beta': 1., 'W': [[1., 0., 0.], [0., 1., 0.]],
+    })
+    return repin_predictors(PredictionSelection(root, ''))
