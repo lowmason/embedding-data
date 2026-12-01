@@ -414,3 +414,25 @@ def test_reader_rechecks_identity_after_parsing(bundle, monkeypatch, reader):
             evidence.read_panel(selected)
         else:
             evidence.read_replicates(selected, keys)
+
+
+@pytest.mark.parametrize(('field', 'new_mass', 'value'), [
+    ('cell_mass', 8., 0.125), ('denominator_mass', 32., 0.5),
+])
+def test_consistent_float_publication_still_requires_native_mass(bundle, field, new_mass, value):
+    selection, directory = bundle
+    edit_rows(directory / SUPPORT, lambda rows: rows[0].update({field: new_mass}))
+    updates = {'value': value}
+    if field == 'cell_mass':
+        updates['n_weighted'] = new_mass
+    edit_rows(directory / TARGETS, lambda rows: rows[0].update(updates))
+    selected = evidence.authenticate_evidence(repin_evidence(selection))
+    with pytest.raises(evidence.FlowRefused, match='^denominator_reconciliation$'):
+        evidence.read_panel(selected)
+
+
+def test_empty_score_keys_project_no_replicates(bundle):
+    selection, _ = bundle
+    selected = evidence.authenticate_evidence(selection)
+    empty_keys = evidence.read_panel(selected).cells.select(STAT_KEY_COLUMNS).head(0)
+    assert evidence.read_replicates(selected, empty_keys).is_empty()
