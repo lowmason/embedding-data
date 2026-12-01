@@ -10,7 +10,8 @@ added with the owner's approval of its design (2026-11-23, owner: "Approve"). Se
 and 4 added with the owner's approval of their design (2026-11-23, owner: "Approve the
 design"). Section 5 added with the owner's approval of its design (2026-11-23,
 owner: "Approve"). Section 6 added with the owner's approval of its design (2026-11-23,
-owner: "Approve the design").
+owner: "Approve the design"). Section 7 added with the owner's approval of its design
+(2026-12-01, owner: "Yes").
 
 This is the successor evaluation-protocol spec that the
 [source spec](embedding-evaluation-data-spec.md) requires "before any embedder
@@ -20,7 +21,7 @@ section covers the ITA text–code pairs. Section 2 covers the ACS wage microdat
 person-level analysis file *(owner, 2026-11-23)*. Sections 3 and 4 cover ITA
 co-ownership and the 2023 ITA area mix (roadmap Stage 16). Section 5 covers the
 USAspending vendor links (roadmap Stage 23). Section 6 covers the TRI parent links
-(roadmap Stage 25).
+(roadmap Stage 25). Section 7 covers the BEA input–output tables (roadmap Stage 30).
 
 ## Design provenance
 
@@ -33,6 +34,8 @@ Section 5 has its design in
 [completed/evaluation-protocol-usaspending-vendor-links.md](completed/evaluation-protocol-usaspending-vendor-links.md).
 Section 6 has its design in
 [completed/evaluation-protocol-tri-parent-links.md](completed/evaluation-protocol-tri-parent-links.md).
+Section 7 has its design in
+[completed/evaluation-protocol-bea-input-output.md](completed/evaluation-protocol-bea-input-output.md).
 
 A brainstorming session with the owner on 2026-11-18. The inputs read were:
 
@@ -645,10 +648,11 @@ until the owner amends this section.
 - **VL6. Same relation.** Vendor links measure a supplier-to-buyer relation. It
   differs from the relation of ITA co-ownership and TRI parent links, and intra-
   group pairs are excluded to keep it apart from ownership (Stage 14 spec,
-  Limits). It also differs from the co-location that the area mixes measure. BEA
-  input–output tables, which are not built, measure the same relation (Stage 2
-  spec, Direction). So a BEA family never trains an embedding that the vendor
-  links judge (my call, as CO7 and AM4).
+  Limits). It also differs from the co-location that the area mixes measure.
+  The verified BEA detail Use table measures the same supplier-to-buyer
+  relation at the commodity-by-industry level (Stage 2 spec, Direction).
+  So a BEA family never trains an embedding that the vendor links judge
+  (my call, as CO7 and AM4). [BEA protocol](#section-7-bea-inputoutput-tables)
 - **VL7. A new bundle or another table needs an amendment.** A rebuild, a later
   snapshot or a new SAM.gov extract has a new pin. The owner amends the Evidence
   table before any read of it. A read of another table of the bundle also needs
@@ -784,21 +788,131 @@ universe statement and the E8 time basis of that line enter TR6.
 The scores, their intervals, the reference, the margin and the adoption
 decision. It also does not check naics-embedder's selection log.
 
+## Section 7: BEA input–output tables
+
+Status: APPROVED (2026-12-01, owner: "Yes"). The design records the approved
+candidate-set approach and the coverage measurement.
+[Stage 30 design](completed/evaluation-protocol-bea-input-output.md)
+
+### Evidence
+
+The BEA input–output use family (R7.2) draws on the 2017 BEA detail Use table before
+redefinitions at producer prices. It covers the whole U.S. economy and
+publishes values in millions of dollars. BEA uses NAICS 2017. The code
+table gives the official, unweighted NAICS 2022 candidate sets. The
+unweighted count and standard error fields are null under R7.5. This is
+one non-headline family for O9 and O10.
+[Stage 15 findings](findings/naics-evaluation-data-stage-15-findings.md#for-the-resume-and-o19)
+
+| Item | Value |
+| --- | --- |
+| Run | `stage15_bea_io_20261201_r1` in `data/derived/bea/input-output/` |
+| Raw snapshot | `2026-11-23` |
+| Detached SHA-256 of `outputs.json` | `e2e439206066f77b5591ee2ba6c7413ffa731c3f351813daba34a135ff44c377` |
+
+| Artifact | Role | Rows | SHA-256 |
+| --- | --- | ---: | --- |
+| `bea_io_use_targets.parquet` | Published Use values and the two share views | 148,233 | `344f7d693fb212d699c36576aa7168600fe0d18c8c12053861d1191c79c90cf6` |
+| `bea_io_codes.parquet` | BEA units, official NAICS 2022 candidate sets and mapping flags | 406 | `698461d22edecbd88cbd49e779ab4c559c94e886a6c4584268061779aa325b6a` |
+| `bea_io_totals.parquet` | Published denominators and context for predeclared references | 5,365 | `19d3273f9c96860ec2cd6cf903b0b191ae4eb260307501f22c2ff726ca1972f0` |
+| `report.json` | Coverage, share distributions and universe for reporting | | `692cbf0557af6533d4f0d66a6094933626cb07cc1a78906aeb8fde7cc258f267` |
+
+The cell key `(unit_a, unit_b)` orders BEA commodity `c` before buying
+industry `j`. `input_share(c,j)` divides the published Use value by `j`'s
+published intermediate input total (O9). `customer_share(c,j)` divides
+the same value by `c`'s published intermediate use total (O10). The published
+dollar amounts and totals supply context.
+[Stage 15 estimand](completed/bea-input-output-tables.md#estimand)
+
+Both share views use the same 49,411 directed nonzero cells. The counts
+below describe the authenticated bundle before consumer eligibility or
+model filters. In the single-candidate group, 7,454 BEA cells project to
+7,317 distinct directed NAICS pairs.
+
+| Official NAICS candidate coverage | BEA cells |
+| --- | ---: |
+| One candidate at each endpoint | 7,454 |
+| Candidates at both endpoints, with multiple at one or both | 39,520 |
+| An empty set at one or both endpoints | 2,437 |
+
+The report also records 343 diagonal cells, 7 negative cells, 5,667 printed
+zeros and 106,526 blanks. The sparse targets emit the nonzero cells.
+[Stage 15 coverage](findings/naics-evaluation-data-stage-15-findings.md#first-verified-bundle)
+
+### Assignment
+
+Freeze the model and configuration of naics-embedder's relatedness artifact
+before the opening. BEA judges that artifact for non-headline reporting
+outside candidate selection and release decisions. R8.4 excludes the family
+from training, curriculum construction, hard-negative mining and model
+selection. Both share views and the single-candidate report belong to one
+logged opening.
+
+The consuming spec defines the candidate-set prediction function,
+eligibility, null and reference comparisons, scores, and reporting rules
+under the conditions below. The owner admits that spec and its exact
+commit here before evaluation opens (BEA5).
+
+### Conditions this repository keeps
+
+- **BEA1. Authenticate the evidence.** Check the detached SHA-256 of
+  `outputs.json` and the SHA-256 of every artifact opened against the
+  Evidence tables. Stop on a mismatch. The owner amends the Evidence
+  inventory to admit any other bundle or table before use.
+- **BEA2. Count each directed BEA cell once.** The primary panel uses
+  the BEA cell with at least one official NAICS 2022 candidate at each
+  endpoint. Apply the consuming spec's predeclared rule to combine
+  model predictions across the sets into one prediction for the
+  ordered cell. Observed flows and shares stay at the BEA cell. Count
+  shared cells once in family coverage when reporting both share views.
+  A combined score gives each cell one contribution under its fixed rule.
+- **BEA3. Report the single-candidate subset separately.** Use cells whose
+  official candidate sets each contain one candidate. Apply the same
+  selected share measures, scoring definitions and other eligibility
+  rules. Preserve the BEA cell key, including when distinct cells share
+  a projected NAICS pair. Give the subset its own coverage within the
+  same evidence family.
+- **BEA4. Fix eligibility and scoring before opening.** The consuming spec
+  declares the selected shares, prediction rule, scores, coverage
+  denominators, null or reference comparisons, reporting rules and decision
+  boundaries. It specifies treatment of missing embeddings, partial or
+  shared membership, diagonal cells, negative values and null shares. If
+  scoring involves absent cells, fix the treatment of sparse absence before
+  any model-facing read.
+  The spec declares whether its predictor distinguishes endpoint order.
+  A symmetric predictor can be evaluated on ordered cells with that
+  symmetry identified in the report.
+- **BEA5. Admit the consuming spec and log the opening.** The owner names
+  the consuming spec and its commit in this section before a model-facing
+  read. For planning the consumer may cite published Stage 15 findings
+  and the evidence metadata here. First model-facing access to BEA cell
+  values, denominators and marginals occurs in the authenticated opening.
+  The same boundary applies to equivalent raw or reconstructed values.
+  Compute any BEA-based references inside that opening under fixed rules.
+  Log the frozen candidate and reference identifiers. A later opening
+  requires an owner-recorded reason.
+- **BEA6. Publish coverage and the universe.** Give the run, detached pin,
+  snapshot, full bundle `universe` statement, non-headline status and approved
+  consuming spec commit with every result. Report the preregistered reference
+  and scoring rules, the share definitions and the published denominators.
+  Give scored BEA cell counts and eligibility losses for the primary and
+  single-candidate reports. Keep published bundle coverage separate from
+  the consumer's actual eligibility counts.
+
 ## Families with no section
 
 The selected Stage 11 CPS job-change flow bundle and its verified replay serve descriptive
 reporting only. Reopening headline use requires a separate owner decision, evidence
 for an eligibility rule and an approved O21 section before scoring. [CPS headline-use decision](naics-evaluation-data-stage-29-findings.md#1-decision)
 
-These are not scored until a section exists: every other ACS family, every CPS
-family, and each new family of
-`specs/uncovered-uses-evidence-sources.md` other than the USAspending vendor
-links and the TRI parent links. The vendor links have Section 5 and stay
-unscored until the owner names their consuming spec there (VL4). The TRI parent
-links have Section 6 and stay unscored until the owner names there the
-relatedness spec's commit that admits them (TR8). For a directional relatedness
-share, Section 3 answers the open design questions, null-model normalization
-and the choice of scores, by assignment to the consuming spec.
+Each remaining ACS family, every CPS family and each new family in
+`specs/uncovered-uses-evidence-sources.md` requires its own section before
+scoring. The USAspending vendor links, TRI parent links and BEA input–output
+family have Sections 5, 6 and 7, respectively. The owner names the consuming
+spec and commit in the applicable section under VL4, TR8 or BEA5 before the
+family opens for scoring. For a directional relatedness share, Section 3
+assigns null-model normalization and the choice of scores to the consuming spec.
+[BEA protocol](#section-7-bea-inputoutput-tables)
 
 ## Edits on approval
 
@@ -861,8 +975,11 @@ Findings, retired specs and retired plans are records and are not edited.
   TRI as a second judge (its §4.1) and cites Section 6. Under TR8 the owner then
   names that commit in Section 6 before any real read. G6's limits extend to TRI
   under TR3 *(Stage 25)*.
+- **BEA input–output tables.** A consuming spec amendment defines the directed
+  BEA reporting panel and cites Section 7. The owner names the consuming spec
+  and commit under BEA5 before opening the evidence *(Stage 30)*.
 - **Later families.** Each adds a section here through its own design session,
-  after its build and its count gate.
+  after its build and any applicable count gate.
 - **R8.4.** A separate owner decision, after naics-embedder's relatedness spec
   names the families that train. That spec now names one, the 2023 ITA area
   mix. G1 stays closed until the owner decides (Section 4, AM2).

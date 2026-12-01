@@ -352,7 +352,7 @@ Stage 15 Task 5. The original deferral below records the November decision.
       reconciliation and preservation checks. See the Stage 15 findings.
 
 ## naics-evaluation-data-roadmap — 2026-11-24
-- [ ] BEA protocol section (Track D, O19): a section in `specs/evaluation-protocol.md`
+- [x] BEA protocol section (Track D, O19): a section in `specs/evaluation-protocol.md`
       for the BEA input–output family, framed like Section 1. Parked at the resume after
       the Stage 15 stop (owner, 2026-11-24), because it has no build to design on: Stage 15
       stopped at Task 5 of plan 22 and no BEA bundle exists. See the O19 row and the
@@ -361,6 +361,10 @@ Stage 15 Task 5. The original deferral below records the November decision.
       O10) is the item in section `22-bea-input-output-tables`. Size: design. Revisit if:
       Stage 15 ticks in `specs/naics-evaluation-data-roadmap.md` with a verified BEA bundle.
       The verified first bundle met that condition on 2026-12-01.
+      → planned 2026-12-01: specs/naics-evaluation-data-roadmap.md
+      The owner promoted O19 to Stage 30 for BEA protocol design.
+      → done 2026-12-01 (Stage 30): [Section 7](evaluation-protocol.md#section-7-bea-inputoutput-tables)
+      records the approved BEA rules and the consuming-spec admission gate.
 
 ## 24-acs-targets-first-build — 2026-11-28
 - [ ] Hardening of the first ACS target bundle (plan 24, Task 10 note; the stage spec's

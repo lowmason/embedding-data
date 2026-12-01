@@ -53,6 +53,7 @@ Choices made:
 - Resume after Stages 9 and 11 (owner, 2026-11-28, "Yes, redefine O27"): no stage entry changes, because plans 23 and 24 name only Ranked-list and deferred items in their Handoffs, and Stage 15 is the only unticked stage. O27 is redefined. Stage 9's `verify` rebuilt all eight tables from the same inputs and matched them in order (`src/embedding_data/acs_target_bundle.py:384-391`), so a full replay would add little for its cost of about 2 days. O27 becomes a sampled independent reconciliation and an acceptance finding. The full replay and `compare-runs` stay deferred (`specs/deferred_items.md`, section `24-acs-targets-first-build`). Stage 11's Leaves out becomes O28 (CPS hardening with a true replay, because its build took 19.4 s). The V9 minimum counts for the ACS targets and the CPS flows come out of the old Stage 13 item as O29 and O30, so each family's minimum count comes before its protocol section, as O13, O23 and O26 did. Track F ranks O27, O29, O20, and Track G ranks O28, O30, O21. O27 becomes Stage 26 and O28 becomes Stage 27. Old Stage 12 and the rest of old Stage 13 stay deferred: their condition (Stages 9 and 11 ticked) is met, but no outcome here asks for them. Numbers 12 and 13 stay reserved for them. Stage 15 stays open and stopped, and its branch and worktree stay. Stages 26 and 27 are both full-data work, so they run one at a time. O20 and O21 will both add sections to `specs/evaluation-protocol.md`, so their sessions can conflict in that file.
 - At the resume after Stage 26 (2026-11-30), the owner approved promoting O29 to Stage 28 ahead of O20. Stage 26 matched 1,492 sampled groups across all 50 r5 products with zero mismatches in 2,232.8 s at a peak of 13.9 GiB (`specs/findings/stage-26-acs-targets-sampled-reconciliation.md`, Cost). O20 reads r5's report and support counts and may cite that finding as sampled independent evidence (plan 25, Handoff).
 - At the resume after Stage 27 (2026-11-30), the owner approved promoting O30 to Stage 29 ahead of O21 ("Approve as proposed"). Stage 27 matched all six CPS tables and passed all 12 independent checks. Its replay build took 23.68 s and peaked at 3.97 GB (`specs/findings/stage-11-cps-job-change-flows.md`, Measured cost).
+- Resume after Stage 15 (owner, 2026-12-01, "Confirmed"). O19 is promoted to Stage 30. The verified first BEA bundle resolves Track D's missing input. O9 and O10 have partial, non-headline evidence from the same bundle. [Plan 22, Handoff](plans/completed/22-bea-input-output-tables.md#handoff-to-later-stages) identifies the evidence and conditions Stage 30 takes into design.
 
 | # | Outcome | Track | Rank | Cost (estimate; basis) |
 |---|---|---|---|---|
@@ -74,7 +75,7 @@ Choices made:
 | O16 | CPS job-change flows on real data: linked person-months with CPS codes mapped to NAICS and SOC, then industry and occupation flows (owner, 2026-11-18) | G | 1 | Unknown: not started. The `9890` question comes first. Measured by Stage 11 |
 | O17 | A protocol section for the TRI parent links (owner, 2026-11-18) | B | 6 | Design sessions only, after Stage 5's real build |
 | O18 | A protocol section for the USAspending family (owner, 2026-11-18) | C | 4 | Design sessions only, after Stage 14's real build |
-| O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | parked | Parked when Stage 15 stopped (owner, 2026-11-24). The verified first bundle meets the revisit condition in `specs/deferred_items.md`. See plan 22's Handoff at the roadmap resume. |
+| O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | 3 | Stage 30 complete. [Section 7](evaluation-protocol.md#section-7-bea-inputoutput-tables) sets the rules for the verified Stage 15 bundle. |
 | O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 4 | Design sessions only, after Stage 9's real build |
 | O21 | A protocol section for the CPS job-change flows (owner, 2026-11-18) | G | 4 | Design sessions only, after Stage 11's real build |
 | O22 | A person-level file of ACS 2023–2024 wage earners for naics-embedder's wage panel: the wage outcome, person covariates, survey weights, each person's NAICS node, flags and a headline column (owner, 2026-11-18) | H | 1 | Moderate (estimate): a lazy scan of 3,035,086 rows and about 120 of the 261 columns of the 910 MB Stage 8 core table, run twice for the replay. Stage 8's `verify_bundle` took about 6 minutes for each run in Stage 9. Peak memory measured by Stage 17 |
@@ -105,8 +106,8 @@ Track order: none (owner, 2026-11-18). The owner's ranking of 2026-11-16 within 
 old Track B (O7 and O8 first, then O6, then O9 and O10, then O12 and O13) holds
 inside each track and sets the numbers of Stages 14 and 15. Ranks restart within each
 track, and their relative order is unchanged.
-O11 is uncovered and parked in `specs/deferred_items.md`. O19 is parked there too (owner,
-2026-11-24). Stage 15 supplied its verified first bundle on 2026-12-01.
+O11 is uncovered and parked in `specs/deferred_items.md`. Stage 15 supplied its verified
+first bundle on 2026-12-01, and O19 entered Stage 30.
 
 ## Stages
 
@@ -420,6 +421,21 @@ respectively, on 2026-11-30.
 > Stage 29: COMPLETE (2026-11-30) — implemented by plan 27 (specs/plans/completed/27-cps-headline-minimum-count.md). Its Handoff section names what O21 consumes.
 > Next: resume the roadmap.
 
+<a name="stage-30"></a>
+
+- [x] Stage 30: Evaluation-protocol section for BEA input–output tables
+      Objective: Specify the evidence, assignment and conditions for judging NAICS relatedness with the BEA input–output family.
+      Outcomes: O19
+      Track: D
+      Consumes: Stage 15's verified first run `stage15_bea_io_20261201_r1`, the pin and snapshot in [Stage 15 findings](findings/naics-evaluation-data-stage-15-findings.md#first-verified-bundle), and the report, totals and universe identified in [plan 22, Handoff](plans/completed/22-bea-input-output-tables.md#handoff-to-later-stages) (Resolved at resume, 2026-12-01). The evaluation protocol's Rules for every family and Section 5, VL6.
+      Produces: an owner-approved BEA section and updated VL6 in `specs/evaluation-protocol.md`.
+      Exit: O19: the approved section names the authenticated evidence, the directed shares and the universe. It sets the conditions on mapping eligibility, judging, admission of the consuming spec and reporting for one non-headline family under R8.4.
+      Leaves out: BEA rebuild or hardening, a headline count gate and changes to R8.4. Implementation and execution of scores belong to the consuming spec.
+      ROUTING: brainstorming
+
+> Stage 30: COMPLETE (2026-12-01) — implemented by [the approved design](completed/evaluation-protocol-bea-input-output.md) (owner, "Yes"). [Section 7](evaluation-protocol.md#section-7-bea-inputoutput-tables) records the non-headline BEA rules and the consuming-spec admission gate.
+> Next: resume the roadmap.
+
 ## Ranked list — Track B
 
 Owner's order after Stage 2 (2026-11-16), with ranks restarted on 2026-11-18. O7 and O8
@@ -434,8 +450,10 @@ as Stage 21 (owner, 2026-11-22). O18 left it as Stage 23 (owner, 2026-11-23). Th
 
 ## Ranked list — Track D
 
-O19 left the list as a deferred item at the resume after the Stage 15 stop (owner,
-2026-11-24). The list is empty. The verified Stage 15 bundle meets the condition for revisiting O19.
+O19 parked at the resume after the Stage 15 stop (owner, 2026-11-24).
+The [verified first bundle](findings/naics-evaluation-data-stage-15-findings.md#first-verified-bundle)
+met its prerequisite, and the owner promoted O19 to Stage 30 on 2026-12-01.
+The approved section completes O19. The list is empty.
 
 ## Ranked list — Track F
 
