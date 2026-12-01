@@ -63,7 +63,7 @@ the stage and puts this stamp under its entry, which cites both Deviation notes:
   (Task 4).
 - **Frozen records.** Do not edit `scripts/measure_ita_minimum_counts.py`,
   `scripts/reconcile_usaspending_vendor_links.py` or
-  `specs/naics-evaluation-data-stage-14-findings.md`. The Stage 14 findings keep their old
+  `specs/findings/naics-evaluation-data-stage-14-findings.md`. The Stage 14 findings keep their old
   label "O18" for the minimum count.
 - **Leave alone.** The bundles `stage14_vendor_links_20261121_r1`,
   `stage14_vendor_links_20261122_r2` and `stage14_vendor_links_20261122_r2_replay` under
@@ -791,7 +791,7 @@ Rollout stays unchanged (spec "What gets built", item 4).
 
 ```bash
 git fetch origin
-uv run --locked python -c "import subprocess; from embedding_data.vendor_link_bundle import SOFTWARE_FILES; changed = set(subprocess.run(['git', 'diff', '--name-only', 'origin/main...HEAD'], capture_output=True, text=True, check=True).stdout.split()); frozen = set(SOFTWARE_FILES) | {'scripts/measure_ita_minimum_counts.py', 'scripts/reconcile_usaspending_vendor_links.py', 'specs/naics-evaluation-data-stage-14-findings.md'}; print(sorted(changed & frozen) or 'none frozen'); print(sorted(changed))"
+uv run --locked python -c "import subprocess; from embedding_data.vendor_link_bundle import SOFTWARE_FILES; changed = set(subprocess.run(['git', 'diff', '--name-only', 'origin/main...HEAD'], capture_output=True, text=True, check=True).stdout.split()); frozen = set(SOFTWARE_FILES) | {'scripts/measure_ita_minimum_counts.py', 'scripts/reconcile_usaspending_vendor_links.py', 'specs/findings/naics-evaluation-data-stage-14-findings.md'}; print(sorted(changed & frozen) or 'none frozen'); print(sorted(changed))"
 ```
 
 Expected: `none frozen`, then only the files of this plan's File Structure (and the plan file

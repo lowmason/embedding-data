@@ -7,7 +7,7 @@ redefinitions at producers’ prices. All 402 commodity rows and 402 industry co
 satisfy the amended rounding check. On December 1 the owner chose “Adopt the four rules
 and reopen Task 5” on branch `feat/stage-15-bea-io`. This report records the
 feasibility checkpoint. The first verified bundle is in the
-[Stage 15 findings](../../naics-evaluation-data-stage-15-findings.md#first-verified-bundle) and
+[Stage 15 findings](../naics-evaluation-data-stage-15-findings.md#first-verified-bundle) and
 [completed plan 22](../../plans/completed/22-bea-input-output-tables.md).
 
 ## Amendment adopted by the owner

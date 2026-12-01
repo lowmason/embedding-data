@@ -612,7 +612,7 @@ first run) and `stage5_tri_parent_links_20261121_r1_replay`. Their detached pins
 `65159b8374d36beec136ae6a7779a5763bf8ced9360e2a365b67b138e10b7f8b` and
 `555f6b58099da43c054d828d27048f31a9e992ee32719c7e1462c59b30919cfc`. Both
 pass `verify`, and `compare-runs` finds them equal. The first run's counts are in
-`specs/naics-evaluation-data-stage-5-findings.md`. The
+`specs/findings/naics-evaluation-data-stage-5-findings.md`. The
 [Stage 5 finding](specs/findings/stage-5-tri-parent-links.md) records the replay, the exact
 commands, the cost and what is not claimed.
 [The V9 TRI decision](specs/findings/v9-tri-minimum-counts.md) sets the headline minimum count
@@ -733,7 +733,7 @@ needs as `--outputs-sha256`, are
 `6cb253e2e5c2e48a5b31d2790a0378636d3b6ef9197cfb2d33cca2813ac201d1` and
 `f4e47d9c2e0d3274bc047372d440d73276df56b627d1d4c7c6da9a939a0658e8`. Both pass `verify`, and
 `compare-runs` finds them equal. The
-[Stage 17 finding](specs/naics-evaluation-data-stage-17-findings.md) records the exact
+[Stage 17 finding](specs/findings/naics-evaluation-data-stage-17-findings.md) records the exact
 commands, the counts, the cost and what is not claimed.
 
 ## USAspending vendor links (roadmap Stage 14)
@@ -1634,7 +1634,7 @@ outputs are evaluation inputs, never embedder training or model-selection data.
 Stage 9 provides the offline target software described below. Four full builds failed before
 publication. The fifth, `stage9_acs_targets_20261126_r5`, built and passed its guarded
 `verify`. Scientific acceptance remains incomplete, as recorded in the
-[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md).
+[Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md).
 
 ### ACS target families (Stage 9 software)
 
@@ -1646,7 +1646,7 @@ Stage 9 software readiness uses a tiny synthetic manifested raw CSV/DDI chain,
 unchanged conversion and real builders/selectors through four ACS families plus
 independent detached verification and exact replay. The first four full-data builds
 (`r1` to `r4`) failed with no final bundle. Their causes, and the fix of the `r4` report
-step, are in the [Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md). The
+step, are in the [Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md). The
 guarded build `stage9_acs_targets_20261126_r5` (commit `b42a8de`) has detached pin
 `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, took 23.3 h with a
 peak footprint of 21.15 GiB, and published 11 files (9,216,276,423 bytes). Its guarded

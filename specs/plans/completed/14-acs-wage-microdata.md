@@ -146,7 +146,7 @@ below are this plan's own.
 | `scripts/reconcile_stage17.py` | Independent `reconcile`, `freeze` and `preservation` | 7, 8 |
 | `tests/acs_wage_fixtures.py` | Synthetic core frames, the delivery hook, the chain template | 1, 3 |
 | `tests/test_acs_wage_rules.py`, `test_acs_wage_checks.py`, `test_acs_wage_inputs.py`, `test_acs_wage_bundle.py`, `test_acs_wage_microdata.py`, `test_acs_wage_chain.py`, `test_reconcile_stage17.py` | Tests | 1–8 |
-| `specs/naics-evaluation-data-stage-17-findings.md` | Production finding | 9 |
+| `specs/findings/naics-evaluation-data-stage-17-findings.md` | Production finding | 9 |
 | `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md`, `specs/deliverable-map.md`, `README.md` | Amendments and docs | 10 |
 
 ---
@@ -1088,7 +1088,7 @@ git commit -m "feat(acs-wage): add Stage 17 preservation controls"
 ### Task 9: Production build, replay and finding (controller only)
 
 **Files:**
-- Create: `specs/naics-evaluation-data-stage-17-findings.md`
+- Create: `specs/findings/naics-evaluation-data-stage-17-findings.md`
 
 Run every command from the execution worktree with `ROOT=/Users/lowell/Projects/embedding-data/data`.
 Run the spec's `pgrep` line before each command and stop if it prints anything. Write
@@ -1199,8 +1199,8 @@ the `git ls-files` line. Confirm by reading `report.json` that it holds only cou
 
 - [x] **Step 12: Bundle sizes.** Sum the bytes of each run's files.
 
-- [x] **Step 13: Write `specs/naics-evaluation-data-stage-17-findings.md`.** It is one
-  screen, in the shape of `specs/naics-evaluation-data-stage-1-findings.md`. Include:
+- [x] **Step 13: Write `specs/findings/naics-evaluation-data-stage-17-findings.md`.** It is one
+  screen, in the shape of `specs/findings/naics-evaluation-data-stage-1-findings.md`. Include:
   - the run IDs, the three file hashes of each run (detached pin first), the executing
     commit with `dirty: false`, the Python version, and the counts of distributions and
     software files;
@@ -1218,7 +1218,7 @@ the `git ls-files` line. Confirm by reading `report.json` that it holds only cou
 
 ```bash
 pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'
-git add specs/naics-evaluation-data-stage-17-findings.md
+git add specs/findings/naics-evaluation-data-stage-17-findings.md
 git commit -m "docs: record the Stage 17 wage microdata build and replay"
 ```
 
@@ -1327,7 +1327,7 @@ There is no later numbered stage. Two Track H ranked items consume this stage.
 - **O23 (minimum headline earners for each category).** It reads `report.json` of
   `stage17_acs_wage_microdata_20261119_r1` (detached pin
   `6cb253e2e5c2e48a5b31d2790a0378636d3b6ef9197cfb2d33cca2813ac201d1`) and
-  `specs/naics-evaluation-data-stage-17-findings.md`. `report.json` has `categories` (528
+  `specs/findings/naics-evaluation-data-stage-17-findings.md`. `report.json` has `categories` (528
   entries, each with `INDNAICS`, `YEAR`, `rows` and `headline_rows`), `headline_categories`
   (233 in each year), `funnel`, `flags`, `node_levels` and `shared_nodes`. Differs from the
   roadmap's Produces: none. Traps: the `INDNAICS` strings in `categories` are space-padded;

@@ -5,7 +5,7 @@ A second build of the Stage 5 TRI parent-link bundle matches the first. Run
 `stage5_tri_parent_links_20261121_r1_replay` (the replay) both pass `verify`, and
 `compare-runs` finds the two bundles equal. Stage 5 built the first run on 2026-11-21 (22:00
 EST, which is 03:00 UTC on 2026-11-22, the `created_at` below), and its record is
-`specs/naics-evaluation-data-stage-5-findings.md`. Roadmap Stage 18 (O12, plan 18,
+`specs/findings/naics-evaluation-data-stage-5-findings.md`. Roadmap Stage 18 (O12, plan 18,
 `specs/plans/completed/18-tri-parent-links.md`, in `specs/naics-evaluation-data-roadmap.md`)
 built the replay on 2026-11-22 and wrote this file.
 
@@ -234,6 +234,6 @@ Two earlier texts are out of date. Neither file is edited.
   (`identity-1.json` to `identity-3.json`), `snapshot.json`, `snapshot-after.json`,
   `inputs-compare.json`, the `pgrep` lists, the manifest baseline and the plan 18 ledger
   (`progress.md`) in `/Users/lowell/.cache/embedding-data/stage-18/`, outside every checkout.
-- The Stage 5 findings (`specs/naics-evaluation-data-stage-5-findings.md`), plan 13
+- The Stage 5 findings (`specs/findings/naics-evaluation-data-stage-5-findings.md`), plan 13
   (`specs/plans/completed/13-tri-parent-links.md`) and plan 18
   (`specs/plans/completed/18-tri-parent-links.md`).

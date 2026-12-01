@@ -20,7 +20,7 @@ inputs read were:
 - the Stage 19 roadmap entry, the Stage 3 design `specs/completed/ita-naics-minimum-counts.md`
   and its decision `specs/findings/v9-ita-naics-minimum-counts.md`;
 - the Stage 17 design `specs/completed/acs-wage-microdata.md` and its finding
-  `specs/naics-evaluation-data-stage-17-findings.md`;
+  `specs/findings/naics-evaluation-data-stage-17-findings.md`;
 - R7.3, V9 and the Rollout sentence of `specs/embedding-evaluation-data-spec.md`;
 - from the run `stage17_acs_wage_microdata_20261119_r1`: the SHA-256 of `outputs.json` and of
   `report.json`, the key names of `report.json`, the key names of one `categories` entry, the

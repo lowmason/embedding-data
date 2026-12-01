@@ -72,7 +72,7 @@ code once, guarded, and either publishes a verified bundle or stops with a measu
 Goals:
 
 - The cause of r1, r2 and r3 is written down with its evidence, in
-  `specs/naics-evaluation-data-stage-9-findings.md`, before the new build starts.
+  `specs/findings/naics-evaluation-data-stage-9-findings.md`, before the new build starts.
 - The 12 Codex commits reach main unchanged, through this stage's branch.
 - One guarded build publishes a bundle, and `verify` with its detached pin passes.
 - The findings file records the run ID, the detached pin, and the wall time, maximum RSS and
@@ -296,7 +296,7 @@ scratch stays until the owner says otherwise. Steps 6 and 7 still run.
 
 ### 4. The findings file
 
-`specs/naics-evaluation-data-stage-9-findings.md`, separate from the old
+`specs/findings/naics-evaluation-data-stage-9-findings.md`, separate from the old
 `specs/findings/stage-9-acs-targets.md`, which stays unchanged. Sections:
 
 1. Cause of the three failed builds: one subsection for each run, with the outcome, the

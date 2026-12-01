@@ -15,7 +15,7 @@ A brainstorming session with the owner on 2026-11-28, in this repository at `7ea
 inputs read were:
 
 - the Stage 26 entry of the roadmap and its "Resume after Stages 9 and 11" choice;
-- `specs/naics-evaluation-data-stage-9-findings.md` and `specs/completed/acs-targets-first-build.md`;
+- `specs/findings/naics-evaluation-data-stage-9-findings.md` and `specs/completed/acs-targets-first-build.md`;
 - `specs/deferred_items.md`, section `24-acs-targets-first-build`;
 - `scripts/reconcile_stage9.py`, `scripts/stage9_independent_estimates.py` and
   `scripts/stage9_independent_io.py`;

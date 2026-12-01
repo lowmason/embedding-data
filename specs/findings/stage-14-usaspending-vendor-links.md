@@ -4,7 +4,7 @@ A second build of the Stage 14 bundle matches the first. Run
 `stage14_vendor_links_20261122_r2` (the first run) and run
 `stage14_vendor_links_20261122_r2_replay` (the replay) both pass `verify`, and
 `compare-runs` finds the two bundles equal. Stage 14 built the first run on 2026-11-22, and
-its record is `specs/naics-evaluation-data-stage-14-findings.md`. Roadmap Stage 20 (O25,
+its record is `specs/findings/naics-evaluation-data-stage-14-findings.md`. Roadmap Stage 20 (O25,
 plan 16, `specs/plans/completed/16-usaspending-vendor-links.md`) built the replay on
 2026-11-22 and wrote this file.
 
@@ -172,7 +172,7 @@ The checks before the first `verify` and before the build printed the same line.
 
 Two earlier texts are out of date. Neither file is edited.
 
-1. The Status line (line 3) of `specs/naics-evaluation-data-stage-14-findings.md` says
+1. The Status line (line 3) of `specs/findings/naics-evaluation-data-stage-14-findings.md` says
    "Stage 14 in progress". Stage 14 completed on 2026-11-22. The roadmap's Stage 14 stamp
    and the Status line of `specs/completed/usaspending-vendor-links.md` record this.
 2. The docstring (line 6) of `scripts/reconcile_usaspending_vendor_links.py` names
@@ -212,6 +212,6 @@ Two earlier texts are out of date. Neither file is edited.
   (`identity-1.json` to `identity-3.json`), `snapshot.json`, `snapshot-after.json`,
   `inputs-compare.json`, the manifest baseline and the plan 16 ledger (`progress.md`) in
   `/Users/lowell/.cache/embedding-data/stage-20/`, outside every checkout.
-- The Stage 14 findings (`specs/naics-evaluation-data-stage-14-findings.md`), plan 15
+- The Stage 14 findings (`specs/findings/naics-evaluation-data-stage-14-findings.md`), plan 15
   (`specs/plans/completed/15-usaspending-vendor-links.md`) and plan 16
   (`specs/plans/completed/16-usaspending-vendor-links.md`).

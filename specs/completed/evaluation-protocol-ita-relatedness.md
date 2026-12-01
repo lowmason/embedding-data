@@ -2,7 +2,7 @@
 
 **Status: COMPLETE (2026-11-23)** — approved by the owner on 2026-11-23 ("Approve the design")
 and applied as Sections 3 and 4 of [the evaluation protocol](../evaluation-protocol.md). No plan.
-Findings in [the Stage 16 findings](../naics-evaluation-data-stage-16-findings.md).
+Findings in [the Stage 16 findings](../findings/naics-evaluation-data-stage-16-findings.md).
 
 Status: APPROVED (2026-11-23, owner: "Approve the design"). Written in a brainstorming session. A builder check raised three
 points. One was the owner's to rule (P7). The other two are folded in as my calls: CO3 and AM3
@@ -218,7 +218,7 @@ One docs commit applies these. Each edit is a pointer or a status, not a rule ch
 5. **`README.md`**, the Stage 10 and Stage 6 sections: the same two sentences.
 6. **`specs/deliverable-map.md`**, the co-ownership and area-mix rows: replace "Role not assigned"
    and the pending protocol cell with the assigned roles and a pointer to Sections 3 and 4.
-7. **`specs/naics-evaluation-data-stage-16-findings.md`**: a new one-screen file. It records the
+7. **`specs/findings/naics-evaluation-data-stage-16-findings.md`**: a new one-screen file. It records the
    stage's cost in sessions, the two measurements and what is not claimed.
 8. **Roadmap**: tick Stage 16 and add its COMPLETE stamp, as Stage 22's PR did (my call).
 9. **Retired Stage 10 spec** `specs/completed/ita-establishment-targets.md`, after its amendment

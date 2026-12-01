@@ -106,7 +106,7 @@
       regression-tested explicit special/mapping behavior retaining original
       values and provenance, with no silent leaf assignment or headline inclusion.
       → planned 2026-11-18: specs/naics-evaluation-data-roadmap.md
-      → done 2026-11-24 (plan 23): `9890` and `9840` are explicit specials, with original values and every row kept and no node, in `specs/naics-evaluation-data-stage-11-findings.md`; the ASEC 2026 meaning stays unresolved by owner decision
+      → done 2026-11-24 (plan 23): `9890` and `9840` are explicit specials, with original values and every row kept and no node, in `specs/findings/naics-evaluation-data-stage-11-findings.md`; the ASEC 2026 meaning stays unresolved by owner decision
 
 ## embedding-evaluation-data-spec-roadmap — 2026-11-16
 - [ ] ACS targets (old Stage 9): ACS staffing-pattern, workplace area-mix,
@@ -137,7 +137,7 @@
       pairs and the CPS weight and SE helpers exist, and job-change flows are
       built on real data.
       → planned 2026-11-18: specs/naics-evaluation-data-roadmap.md
-      → done 2026-11-24 (plan 23): `specs/naics-evaluation-data-stage-11-findings.md`; the code mapping, linked pairs, weights, standard errors and job-change flows are built on real data
+      → done 2026-11-24 (plan 23): `specs/findings/naics-evaluation-data-stage-11-findings.md`; the code mapping, linked pairs, weights, standard errors and job-change flows are built on real data
 - [ ] Worker profiles and CPS cross-sections (old Stage 12): worker profiles,
       the CPS staffing check and CPS state-migration targets (spec R4.4,
       R4.10–R4.12 and the worker-profile, staffing and migration rows of R7.2).
@@ -172,7 +172,7 @@
       its place types have no official route to NAICS. Advan and Placer.ai are
       paid or internal-use only. NHTS records trip purpose, not place. Parked by
       the owner on 2026-11-16. See `specs/uncovered-uses-evidence-sources.md`
-      (Uncovered: co-visitation) and `specs/naics-evaluation-data-stage-2-findings.md`.
+      (Uncovered: co-visitation) and `specs/findings/naics-evaluation-data-stage-2-findings.md`.
       Size: design. Revisit if: the owner names a free source that records visit
       order and either codes visited places by NAICS or has an official
       published mapping to NAICS.
@@ -197,7 +197,7 @@
       32,578. A rule that counts a blank date on an active registration as after
       the cutoff would give them back. It needs the owner's decision and a new
       run, because it changes `src/embedding_data/vendor_link_pairs.py`, which
-      `verify` hashes. See `specs/naics-evaluation-data-stage-14-findings.md`
+      `verify` hashes. See `specs/findings/naics-evaluation-data-stage-14-findings.md`
       ("The cost of D2") and `specs/plans/completed/15-usaspending-vendor-links.md`
       (Handoff). Size: design. Done when: the owner's resume decision after Stage 14
       keeps D2 or approves a changed rule, and an approved rule has a new run that
@@ -296,7 +296,7 @@
       owner ruled defer). The stage spec asks for diagnostics funnels by product, period and
       reason. Every funnel row of `cps_flow_diagnostics.parquet` carries period `all` and a
       null policy, because `cps_flow_guards.funnel` has no period input. The plan schema
-      allows `all`. See `specs/naics-evaluation-data-stage-11-findings.md` and the Stage 11
+      allows `all`. See `specs/findings/naics-evaluation-data-stage-11-findings.md` and the Stage 11
       spec "Outputs". Touches `src/embedding_data/cps_flow_guards.py`,
       `cps_flow_targets.py` and `cps_flow_bundle.py`, which are in `SOFTWARE_FILES`, so a
       change needs a fresh run ID and the owner's go-ahead for a new build. Size: plan.
@@ -316,7 +316,7 @@
       two receipt pins, and it does not restate the rule that a repeated `CPSIDV` in a month
       fails the build (final review and Task 14 review, Declined to judge; owner ruled defer).
       The build and its tests check these items. See
-      `specs/naics-evaluation-data-stage-11-findings.md`, "Not claimed". Size: plan. Done
+      `specs/findings/naics-evaluation-data-stage-11-findings.md`, "Not claimed". Size: plan. Done
       when: the reconciler compares those items and a new full-data run shows it equal, or the
       owner accepts the current reach.
       → done 2026-11-30 (plan 26): the expanded reconciler passed all 12
@@ -340,7 +340,7 @@ Stage 15 Task 5. The original deferral below records the November decision.
       has two columns with a title and no code ("Total Final Uses (GDP)" and "Total
       Commodity Output"). Commodity `448000` has a gap of 4 against a bound of 2. Zero
       appears as an empty cell and as the number 0. The owner recorded both uses as
-      uncovered on 2026-11-23. See `specs/naics-evaluation-data-stage-15-findings.md`
+      uncovered on 2026-11-23. See `specs/findings/naics-evaluation-data-stage-15-findings.md`
       and the amended verdict table of `specs/uncovered-uses-evidence-sources.md`.
       Size: design plus a plan amendment. Revisit if: the owner writes an amendment of
       plan 22 that settles the four mismatches (the layout model, the bound and the zero
@@ -357,7 +357,7 @@ Stage 15 Task 5. The original deferral below records the November decision.
       the Stage 15 stop (owner, 2026-11-24), because it has no build to design on: Stage 15
       stopped at Task 5 of plan 22 and no BEA bundle exists. See the O19 row and the
       Stage 15 stamp of `specs/naics-evaluation-data-roadmap.md` and
-      `specs/naics-evaluation-data-stage-15-findings.md`. The BEA data work itself (O9 and
+      `specs/findings/naics-evaluation-data-stage-15-findings.md`. The BEA data work itself (O9 and
       O10) is the item in section `22-bea-input-output-tables`. Size: design. Revisit if:
       Stage 15 ticks in `specs/naics-evaluation-data-roadmap.md` with a verified BEA bundle.
       The verified first bundle met that condition on 2026-12-01.
@@ -368,7 +368,7 @@ Stage 15 Task 5. The original deferral below records the November decision.
       no independent reconciliation (`scripts/reconcile_stage9.py`) and no freeze and
       preservation gate. The roadmap holds it as O27. A replay is a second 23.3 h build with a
       peak footprint of 21.15 GiB against the 24 GiB limit. See
-      `specs/naics-evaluation-data-stage-9-findings.md`, section 5. Size: plan. Revisit if:
+      `specs/findings/naics-evaluation-data-stage-9-findings.md`, section 5. Size: plan. Revisit if:
       the owner schedules O27, or a reader needs the replay before using the bundle.
       → revisited 2026-11-28 (owner): O27 is redefined as a sampled independent
       reconciliation (Stage 26 of `specs/naics-evaluation-data-roadmap.md`). The full replay

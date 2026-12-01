@@ -172,7 +172,7 @@ Stage 4 process: inline execution (executing-plans) on branch `stage-4-ita-naics
 - **D2** (owner, planning stop-and-ask, 2026-11-14): Each official index file ends with 25 cross-reference rows whose code is `******`. Keep them as a counted cross-reference class with the delivered code, and include their entries in the copied-index flags. Registered row counts are 19,280 / 20,082 / 20,398, each with 25 cross-references. The owner approved the amendment wording at plan review on 2026-11-14. Applied in: Task 2 (spec amendment).
 - **D3** (owner, plan review, 2026-11-14): Approve plan 11 with every settled default unchanged. Commit the plan on `claude/nervous-maxwell-7ab7f8` and do not merge to `main` until the owner decides. Applied in: Global Constraints (Branch, Merging).
 - **D4** (owner, after plan review, 2026-11-14): Merge the spec and this plan into `main` through lowmason/embedding-data#8 (merge commit `e1470e7`), and delete the remote planning branch. Execution starts from `main`. Applied in: Global Constraints (Branch).
-- **D5** (owner, brief, 2026-11-16): Plan 11 finishes in `specs/naics-evaluation-data-roadmap.md` as Stages 1 and 4, with the lighter Stage 1 process. Stage 1 runs Task 11 Step 1 (a new snapshot), Step 3 (the first run's ID only), Step 4 (Gate 2), Step 6 for the first run only (`verify`, no `compare-runs`), Steps 7 and 8, and Step 8a, which writes `specs/naics-evaluation-data-stage-1-findings.md`. Stage 4 runs Steps 5, 6 (the replay's `verify` and `compare-runs`), 9 and 10, then the Plan Completion Protocol. When Stage 1's Exit holds, Stage 1 ticks its roadmap box with the stamp `> Stage 1: COMPLETE (<date>) — implemented by plan 11 (specs/plans/11-ita-establishment-targets.md), Task 11 first build; findings in specs/naics-evaluation-data-stage-1-findings.md.` and changes `Stage 1` to `Stage 4` in this plan's Roadmap line. Stage 1 does not run the Plan Completion Protocol. Applied in: header (Process line), Task 11.
+- **D5** (owner, brief, 2026-11-16): Plan 11 finishes in `specs/naics-evaluation-data-roadmap.md` as Stages 1 and 4, with the lighter Stage 1 process. Stage 1 runs Task 11 Step 1 (a new snapshot), Step 3 (the first run's ID only), Step 4 (Gate 2), Step 6 for the first run only (`verify`, no `compare-runs`), Steps 7 and 8, and Step 8a, which writes `specs/findings/naics-evaluation-data-stage-1-findings.md`. Stage 4 runs Steps 5, 6 (the replay's `verify` and `compare-runs`), 9 and 10, then the Plan Completion Protocol. When Stage 1's Exit holds, Stage 1 ticks its roadmap box with the stamp `> Stage 1: COMPLETE (<date>) — implemented by plan 11 (specs/plans/11-ita-establishment-targets.md), Task 11 first build; findings in specs/findings/naics-evaluation-data-stage-1-findings.md.` and changes `Stage 1` to `Stage 4` in this plan's Roadmap line. Stage 1 does not run the Plan Completion Protocol. Applied in: header (Process line), Task 11.
 - **D6** (owner, brief, 2026-11-16): Preservation (Task 11 Step 8) runs in Stage 1, reversing `cbeaf2b`'s move to Stage 4. Applied in: `specs/naics-evaluation-data-roadmap.md` (Choices made, Stage 1 Exit and Leaves out, Stage 4), Task 11 Step 8.
 - **D7** (owner, Stage 4 planning stop-and-ask, 2026-11-18): Keep both CLI output shapes that the ledger marks `Ruling (unclear):`. The `compare-runs` failure line prints `run FIRST,SECOND; path DIR1,DIR2`, and `import-reference` success prints the data-relative path as a JSON string. No code changes. Applied in: Task 11 Steps 9 and 11.
 - **D8** (owner, Stage 4 planning stop-and-ask, 2026-11-18): Keep the `n_multi_industry_employers` reading (the EIN has `a` and at least one other industry in the same year), and clarify the spec to match. Applied in: Task 11 Step 9a (spec amendment).
@@ -1444,7 +1444,7 @@ Message: `test: add Stage 10 raw-to-target V12 chain and reconciliation`.
 ### Task 11: Full-data acceptance (owner-gated)
 
 **Files:**
-- Create (Stage 1): `specs/naics-evaluation-data-stage-1-findings.md`
+- Create (Stage 1): `specs/findings/naics-evaluation-data-stage-1-findings.md`
 - Modify (Stage 1): `specs/naics-evaluation-data-roadmap.md` (Stage 1 tick and stamp),
   this plan's Roadmap line
 - Create (Stage 4): `specs/findings/stage-10-ita-establishment-targets.md`
@@ -1619,7 +1619,7 @@ lines in the ledger folder.
 
 > Deviation: run in Stage 1 under D5 and D6.
 
-- Write `specs/naics-evaluation-data-stage-1-findings.md`, one screen: the run ID, the
+- Write `specs/findings/naics-evaluation-data-stage-1-findings.md`, one screen: the run ID, the
   `outputs.json` pin, the `inputs.json` and `report.json` SHA-256, the Stage 1 snapshot
   values, the wall time and maximum RSS of `build` and `verify`, the bundle size, the
   Step 7 and Step 8 outcomes, and where the ledger's backup lives.

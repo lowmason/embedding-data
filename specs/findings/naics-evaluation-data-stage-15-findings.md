@@ -1,7 +1,7 @@
 # NAICS evaluation data — Stage 15 findings: BEA input-output tables
 
 Task 5 passed on December 1, 2026, after the owner adopted decision D2 in
-[plan 22](plans/completed/22-bea-input-output-tables.md). The accepted bundle below supplies partial,
+[plan 22](../plans/completed/22-bea-input-output-tables.md). The accepted bundle below supplies partial,
 non-headline evidence for O9 and O10.
 
 Stage 15 of `specs/naics-evaluation-data-roadmap.md` builds O9 and O10 from
@@ -194,7 +194,7 @@ uv run --offline --locked python scripts/preflight_bea.py measure \
   The 2026 and 2027 schedules named no 2022 detail benchmark release. No public
   release or announced date was found. [BEA Director’s article](https://www.bea.gov/news/blog/2026-05-04/looking-supply-chain-intel-explore-beas-supply-and-use-tables) · [Detail selector](https://apps.bea.gov/iTable/?reqid=1602&isuri=1&step=8&categories=Core#eyJhcHBpZCI6MTYwMiwic3RlcHMiOlsxLDIsMyw1XSwiZGF0YSI6W1siY2F0ZWdvcmllcyIsIkNvcmUiXSxbIlRhYmxlX0xpc3QiLCJVc2VCUlBybyJdLFsiUmJEZXRhaWxMdmwiLCJERVQiXV19) · [2026 schedule](https://www.bea.gov/news/schedule) · [2027 schedule](https://www.bea.gov/news/schedule/next-year)
 
-The [validation report](findings/stage-15-bea-feasibility/validation_report.md)
+The [validation report](stage-15-bea-feasibility/validation_report.md)
 gives the companion-workbook checks and the published cells behind the rounding review.
 
 ## R8.4

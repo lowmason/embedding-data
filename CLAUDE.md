@@ -322,7 +322,7 @@ supervises memory, disk and wall-clock limits: `stage9_guard.py build RUN_ID` wi
 and `post-checks RUN_ID --data-dir ROOT`. Each production write needs the owner's go-ahead.
 Stage 9's first build took no freeze window. No replay, `compare-runs`, independent
 reconciliation or scientific acceptance ran. The
-[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md) record the causes of the
+[Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md) record the causes of the
 failed builds, the r5 figures and the limits. The old
 [attempt finding](specs/findings/stage-9-acs-targets.md) stays unchanged.
 
@@ -443,7 +443,7 @@ pytest run and full-data command, run `pgrep -fl
 anything. Each production write needs the owner's go-ahead and the owner's confirmation that
 no Stage 9 freeze window is open: the freeze with the first build, the replay build and any
 cleanup of a failed run's leftover staging. The
-[Stage 17 finding](specs/naics-evaluation-data-stage-17-findings.md) records the commands,
+[Stage 17 finding](specs/findings/naics-evaluation-data-stage-17-findings.md) records the commands,
 counts, cost and what is not claimed. The minimum number of headline earners for each
 category (O23) is in `specs/findings/v9-acs-wage-minimum-earners.md`. Reads of the file follow
 `specs/evaluation-protocol.md`, Section 2 (O24). No read is allowed, and no panel result is
@@ -487,7 +487,7 @@ the cost and the limits. The first run, `r1`, is superseded: the
 wrapped-ZIP check in `sam_raw.py` changed a hashed file, so `verify` refuses `r1`. Its
 `report.json` equals that of `r2`. The registration status and EVS source tallies of the
 preflight script close to a domain (`A`, `E`, `A~E`; `D&B`, `E&Y`). The
-[Stage 14 findings](specs/naics-evaluation-data-stage-14-findings.md) record the commands,
+[Stage 14 findings](specs/findings/naics-evaluation-data-stage-14-findings.md) record the commands,
 counts, cost and limits. `vendor_link_pairs.parquet` holds UEI pairs and stays on this
 machine. No output may feed embedder training, curriculum, hard-negative mining or model
 selection (R8.4). Every target keeps `size_gate_pending`. The headline minimum counts (O26),
@@ -540,7 +540,7 @@ A bundle under `data/derived/bea/input-output/<RUN_ID>/` has
 `bea_io_bundle.SOFTWARE_FILES` includes the registered layout
 `src/embedding_data/bea_io_layout.json`, whose SHA-256 is in the software record.
 `verify` checks the detached pin and replays from the pinned inputs and software.
-The [Stage 15 finding](specs/naics-evaluation-data-stage-15-findings.md) records the
+The [Stage 15 finding](specs/findings/naics-evaluation-data-stage-15-findings.md) records the
 accepted run. BEA evidence is non-headline and carries no `size_gate_pending` flag.
 R8.4 excludes the outputs from training, curriculum, hard-negative mining, and model
 selection.

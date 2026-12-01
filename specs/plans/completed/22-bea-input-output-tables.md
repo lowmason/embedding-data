@@ -76,7 +76,7 @@ subagent cannot ask the owner for a go-ahead.
   published intermediate-total row cell of column `j`. No total is recomputed.
 - **Paths.** Raw files: `data/raw/bea/input-output/<snapshot ISO>/<BEA file name>`.
   Bundles: `data/derived/bea/input-output/<RUN_ID>/`. Findings:
-  `specs/naics-evaluation-data-stage-15-findings.md`.
+  `specs/findings/naics-evaluation-data-stage-15-findings.md`.
 - **Runs.** Run IDs match `[A-Za-z0-9][A-Za-z0-9_-]*`. An existing final or
   `<RUN_ID>.part` fails. A later run never reuses, overwrites or deletes it.
 - **Offline.** `import-file`, `build`, `verify` and `compare-runs` load no `.env`, read no
@@ -327,7 +327,7 @@ subagent cannot ask the owner for a go-ahead.
 | `tests/bea_fixtures.py` | 1–3, 11 | XLSX and ZIP writers, synthetic tables, V12 chain |
 | `tests/test_bea_io_*.py`, `tests/test_published_target_contract.py`, `tests/test_preflight_bea.py`, `tests/test_reconcile_bea_io_tables.py` | 1–12 | Tests |
 | `README.md` | 10 | Command contract section |
-| `specs/naics-evaluation-data-stage-15-findings.md` | 5, 13, 14 | Preflight, run and handoff |
+| `specs/findings/naics-evaluation-data-stage-15-findings.md` | 5, 13, 14 | Preflight, run and handoff |
 | `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md` | 14 | Source spec amendment |
 | `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`, `specs/history.md`, `specs/completed/bea-input-output-tables.md` | 14 | Completion records, spec retirement |
 
@@ -858,7 +858,7 @@ Message: `feat: add the BEA preflight checks`.
 
 **Files:**
 - Create: `src/embedding_data/bea_io_layout.json`
-- Create: `specs/naics-evaluation-data-stage-15-findings.md` (Preflight section)
+- Create: `specs/findings/naics-evaluation-data-stage-15-findings.md` (Preflight section)
 - Test: `tests/test_bea_io_layout.py` (one test added)
 
 - [x] **Step 1: Preservation baseline**
@@ -1546,7 +1546,7 @@ staging needs its own go-ahead.
 ### Task 14: Findings, source spec amendment and completion (controller)
 
 **Files:**
-- Modify: `specs/naics-evaluation-data-stage-15-findings.md`
+- Modify: `specs/findings/naics-evaluation-data-stage-15-findings.md`
 - Modify: `specs/embedding-evaluation-data-spec.md`
 - Modify: `CLAUDE.md`
 - Modify at completion: `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`,
@@ -1653,7 +1653,7 @@ Run the Stage 9 `pgrep` check, then open the PR and follow the owner's PR-lifecy
   `data/derived/bea/input-output/stage15_bea_io_20261201_r1/`. Its detached
   SHA-256 is `e2e439206066f77b5591ee2ba6c7413ffa731c3f351813daba34a135ff44c377`
   and its raw snapshot is `2026-11-23`. A later hardening stage can use those
-  inputs and the accepted [Stage 15 findings](../../naics-evaluation-data-stage-15-findings.md).
+  inputs and the accepted [Stage 15 findings](../../findings/naics-evaluation-data-stage-15-findings.md).
   Decision D3 keeps the first bundle and its original pin usable with the reviewed
   verifier. The separate `compare-runs` command still compares the full reports
   and software records. A different Parquet row-group boundary can change the
@@ -1661,7 +1661,7 @@ Run the Stage 9 `pgrep` check, then open the PR and follow the owner's PR-lifecy
 - **O19, the BEA protocol section**, consumes `report.json` for the input and
   customer share distributions and code-table flag counts, and
   `bea_io_totals.parquet` for the published denominators and totals. Use the
-  bundle universe and limits in the [Stage 15 findings](../../naics-evaluation-data-stage-15-findings.md#for-the-resume-and-o19)
+  bundle universe and limits in the [Stage 15 findings](../../findings/naics-evaluation-data-stage-15-findings.md#for-the-resume-and-o19)
   and [stage spec](../../completed/bea-input-output-tables.md).
   O9 and O10 use one non-headline evidence family. R8.4 excludes it from
   training, curriculum, hard-negative mining, and model selection. Protocol VL6

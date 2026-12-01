@@ -60,7 +60,7 @@ stage and puts this stamp under its entry, which cites the Deviation note:
   distributions. Add no dependency, marker or console entry point. New code goes in
   `scripts/` and `tests/` only. `tests/conftest.py` may gain one `SLOW_TESTS` entry (Task 4).
 - **Frozen records.** Do not edit `scripts/measure_ita_minimum_counts.py`,
-  `tests/minimum_count_fixtures.py`, `specs/naics-evaluation-data-stage-5-findings.md` or
+  `tests/minimum_count_fixtures.py`, `specs/findings/naics-evaluation-data-stage-5-findings.md` or
   `specs/findings/stage-5-tri-parent-links.md`.
 - **Leave alone.** The runs under `data/derived/epa_tri/parent-links/`, the raw tree under
   `data/`, `data/raw/manifest.jsonl` and the evidence directory
@@ -900,7 +900,7 @@ Rollout stays unchanged (spec "What gets built", item 4).
 
 ```bash
 git fetch origin
-uv run --locked python -c "import subprocess; from embedding_data.tri_bundle import SOFTWARE_FILES; changed = set(subprocess.run(['git', 'diff', '--name-only', 'origin/main...HEAD'], capture_output=True, text=True, check=True).stdout.split()); frozen = set(SOFTWARE_FILES) | {'scripts/measure_ita_minimum_counts.py', 'tests/minimum_count_fixtures.py', 'specs/naics-evaluation-data-stage-5-findings.md', 'specs/findings/stage-5-tri-parent-links.md'}; print(sorted(changed & frozen) or 'none frozen'); print(sorted(changed))"
+uv run --locked python -c "import subprocess; from embedding_data.tri_bundle import SOFTWARE_FILES; changed = set(subprocess.run(['git', 'diff', '--name-only', 'origin/main...HEAD'], capture_output=True, text=True, check=True).stdout.split()); frozen = set(SOFTWARE_FILES) | {'scripts/measure_ita_minimum_counts.py', 'tests/minimum_count_fixtures.py', 'specs/findings/naics-evaluation-data-stage-5-findings.md', 'specs/findings/stage-5-tri-parent-links.md'}; print(sorted(changed & frozen) or 'none frozen'); print(sorted(changed))"
 ```
 
 Expected: `none frozen`, then only the files of this plan's File Structure (and the plan file

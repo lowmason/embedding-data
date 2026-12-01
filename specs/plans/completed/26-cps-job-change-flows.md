@@ -16,7 +16,7 @@ window during acceptance. Keep all 51 files in the build's software seal byte-id
 
 **Spec:** The Stage 27 entry in `specs/naics-evaluation-data-roadmap.md` governs scope.
 `specs/completed/cps-job-change-flows.md` supplies the bundle and estimation contracts.
-Read `specs/naics-evaluation-data-stage-11-findings.md` and the handoffs in
+Read `specs/findings/naics-evaluation-data-stage-11-findings.md` and the handoffs in
 `specs/plans/completed/23-cps-job-change-flows.md` and
 `specs/plans/completed/25-acs-targets-sampled-reconciliation.md`.
 
@@ -462,7 +462,7 @@ and all 12 independent checks passed on the replay.
   and independent reconstruction of the distributions support those inputs. Every target
   retains `size_gate_pending`.
 - **O21, CPS protocol section.** Use the accepted bundle and replay finding with the
-  [Stage 11 first-build findings](../../naics-evaluation-data-stage-11-findings.md) for the
+  [Stage 11 first-build findings](../../findings/naics-evaluation-data-stage-11-findings.md) for the
   product counts and methodological limits. The published funnels are pooled. Per-period
   funnels are tracked in the CPS Stage 11 backlog and can be revisited if O21 needs them.
   → item: 23-cps-job-change-flows.

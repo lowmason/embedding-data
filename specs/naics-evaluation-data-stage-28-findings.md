@@ -159,7 +159,7 @@ The measurement read `stage9_acs_targets_20261126_r5` in place under
 data root. The detached digest authenticates the inventory first. Each selected
 member was checked against the authenticated size and SHA-256 before parsing.
 
-[Stage 9 r5 finding](naics-evaluation-data-stage-9-findings.md) ·
+[Stage 9 r5 finding](findings/naics-evaluation-data-stage-9-findings.md) ·
 [Stage 26 sampled reconciliation](findings/stage-26-acs-targets-sampled-reconciliation.md) ·
 [Deferred Stage 9 replay and compare-runs](deferred_items.md#24-acs-targets-first-build--2026-11-28)
 

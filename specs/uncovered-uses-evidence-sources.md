@@ -112,8 +112,8 @@ project would write. A company-name match never establishes a link.
 
 | Use | Roadmap outcome | Verdict | Source |
 |---|---|---|---|
-| Supply-chain dependency | O9 | **Covered, partial, non-headline** | Published input shares in the [verified BEA bundle](naics-evaluation-data-stage-15-findings.md#first-verified-bundle) |
-| Look-alike prospecting | O10 | **Covered, partial, non-headline** | Published customer shares in the [verified BEA bundle](naics-evaluation-data-stage-15-findings.md#first-verified-bundle) |
+| Supply-chain dependency | O9 | **Covered, partial, non-headline** | Published input shares in the [verified BEA bundle](findings/naics-evaluation-data-stage-15-findings.md#first-verified-bundle) |
+| Look-alike prospecting | O10 | **Covered, partial, non-headline** | Published customer shares in the [verified BEA bundle](findings/naics-evaluation-data-stage-15-findings.md#first-verified-bundle) |
 | KYB and anomaly detection | O6 | Covered, partial | USAspending subawards with SAM.gov entity NAICS |
 | Peer and competitor detection | O7 | Covered, partial | EPA TRI facility parent links |
 | Holding-company classification | O8 | Covered, partial | EPA TRI facility parent links |
@@ -123,7 +123,7 @@ The two BEA rows were amended on 2026-11-23, as the rule "Verdicts are condition
 requires. The Stage 15 preflight read the real files and stopped on three measured
 mismatches with the layout this spec assumed (a repeated concordance code on 93 rows,
 two uncoded Use columns, and one commodity outside the rounding bound). The record is
-`specs/naics-evaluation-data-stage-15-findings.md`. Source 1 below stays as the plan
+`specs/findings/naics-evaluation-data-stage-15-findings.md`. Source 1 below stays as the plan
 of record. On 2026-12-01 the owner adopted decision D2 in plan 22 and reopened Task 5.
 The Stage 15 finding records the document checks and the first verified build.
 Both uses now have partial, non-headline evidence from that bundle.
@@ -404,7 +404,7 @@ text through its own plan. Each later stage adds only its own source.
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 2 — on plan completion, tick the stage and re-validate later stages against what shipped.
 
 - Stage 2 has no plan. Its Exit is this committed, owner-approved spec and
-  `specs/naics-evaluation-data-stage-2-findings.md`.
+  `specs/findings/naics-evaluation-data-stage-2-findings.md`.
 - Three builds cover five uses: BEA (O9, O10), TRI (O7, O8), and USAspending
   with SAM.gov (O6). O11 needs no build.
 - The owner re-ranks Track B after Stage 2 reports.

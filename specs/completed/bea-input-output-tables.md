@@ -1,7 +1,7 @@
 # BEA input–output tables
 
 **Status: COMPLETE (2026-12-01)** — implemented by [plan 22](../plans/completed/22-bea-input-output-tables.md).
-The [Stage 15 findings](../naics-evaluation-data-stage-15-findings.md) record the verified bundle.
+The [Stage 15 findings](../findings/naics-evaluation-data-stage-15-findings.md) record the verified bundle.
 
 > Next step: writing-plans in a fresh session against this file. Do not fetch
 > any BEA file, and do not build, before the plan exists and the owner gives
@@ -606,7 +606,7 @@ equal or unequal.
    keeps its earlier bytes as a prefix. The raw audit
    (`uv run embedding-data audit --data-dir ...`) reports zero discrepancies.
    The Stage 4 bundle is byte-identical.
-7. Write `specs/naics-evaluation-data-stage-15-findings.md`: the run ID, the
+7. Write `specs/findings/naics-evaluation-data-stage-15-findings.md`: the run ID, the
    pin, the snapshot date, the wall time, maximum RSS and bundle size of the
    real run, the preflight outcomes and the main counts.
 

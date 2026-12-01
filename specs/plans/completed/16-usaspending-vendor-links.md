@@ -49,7 +49,7 @@ or a command whose output decides the next step. No subagent is dispatched.
   and nothing cites. Compare against `r2` only. Never touch the raw files under
   `ROOT/raw/usaspending/subcontracts/2026-11-19/` and
   `ROOT/raw/sam/entity-extract/public-monthly-v2/2026-10/`, or their manifest lines. Do not
-  edit `specs/naics-evaluation-data-stage-14-findings.md`,
+  edit `specs/findings/naics-evaluation-data-stage-14-findings.md`,
   `scripts/reconcile_usaspending_vendor_links.py` or the O6 row of the roadmap. Never use the
   main checkout, the Codex worktree or another session's branch.
 - **Software identity.** `vendor_link_bundle.SOFTWARE_FILES` lists 26 files, among them
@@ -322,7 +322,7 @@ from `E`.
 - [x] **Step 1: Write the finding**
 
 Model it on `specs/findings/stage-10-ita-establishment-targets.md`. Cite
-`specs/naics-evaluation-data-stage-14-findings.md` for the counts. Do not restate them.
+`specs/findings/naics-evaluation-data-stage-14-findings.md` for the counts. Do not restate them.
 Sections:
 1. **Selected runs and pins.** A table: `r2` and the replay, each with the SHA-256 of
    `outputs.json` (the detached pin), `inputs.json` and `report.json`. File count and byte
