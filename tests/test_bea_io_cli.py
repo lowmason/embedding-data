@@ -401,3 +401,37 @@ def test_software_files_equal_the_command_import_closure():
     closure = {module_file(name) for name in subprocess_modules('embedding_data.bea_io_tables')}
     assert set(bea_io_bundle.SOFTWARE_FILES) == closure | {
         'src/embedding_data/bea_io_layout.json', 'pyproject.toml', 'uv.lock'}
+
+
+@pytest.mark.parametrize('run_id', [
+    '../../../../outside', '.', '..', '/Users/example/file', r'C:\Users\example\file',
+    r'..\..\outside', r'\\server\share\file', 'C:outside',
+], ids=['traversal', 'current', 'parent', 'posix-absolute', 'windows-absolute',
+        'windows-traversal', 'unc', 'drive-relative'])
+def test_invalid_path_like_run_ids_are_hidden(cli_runner, data_directory, run_id):
+    result = cli_runner.invoke(app, [
+        'verify', run_id, '--outputs-sha256', '0' * 64, *data_arguments(data_directory)])
+    assert_failure(result, 'verify', 'validation', '-', f'{BUNDLES}/-')
+
+
+@pytest.mark.parametrize('first,second,display_first,display_second', [
+    ('../../../../outside', 'valid', '-', 'valid'),
+    ('valid', '/Users/example/file', 'valid', '-'),
+    ('..', r'C:\Users\example\file', '-', '-'),
+], ids=['unsafe-first', 'unsafe-second', 'both-unsafe'])
+def test_compare_hides_unsafe_paths_in_both_slots(
+    cli_runner, data_directory, first, second, display_first, display_second,
+):
+    result = cli_runner.invoke(app, [
+        'compare-runs', first, second, *data_arguments(data_directory)])
+    assert_failure(result, 'compare-runs', 'validation', f'{display_first},{display_second}',
+                   f'{BUNDLES}/{display_first},{BUNDLES}/{display_second}')
+
+
+def test_build_hides_git_child_stderr(cli_runner, cli_source, monkeypatch, tmp_path, capfd):
+    # An invalid repository path makes the real Git subprocess fail and write to its stderr.
+    monkeypatch.setenv('GIT_DIR', str(tmp_path / 'missing-git-directory'))
+    result = cli_runner.invoke(app, build_arguments(cli_source, 'bad'))
+    assert_failure(result, 'build', 'unexpected', 'bad', f'{BUNDLES}/bad')
+    assert capfd.readouterr() == ('', '')
+    assert not (cli_source.data / BUNDLES / 'bad').exists()

@@ -199,15 +199,15 @@ def test_failure_removes_only_its_own_staging(monkeypatch, source):
     other = final.with_name('another.part')
     other.mkdir(parents=True)
     (other / 'sentinel').write_bytes(b'other staging')
-    write_json = target_io.write_json
+    write_json = bundle._write_stage_json
 
-    def fail_after_inputs(file, value):
-        if file.name == 'report.json':
-            assert (file.parent / 'inputs.json').is_file()
+    def fail_after_inputs(staging_fd, name, value):
+        if name == 'report.json':
+            assert (final.with_suffix('.part') / 'inputs.json').is_file()
             raise OSError('synthetic write failure')
-        write_json(file, value)
+        write_json(staging_fd, name, value)
 
-    monkeypatch.setattr(target_io, 'write_json', fail_after_inputs)
+    monkeypatch.setattr(bundle, '_write_stage_json', fail_after_inputs)
     with pytest.raises(OSError, match='synthetic write failure'):
         source.build(final.name)
     assert not final.exists()
@@ -350,11 +350,11 @@ def test_publication_rechecks_inputs_file_set_and_final_name(
     shutil.copytree(source.data, data)
     source = replace(source, data=data)
     final = bundle.run_directory(data, 'race')
-    write_json = target_io.write_json
+    write_json = bundle._write_stage_json
 
-    def interrupt(file, value):
-        write_json(file, value)
-        if file.name != 'report.json':
+    def interrupt(staging_fd, name, value):
+        write_json(staging_fd, name, value)
+        if name != 'report.json':
             return
         if change == 'raw':
             raw = bea_io_raw.raw_path(data, 'use-detail', SNAPSHOT)
@@ -363,12 +363,12 @@ def test_publication_rechecks_inputs_file_set_and_final_name(
             codes = data / 'derived' / 'codes' / source.run / 'outputs.json'
             codes.write_bytes(codes.read_bytes() + b'changed')
         elif change == 'extra':
-            (file.parent / 'extra').mkdir()
+            (final.with_suffix('.part') / 'extra').mkdir()
         elif change == 'new_final':
             final.mkdir()
             (final / 'sentinel').write_bytes(b'other publisher')
 
-    monkeypatch.setattr(target_io, 'write_json', interrupt)
+    monkeypatch.setattr(bundle, '_write_stage_json', interrupt)
     with pytest.raises(ValueError, match=reason):
         source.build('race')
     assert not final.with_suffix('.part').exists()
@@ -493,7 +493,7 @@ def test_build_preserves_a_replacement_staging_directory(point, source, monkeypa
     final = bundle.run_directory(source.data, f'replaced_{point}')
     stage = final.with_suffix('.part')
     parked = final.with_suffix('.parked')
-    write_json = target_io.write_json
+    write_json = bundle._write_stage_json
     hash_file = manifest.sha256_file
 
     def replace_staging():
@@ -501,11 +501,10 @@ def test_build_preserves_a_replacement_staging_directory(point, source, monkeypa
         stage.mkdir()
         (stage / 'replacement').write_bytes(b'someone else')
 
-    def interrupted_write(file, value):
-        write_json(file, value)
-        if ((point == 'after_inventory' and file == stage / 'outputs.json')
-                or (point in {'before_inventory', 'write_failure'}
-                    and file == stage / 'report.json')):
+    def interrupted_write(staging_fd, name, value):
+        write_json(staging_fd, name, value)
+        if ((point == 'after_inventory' and name == 'outputs.json')
+                or (point in {'before_inventory', 'write_failure'} and name == 'report.json')):
             replace_staging()
             if point == 'write_failure':
                 raise OSError('injected after replacement')
@@ -516,7 +515,7 @@ def test_build_preserves_a_replacement_staging_directory(point, source, monkeypa
             replace_staging()
         return digest
 
-    monkeypatch.setattr(target_io, 'write_json', interrupted_write)
+    monkeypatch.setattr(bundle, '_write_stage_json', interrupted_write)
     monkeypatch.setattr(manifest, 'sha256_file', interrupted_hash)
     error = OSError if point == 'write_failure' else ValueError
     reason = 'injected after replacement' if point == 'write_failure' else 'staging directory'
@@ -544,3 +543,76 @@ def test_verify_decodes_the_authenticated_inventory_without_reopening(built, sou
                                   expected_outputs_sha256=built['outputs_sha256'])
     assert result['run_id'] == 'first'
     assert opened == [outputs]
+
+
+@pytest.mark.parametrize('point', ['execution', 'directory_open', 'metadata_write'])
+def test_replaced_stage_cannot_redirect_metadata_writes(point, monkeypatch, source):
+    final = bundle.run_directory(source.data, f'metadata_replacement_{point}')
+    stage = final.with_suffix('.part')
+    parked = final.with_suffix('.parked')
+    sentinels = {'inputs.json': b'prior input metadata', 'report.json': b'prior report'}
+    execution = {'commit': 'a' * 40, 'dirty': False, 'created_at': '2025-11-16T10:00:00Z'}
+
+    def replace_staging():
+        stage.rename(parked)
+        stage.mkdir()
+        for name, body in sentinels.items():
+            (stage / name).write_bytes(body)
+
+    def record_execution():
+        if point == 'execution':
+            replace_staging()
+        return execution
+
+    open_fd = bundle.os.open
+
+    def interrupted_open(path, *args, **kwargs):
+        if point == 'directory_open' and path == stage:
+            replace_staging()
+        return open_fd(path, *args, **kwargs)
+
+    write_json = bundle._write_stage_json
+
+    def interrupted_write(staging_fd, name, value):
+        if point == 'metadata_write' and name == 'inputs.json':
+            replace_staging()
+        write_json(staging_fd, name, value)
+
+    monkeypatch.setattr(bundle, '_execution', record_execution)
+    monkeypatch.setattr(bundle.os, 'open', interrupted_open)
+    monkeypatch.setattr(bundle, '_write_stage_json', interrupted_write)
+    with pytest.raises(ValueError, match='staging directory'):
+        source.build(final.name)
+    assert {name: (stage / name).read_bytes() for name in sentinels} == sentinels
+    assert not final.exists()
+    assert (parked / 'bea_io_use_targets.parquet').is_file()
+    assert (parked / 'inputs.json').exists() == (point == 'metadata_write')
+
+
+def test_build_records_historical_execution(monkeypatch, source):
+    execution = {'commit': 'a' * 40, 'dirty': True, 'created_at': '2025-11-16T10:00:00Z'}
+    monkeypatch.setattr(bundle, '_execution', lambda: execution)
+    built = source.build('historical_execution')
+    directory = Path(built['directory'])
+    assert json.loads((directory / 'inputs.json').read_bytes())['execution'] == execution
+    result = bundle.verify_bundle(
+        directory, source.data, expected_outputs_sha256=built['outputs_sha256'],
+    )
+    assert result['run_id'] == 'historical_execution'
+
+
+@pytest.mark.parametrize('name', ['inputs.json', 'report.json', 'outputs.json'])
+def test_build_requires_exclusive_metadata_files(name, monkeypatch, source):
+    final = bundle.run_directory(source.data, 'exclusive_' + name.removesuffix('.json'))
+    stage = final.with_suffix('.part')
+    execution = bundle._execution
+
+    def collide():
+        (stage / name).write_bytes(b'previous metadata')
+        return execution()
+
+    monkeypatch.setattr(bundle, '_execution', collide)
+    with pytest.raises(FileExistsError):
+        source.build(final.name)
+    assert not final.exists()
+    assert not stage.exists()

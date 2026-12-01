@@ -13,11 +13,12 @@ The constants repeat Stage 4's on purpose, so that importing this module stays l
 import json
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
 
-from embedding_data import manifest, target_io
+from embedding_data import target_io
 
 RUN_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]*')
 PIN = re.compile(r'[0-9a-f]{64}')
@@ -106,9 +107,10 @@ def select_codes(data_dir: Path, codes_run: str, *, codes_outputs_sha256: str) -
         raise ValueError('invalid detached checksum')
     directory = target_io.relative_file(data_dir, f'derived/codes/{codes_run}')
     outputs_file = target_io.relative_file(directory, 'outputs.json')
-    if manifest.sha256_file(outputs_file) != codes_outputs_sha256:
+    contents = outputs_file.read_bytes()
+    if sha256(contents).hexdigest() != codes_outputs_sha256:
         raise ValueError('detached inventory checksum differs')
-    outputs = json.loads(outputs_file.read_text())
+    outputs = json.loads(contents.decode('utf-8'))
     target_io.verify_inventory(directory, outputs, INVENTORY_NAMES)
     inputs = _read_object(directory / 'inputs.json', 'schema_version', 'run_id')
     report = _read_object(directory / 'report.json', 'schema_version', 'tables')

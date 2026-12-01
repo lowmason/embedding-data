@@ -582,3 +582,27 @@ def test_verify_refuses_a_selection_that_differs_from_the_bundle(codes, field):
     stale = dataclasses.replace(selected, **{field: stale_frames(selected)[field]})
     with pytest.raises(ValueError, match='selected codes tables changed'):
         stale.verify()
+
+
+def test_select_codes_parses_the_pinned_inventory_bytes(codes, monkeypatch, tmp_path):
+    data_dir, run, pin = codes
+    root, directory = copy_bundle(data_dir, run, tmp_path)
+    outputs = directory / 'outputs.json'
+    expected = json.loads(outputs.read_bytes())
+    original = Path.open
+    opened = []
+
+    def replace_after_open(path, *args, **kwargs):
+        stream = original(path, *args, **kwargs)
+        if path == outputs:
+            opened.append(path)
+            if len(opened) == 1:
+                replacement = outputs.with_suffix('.replacement')
+                replacement.write_bytes(b'{"untrusted": true}')
+                replacement.replace(outputs)
+        return stream
+
+    monkeypatch.setattr(Path, 'open', replace_after_open)
+    selected = bea_io_selection.select_codes(root, run, codes_outputs_sha256=pin)
+    assert selected.outputs == expected
+    assert opened == [outputs]

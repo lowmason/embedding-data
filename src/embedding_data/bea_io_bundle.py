@@ -1,6 +1,7 @@
 '''Build, authenticate and compare immutable BEA input-output bundles.'''
 
 import json
+import os
 import platform
 import re
 import shutil
@@ -154,7 +155,8 @@ def _same(comparison: dict) -> bool:
 
 def _execution() -> dict:
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=SOFTWARE_ROOT, text=True).strip()
+        return subprocess.check_output(
+            ['git', *args], cwd=SOFTWARE_ROOT, text=True, stderr=subprocess.PIPE).strip()
 
     return {'commit': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain', '--untracked-files=normal')),
@@ -288,6 +290,12 @@ def _require_owned_stage(staging: Path, identity: tuple[int, int]) -> None:
         raise ValueError('staging directory changed')
 
 
+def _write_stage_json(staging_fd: int, name: str, value: object) -> None:
+    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=staging_fd)
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+        file.write(_canonical(value))
+
+
 def build(
     data_dir: Path, run_id: str, *, codes_run: str, codes_outputs_sha256: str, snapshot: date,
     layout: Layout | None = None,
@@ -298,6 +306,7 @@ def build(
     identity = _directory_identity(staging)
     if identity is None:
         raise ValueError('staging directory changed')
+    staging_fd = None
     try:
         software = freeze_software()
         layout = bea_io_layout.load_layout() if layout is None else layout
@@ -306,8 +315,13 @@ def build(
         raw = bea_io_raw.citations(data_dir, files)
         report = _compute(staging, files, selected, layout, snapshot)
         inputs = _inputs(run_id, selected, raw, snapshot, layout, software, _execution())
-        target_io.write_json(staging / 'inputs.json', inputs)
-        target_io.write_json(staging / 'report.json', report)
+        _require_owned_stage(staging, identity)
+        staging_fd = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        opened = os.fstat(staging_fd)
+        if (opened.st_dev, opened.st_ino) != identity:
+            raise ValueError('staging directory changed')
+        _write_stage_json(staging_fd, 'inputs.json', inputs)
+        _write_stage_json(staging_fd, 'report.json', report)
 
         selected.verify()
         if freeze_software() != software:
@@ -318,7 +332,7 @@ def build(
 
         _require_owned_stage(staging, identity)
         outputs_file = staging / 'outputs.json'
-        target_io.write_json(outputs_file, target_io.inventory(staging, list(FILES)))
+        _write_stage_json(staging_fd, 'outputs.json', target_io.inventory(staging, list(FILES)))
         _require_owned_stage(staging, identity)
         _require_file_set(staging)
         safe_path(final, data_dir)
@@ -329,6 +343,8 @@ def build(
         staging.rename(final)
         return {'run_id': run_id, 'directory': str(final), 'outputs_sha256': pin}
     finally:
+        if staging_fd is not None:
+            os.close(staging_fd)
         if _directory_identity(staging) == identity:
             safe_path(staging, data_dir)
             shutil.rmtree(staging)

@@ -11,7 +11,7 @@ content. An unequal `compare-runs` exits 1.
 import json
 from collections.abc import Callable
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated
 
 import httpx
@@ -59,9 +59,14 @@ def _invoke(command: str, run_id: str, path: object, operation: Callable[[], obj
         raise typer.Exit(2) from None
 
 
+def _display_run_id(run_id: str) -> str:
+    if run_id in {'.', '..'} or '/' in run_id or '\\' in run_id or PureWindowsPath(run_id).drive:
+        return NO_RUN
+    return ascii(run_id)[1:-1]
+
+
 def _invoke_bundle(command: str, operation: Callable[[], dict], *run_ids: str) -> dict:
-    # Run IDs can still be invalid when reporting a failure. Escape control characters.
-    display_ids = [ascii(run_id)[1:-1] for run_id in run_ids]
+    display_ids = [_display_run_id(run_id) for run_id in run_ids]
     paths = ','.join(f'{BUNDLES}/{run_id}' for run_id in display_ids)
     return _invoke(command, ','.join(display_ids), paths, operation)
 
