@@ -434,6 +434,9 @@ respectively, on 2026-11-30.
       ROUTING: brainstorming
 
 > Stage 30: COMPLETE (2026-12-01) — implemented by [the approved design](completed/evaluation-protocol-bea-input-output.md) (owner, "Yes"). [Section 7](evaluation-protocol.md#section-7-bea-inputoutput-tables) records the non-headline BEA rules and the consuming-spec admission gate.
+> The protocol is on `main`. The next BEA work is the consuming spec amendment
+> in `naics-embedder` and the owner's admission of its exact commit under BEA5.
+> [PR #97](https://github.com/lowmason/embedding-data/pull/97)
 > Next: resume the roadmap.
 
 ## Ranked list — Track B
