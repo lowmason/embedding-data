@@ -337,3 +337,29 @@ def test_deterministic_eligibility_receipt(eligibility, tmp_path, monkeypatch):
     assert eligibility.measure(root, RUN_ID, pin) == receipt
     assert snapshot(directory) == initial
     assert snapshot(reversed_directory) == reversed_initial
+
+
+def test_repeated_histogram_bins_across_partitions(eligibility, tmp_path, monkeypatch):
+    industry = PRODUCT_BY_ID[SELECTED_IDS[2]]
+    occupation = PRODUCT_BY_ID[SELECTED_IDS[4]]
+    rows = FixtureRows()
+    for index in range(3):
+        label = f'fixture_workplace_{index}'
+        rows.add_cell(industry, SHARE, 2, unit_a=label, se=0.30)
+        rows.add_cell(occupation, SHARE, 3, unit_a=label, se=ABOVE_LIMIT)
+    _, pin = rows.publish(tmp_path)
+    partitions = eligibility.stage28.iter_partitions
+
+    def small_partitions(bundle):
+        return partitions(bundle, row_budget=1)
+
+    monkeypatch.setattr(eligibility.stage28, 'iter_partitions', small_partitions)
+    products = eligibility.measure(tmp_path, RUN_ID, pin)['products']
+    passing = products[industry.product_id]
+    failing = products[occupation.product_id]
+    assert passing['histogram'] == [0, 3]
+    assert passing['cells'] == {'published': 3, 'retained': 3, 'retained_share': 1.0}
+    assert passing['unweighted_support'] == {'published': 6, 'retained': 6, 'retained_share': 1.0}
+    assert failing['histogram'] == [3]
+    assert failing['cells'] == {'published': 3, 'retained': 0, 'retained_share': 0.0}
+    assert failing['unweighted_support'] == {'published': 9, 'retained': 0, 'retained_share': 0.0}
