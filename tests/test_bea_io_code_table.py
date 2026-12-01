@@ -205,3 +205,24 @@ def test_validation_rejects_schema_and_key_violations(codes, damage):
     table = build_code_table(use, concordance_scan({}), codes, partial_marker=None)
     with pytest.raises(ValueError):
         validate_code_table(damage(table))
+
+
+@pytest.mark.parametrize('title', [None, ' \t'])
+@pytest.mark.parametrize('role', ['commodity', 'industry', 'dual'])
+def test_build_rejects_missing_selected_title(codes, role, title):
+    if role == 'commodity':
+        use = use_scan([('A', title)])
+    elif role == 'industry':
+        use = use_scan([], [('A', title)])
+    else:
+        use = use_scan([('A', title)], [('A', 'Published industry title')])
+    with pytest.raises(ValueError, match='title'):
+        build_code_table(use, concordance_scan({}), codes, partial_marker=None)
+
+
+@pytest.mark.parametrize('title', [None, ' \t'])
+def test_validation_rejects_missing_title(codes, title):
+    use = use_scan([('A', 'Published commodity title')])
+    table = build_code_table(use, concordance_scan({}), codes, partial_marker=None)
+    with pytest.raises(ValueError, match='title'):
+        validate_code_table(table.with_columns(pl.lit(title, dtype=pl.String).alias('title')))

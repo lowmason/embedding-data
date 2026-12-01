@@ -37,7 +37,7 @@ def industry_unit(code: str) -> str:
     return f'feature:bea_industry_2017_detail:{code}'
 
 
-def _role_titles(lines: pl.DataFrame, role: str) -> dict[str, str]:
+def _role_titles(lines: pl.DataFrame, role: str) -> dict[str, str | None]:
     return dict(lines.filter(pl.col('role') == role).select('code', 'title').iter_rows())
 
 
@@ -135,17 +135,22 @@ def build_code_table(
             'naics_2022_candidates': sorted(targets),
             'flags': sorted(flags),
         })
-    return pl.DataFrame(rows, schema=CODE_SCHEMA)
+    table = pl.DataFrame(rows, schema=CODE_SCHEMA)
+    validate_code_table(table)
+    return table
 
 
 def validate_code_table(table: pl.DataFrame) -> None:
-    '''Check the schema, code keys, candidate lists, flags and role-specific unit IDs.'''
+    '''Check the schema, keys, titles, lists, flags and role-specific unit IDs.'''
     if table.schema != pl.Schema(CODE_SCHEMA):
         raise ValueError('BEA code table schema differs')
     if table['bea_code'].n_unique() != table.height:
         raise ValueError('BEA code table contains duplicate codes')
     for row in table.iter_rows(named=True):
         code = row['bea_code']
+        title = row['title']
+        if title is None or not title.strip():
+            raise ValueError('BEA code table title is missing')
         for column in LIST_COLUMNS:
             values = row[column]
             if values is None or None in values or values != sorted(set(values)):
