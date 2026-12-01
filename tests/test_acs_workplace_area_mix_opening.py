@@ -890,3 +890,49 @@ def test_cached_positive_separation_keeps_its_original_sibling_binding(tmp_path,
         assert unamended.read_record(INDUSTRY).separation == positive
 
     assert publish_aggregates(unamended, INDUSTRY).panel is INDUSTRY
+
+
+@pytest.mark.parametrize('earlier_panel', [INDUSTRY, OCCUPATION])
+def test_shared_coverage_withdrawn_after_durable_isolation_breach(tmp_path, earlier_panel):
+    panel_order = (INDUSTRY, OCCUPATION) if earlier_panel is INDUSTRY else (OCCUPATION, INDUSTRY)
+    earlier, later = (comparison(panel) for panel in panel_order)
+    first, sibling = admission_for(earlier), admission_for(later)
+    positive = separation_for(first, sibling)
+    store = private_store(tmp_path, first, sibling, separation=lambda *_: positive)
+    pair_place = PUBLISHED[:1]
+    open_panel(first, earlier, store, fixture_loader(frame(earlier.panel, pair_place, pair_place)))
+    open_panel(sibling, later, store, fixture_loader(frame(later.panel, pair_place, pair_place)))
+
+    counts = shared_coverage(store.read_record(INDUSTRY), store.read_record(OCCUPATION))
+    assert (counts.mapped_pumas, counts.resolved_pumas) == (1, 1)
+
+    negative = replace(positive, isolated=False, evidence='Exposure documented before freeze')
+    corrected = private_store(tmp_path, first, sibling, separation=lambda *_: negative)
+    with pytest.raises(OpeningRefused, match='new independent judging evidence'):
+        publish_aggregates(corrected, first.panel)
+
+    assert corrected.read_record(first.panel).separation == negative
+    assert shared_coverage(
+        corrected.read_record(INDUSTRY), corrected.read_record(OCCUPATION)
+    ) is None
+
+
+@pytest.mark.parametrize('change', [
+    None,
+    {'run': 'unexpected-run'},
+    {'first_panel': OCCUPATION},
+    {'first_comparison_sha256': 'e' * 64},
+    {'sibling_comparison_sha256': 'e' * 64},
+])
+def test_shared_coverage_requires_the_persisted_exact_positive_binding(tmp_path, change):
+    industry, occupation = comparison(), comparison(OCCUPATION)
+    first, sibling = admission_for(industry), admission_for(occupation)
+    positive = separation_for(first, sibling)
+    store = private_store(tmp_path, first, sibling, separation=lambda *_: positive)
+    open_panel(first, industry, store, fixture_loader(frame(INDUSTRY)))
+    open_panel(sibling, occupation, store, fixture_loader(frame(OCCUPATION)))
+    record = store.read_record(INDUSTRY)
+    other = store.read_record(OCCUPATION)
+    changed_proof = None if change is None else replace(positive, **change)
+
+    assert shared_coverage(replace(record, separation=changed_proof), other) is None

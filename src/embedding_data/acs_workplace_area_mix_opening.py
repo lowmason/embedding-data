@@ -598,7 +598,13 @@ def shared_coverage(industry: OpeningRecord, occupation: OpeningRecord) -> Share
     prior, later = (industry, occupation) if industry.opened_after is None else (
         occupation, industry
     )
-    if prior.approved_sibling != later.admission or later.opened_after != prior.admission:
+    proof = prior.separation
+    if (
+        prior.approved_sibling != later.admission or later.opened_after != prior.admission
+        or proof is None or not proof.isolated
+        or not _separation_matches(proof, prior.admission)
+        or proof.sibling_comparison_sha256 != later.admission.comparison_sha256
+    ):
         return None
     return SharedCounts(
         len(industry.mapped_pumas & occupation.mapped_pumas),
