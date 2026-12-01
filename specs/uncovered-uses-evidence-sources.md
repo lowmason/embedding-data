@@ -112,8 +112,8 @@ project would write. A company-name match never establishes a link.
 
 | Use | Roadmap outcome | Verdict | Source |
 |---|---|---|---|
-| Supply-chain dependency | O9 | **Uncovered** (owner, 2026-11-23; was covered, partial, non-headline) | none; the BEA tables stopped the Stage 15 preflight |
-| Look-alike prospecting | O10 | **Uncovered** (owner, 2026-11-23; was covered, partial, non-headline) | none; the BEA tables stopped the Stage 15 preflight |
+| Supply-chain dependency | O9 | **Uncovered** (owner, 2026-11-23, formerly covered, partial, non-headline) | First verified BEA bundle pending |
+| Look-alike prospecting | O10 | **Uncovered** (owner, 2026-11-23, formerly covered, partial, non-headline) | First verified BEA bundle pending |
 | KYB and anomaly detection | O6 | Covered, partial | USAspending subawards with SAM.gov entity NAICS |
 | Peer and competitor detection | O7 | Covered, partial | EPA TRI facility parent links |
 | Holding-company classification | O8 | Covered, partial | EPA TRI facility parent links |
@@ -124,7 +124,8 @@ requires. The Stage 15 preflight read the real files and stopped on three measur
 mismatches with the layout this spec assumed (a repeated concordance code on 93 rows,
 two uncoded Use columns, and one commodity outside the rounding bound). The record is
 `specs/naics-evaluation-data-stage-15-findings.md`. Source 1 below stays as the plan
-of record. It does not describe a build that exists. Checks E1 to E3 were not read.
+of record. On 2026-12-01 the owner adopted decision D2 in plan 22 and reopened Task 5.
+The Stage 15 finding records the document checks. Both uses await the first verified build.
 
 Two pairs of uses shared one source. Supply chain and look-alike read the same BEA
 table in two directions. Peer and holding-company read the same TRI parent links.

@@ -18,6 +18,7 @@ takes the value of each number from that read (owner decision on Task 3, option 
 Neither read can see an error cell (`t="e"`, such as `#N/A`) or a formula cell with no cached
 value: both give None, the empty cell (Task 3 review, 2026-11-23). So `unreadable_cells`
 counts them in the sheet's own XML, and the strict readers refuse a sheet that holds any.
+The Use scan also locates them so its preflight cannot count them as blank zero cells.
 '''
 
 import io
@@ -41,6 +42,17 @@ Row = tuple[str | None, ...]
 
 
 @dataclass(frozen=True)
+class TrailingTotal:
+    '''A blank-coded final Use column whose title and companion sources establish its code.'''
+
+    position: int
+    source_code: None
+    title: str
+    code: str
+    provenance: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class UseLayout:
     '''Where the Use table sits in its sheet, and the codes and roles of its registered lines.'''
 
@@ -59,6 +71,7 @@ class UseLayout:
     intermediate_total_column: str
     footer: tuple[Row, ...]
     zero_marker: str
+    trailing_totals: tuple[TrailingTotal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,6 +88,8 @@ class ConcordanceLayout:
     partial_marker: str | None
     no_member: tuple[str, ...]
     continuation: bool
+    group_through_column: int | None = None
+    footer: tuple[Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,7 +98,9 @@ class Layout:
     concordance: ConcordanceLayout
 
 
-def _object(value, names: list[str]) -> dict:
+def _object(value, names: list[str], *, defaults: dict | None = None) -> dict:
+    if defaults and isinstance(value, dict):
+        value = defaults | value
     if not isinstance(value, dict) or set(value) != set(names):
         raise ValueError('BEA layout keys differ')
     return value
@@ -141,8 +158,25 @@ def _boolean(value) -> bool:
     return value
 
 
+def _trailing_totals(value) -> tuple[TrailingTotal, ...]:
+    if not isinstance(value, list):
+        raise _type_error()
+    totals = []
+    for item in value:
+        item = _object(item, [field.name for field in fields(TrailingTotal)])
+        sources = _strings(item['provenance'])
+        if (item['source_code'] is not None or not sources or not all(s.strip() for s in sources)
+                or len(sources) != len(set(sources))):
+            raise ValueError('BEA trailing total requires a blank source code and provenance')
+        totals.append(TrailingTotal(position=_index(item['position']), source_code=None,
+                                    title=_name(item['title']), code=_name(item['code']),
+                                    provenance=sources))
+    return tuple(totals)
+
+
 def _use(value) -> UseLayout:
-    value = _object(value, [field.name for field in fields(UseLayout)])
+    value = _object(value, [field.name for field in fields(UseLayout)],
+                    defaults={'trailing_totals': []})
     layout = UseLayout(
         member=_member(value['member']),
         sheet=_name(value['sheet']),
@@ -159,6 +193,7 @@ def _use(value) -> UseLayout:
         intermediate_total_column=_name(value['intermediate_total_column']),
         footer=_rows(value['footer']),
         zero_marker=_string(value['zero_marker']),
+        trailing_totals=_trailing_totals(value['trailing_totals']),
     )
     if (any(role not in ROW_ROLES for role in layout.row_roles.values())
             or any(role not in COLUMN_ROLES for role in layout.column_roles.values())):
@@ -174,12 +209,23 @@ def _use(value) -> UseLayout:
         raise ValueError('BEA layout code and title columns overlap or are not left of the block')
     if DIGIT.search(layout.zero_marker):
         raise ValueError('BEA layout zero marker holds a digit')
+    totals = layout.trailing_totals
+    if totals:
+        codes = {item.code for item in totals}
+        if (len(totals) != 2 or len(codes) != 2 or len({item.title for item in totals}) != 2
+                or totals[0].position <= layout.first_column
+                or totals[1].position != totals[0].position + 1
+                or layout.intermediate_total_column in codes
+                or any(layout.column_roles.get(code) != 'total' for code in codes)):
+            raise ValueError('BEA trailing totals must be two distinct consecutive total columns')
     return layout
 
 
 def _concordance(value) -> ConcordanceLayout:
-    value = _object(value, [field.name for field in fields(ConcordanceLayout)])
+    value = _object(value, [field.name for field in fields(ConcordanceLayout)],
+                    defaults={'group_through_column': None, 'footer': []})
     marker = value['partial_marker']
+    group = value['group_through_column']
     layout = ConcordanceLayout(
         member=_member(value['member']),
         sheet=_name(value['sheet']),
@@ -191,11 +237,14 @@ def _concordance(value) -> ConcordanceLayout:
         partial_marker=None if marker is None else _string(marker),
         no_member=_strings(value['no_member']),
         continuation=_boolean(value['continuation']),
+        group_through_column=None if group is None else _index(group),
+        footer=_rows(value['footer']),
     )
     if layout.code_column == layout.naics_column:
         raise ValueError('BEA concordance columns overlap')
     separators = layout.separators
-    if not separators or '' in separators or len(set(separators)) != len(separators):
+    if (group is None and not separators or '' in separators
+            or len(set(separators)) != len(separators)):
         raise ValueError('BEA concordance separators are empty or repeated')
     marker = layout.partial_marker
     if marker is not None and (
@@ -203,6 +252,19 @@ def _concordance(value) -> ConcordanceLayout:
         raise ValueError('BEA concordance partial marker is invalid')
     if any(entry != entry.strip() for entry in layout.no_member):
         raise ValueError('BEA concordance no-member text has surrounding whitespace')
+    if group is not None:
+        if (group != layout.code_column + 1 or group >= layout.naics_column
+                or layout.continuation or separators or '' in layout.no_member):
+            raise ValueError('BEA grouped concordance needs metadata through the detail title'
+                             ' and one explicit member or no-member text per row')
+        if not layout.footer or any(
+                not row or row != trim(row)
+                or any(i < len(row) and row[i] not in (None, '')
+                       for i in (layout.code_column, layout.naics_column))
+                for row in layout.footer):
+            raise ValueError('BEA grouped concordance needs explicit footer notes')
+    elif layout.footer:
+        raise ValueError('BEA concordance footer requires grouped detail rows')
     return layout
 
 
@@ -216,11 +278,13 @@ def parse_layout(value: dict) -> Layout:
 
 def layout_json(layout: Layout) -> dict:
     '''The JSON record of layout, with lists for tuples, as `json.loads` reads it back.'''
-    return json.loads(json.dumps({
-        'version': LAYOUT_VERSION,
-        'use': asdict(layout.use),
-        'concordance': asdict(layout.concordance),
-    }))
+    use, concordance = asdict(layout.use), asdict(layout.concordance)
+    if not layout.use.trailing_totals:
+        del use['trailing_totals']
+    if layout.concordance.group_through_column is None:
+        del concordance['group_through_column'], concordance['footer']
+    return json.loads(json.dumps({'version': LAYOUT_VERSION, 'use': use,
+                                 'concordance': concordance}))
 
 
 def load_layout(file: Path = PRODUCTION_FILE) -> Layout:
@@ -313,23 +377,51 @@ def _worksheet_part(archive: ZipFile, sheet: str) -> str:
     return posixpath.normpath(posixpath.join('xl', target))
 
 
-def unreadable_cells(file: Path, member: str | None, sheet: str) -> int:
-    '''The number of cells in the sheet that fastexcel reads as empty but that are not empty.
-
-    Those are the error cells (`t="e"`) and the formula cells (an `<f>`) with no cached `<v>`,
-    anywhere in the sheet part. The sheet is found through `xl/workbook.xml` and its
-    relationships. No cell value is read. A missing or unreadable part is a ValueError.
-    '''
+def _unreadable_references(body: bytes, sheet: str) -> list[str | None]:
     try:
-        with ZipFile(io.BytesIO(workbook_bytes(file, member))) as archive:
+        with ZipFile(io.BytesIO(body)) as archive:
             worksheet = _part(archive, _worksheet_part(archive, sheet))
     except BadZipFile:
         raise ValueError('workbook is not a readable XLSX archive') from None
-    count = 0
+    references = []
     for cell in worksheet.iter():
         if _local(cell.tag) != 'c':
             continue
-        children = {_local(child.tag) for child in cell}
-        if cell.get('t') == 'e' or ('f' in children and 'v' not in children):
-            count += 1
-    return count
+        children = {_local(child.tag): child for child in cell}
+        if (cell.get('t') == 'e' or 'f' in children
+                and ('v' not in children or children['v'].text is None)):
+            references.append(cell.get('r'))
+    return references
+
+
+def unreadable_cells(file: Path, member: str | None, sheet: str) -> int:
+    '''Count worksheet errors and formulas with missing or empty cached values in the XML.'''
+    return len(_unreadable_references(workbook_bytes(file, member), sheet))
+
+
+def unreadable_positions(file: Path, member: str | None, sheet: str, *,
+                         height: int) -> set[tuple[int, int]]:
+    '''Unreadable cells relative to the used range of the ordinary fastexcel string read.'''
+    body = workbook_bytes(file, member)
+    references = _unreadable_references(body, sheet)
+    if not references:
+        return set()
+    # skip_rows=0 retains physical rows above the used range. absolute_index retains the
+    # original worksheet column. A formula outside the returned range still counts as an error.
+    full = fastexcel.read_excel(body).load_sheet(sheet, header_row=None, skip_rows=0,
+                                                dtypes='string')
+    top = full.height - height
+    left = full.selected_columns[0].absolute_index if full.selected_columns else 0
+    positions = set()
+    for reference in references:
+        match = re.fullmatch(r'([A-Z]+)([1-9][0-9]*)', reference or '')
+        if match is None:
+            raise ValueError('unreadable workbook cell has no valid address')
+        letters, row = match.groups()
+        column = 0
+        for letter in letters:
+            column = column * 26 + ord(letter) - ord('A') + 1
+        positions.add((int(row) - 1 - top, column - 1 - left))
+    if len(positions) != len(references):
+        raise ValueError('unreadable workbook cells have a repeated address')
+    return positions

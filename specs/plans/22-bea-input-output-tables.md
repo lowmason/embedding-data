@@ -151,10 +151,10 @@ subagent cannot ask the owner for a go-ahead.
 5. **Preflight stops and asks (Task 5).** Any E1 or E2 stop condition stops the stage.
    Report it and do nothing further. The owner records O9 and O10 as uncovered or
    promotes a named alternate. Ask the owner, and do not go on, when: more than 5% of Use
-   table codes have no NAICS member; the value block uses more than one zero form; the
-   concordance repeats a detail code; an aggregate concordance row carries NAICS codes;
-   or the workbook has a structure that `bea_io_layout` cannot record. Never relax the
-   reader to fit.
+   table codes have no NAICS member, a combination of zero forms falls outside decision
+   D2, an aggregate concordance row carries NAICS codes, or the workbook has a structure
+   that the registered layout cannot explain. Decision D2 settles the November 23 asks
+   about repeated detail rows and zeros.
 6. **Full-data run (Task 13).** Get a go-ahead under the host rule before the build and
    before any cleanup of a failed run's staging. If `verify`, the reconciler or a
    preservation check fails, stop, change no code and ask the owner.
@@ -187,6 +187,35 @@ subagent cannot ask the owner for a go-ahead.
 ## Decisions
 
 - **D1** (owner, plan review, 2026-11-23): Approve plan 22 as committed at `c73f820`, with Settled Defaults 1–24 unchanged ("Approve plan 22"). Applied in: Settled Defaults.
+- **D2** (owner, 2026-12-01). “Adopt the four rules and reopen Task 5.” Reuse the
+  November 23 manifested originals and the pinned Stage 4 run. The four rules below
+  supersede the original Tasks 3–5 instructions wherever they differ and govern the
+  target report, fixtures and independent reconciliation in Tasks 8, 11 and 12.
+  [Measured basis](../findings/stage-15-bea-feasibility/validation_report.md)
+
+  1. In the registered concordance, group consecutive detail rows with identical
+     classification through the detail title (A–H) and distinct published NAICS
+     members. A changed finer gross-output classification (I–J) is valid. Refuse a
+     reopened group, duplicate member, mixed no-member/member group or unexplained row.
+     Record the six footer notes and one NAICS token per data row, including its
+     partial marker. A BEA value stays on the published BEA axes.
+  2. Register the two immediately trailing columns by position, exact title and blank
+     source-code cell. Record the companion source for the identifiers `T004` (Total
+     Final Uses (GDP)) and `T007` (Total Commodity Output). Keep every nonblank amount
+     from the selected table in the totals table. A changed signature, duplicate code
+     or additional populated column fails. Share denominators are `T005` and `T001`.
+  3. Accept blanks and numeric zeros at the selected table’s published precision, keep
+     their counts distinct and omit both from the sparse targets. An unknown marker,
+     Excel error or formula lacking a cached value still fails.
+  4. For each industry and commodity, the hard limit on the absolute gap from the
+     published total is `0.5 × (k + 1)` million dollars, where `k` counts all numeric
+     interior cells, including printed zeros and excluding blanks. Report every line
+     outside the original nonzero-only bound for review with its cell counts,
+     component sum, published total and gap. The feasibility finding accounts for the
+     single such line in this snapshot. Use the published denominators in both shares.
+
+  The amendment changes only Stage 15’s own reader, preflight, tests and layout.
+  Later snapshots must report their own counts.
 
 ## Settled Defaults (for owner review)
 
@@ -221,12 +250,11 @@ subagent cannot ask the owner for a go-ahead.
    `geography_references.safe_path` and `occupied`, and `manifest.check_appendable` and
    `read_manifest`, each imported unchanged. `target_io` already loads them. Test helpers
    are listed under Global Constraints.
-10. **Rounding bound.** `k` in `0.5 × (k + 1)` is the number of nonzero published cells
-    in the line. Zero cells carry no rounding. With all 400-odd cells, the bound would be
-    about 200 million dollars and would miss a misread line.
+10. **Rounding bound.** D2 counts numeric interior cells for the hard bound and nonzero
+    interior cells for the separate review bound. Retain both counts and the residual.
 11. **Zero cells.** E1 records one zero marker. A cell is zero when it equals the marker
     or parses to 0. A blank cell is valid only when the marker is the empty string. A
-    second zero form is an owner ask (Owner Checkpoint 5).
+    combination beyond the approved blank and numeric zero remains an owner ask.
 12. **Totals table.** It keeps every non-commodity × industry cell of the block whose text
     is not empty. A zero-marker cell that is not empty is kept with value 0.0.
 13. **Exact gap arithmetic.** Gaps are `decimal.Decimal(total) − Σ Decimal(cell)` from the
@@ -239,7 +267,8 @@ subagent cannot ask the owner for a go-ahead.
     row and column titles differ. The totals table keeps both titles.
 16. **Concordance parse.** A NAICS cell splits on the registered separators. Each token is
     stripped of surrounding whitespace, then must be 2–6 ASCII digits, with or without
-    the registered partial marker at its end. A repeated detail code fails. A row with a
+    the registered partial marker at its end. The measured single-token format lists
+    no separators. Repeated detail codes must meet the grouping rules in D2. A row with a
     blank detail code and a nonblank NAICS cell is a continuation row only when the
     registry says so. Otherwise it fails.
 17. **5% trigger.** The denominator is the union of Use-table commodity and industry
@@ -625,7 +654,8 @@ ones.
   - `line_gaps(scan: UseScan, layout: UseLayout) -> pl.DataFrame` with `line`
     (`commodity` or `industry`), `code`, `cells` (Int64: nonzero cells summed), `total`
     (String, the published total text), `gap` (String, Settled Default 13) and
-    `within_bound` (Boolean), sorted by `line`, `code` (Settled Defaults 10 and 13)
+    `within_bound` (Boolean), sorted by `line`, `code`. D2 adds the numeric count,
+    component sum and original-bound review result (Settled Defaults 10 and 13).
 - Produces in `tests/bea_fixtures.py`: `TEST_LAYOUT: bea_io_layout.Layout`, a small
   synthetic layout with codes like `T005`, `T001`, `V00100`, `F01000`, and
   `use_sheet(commodities: dict[str, str], industries: dict[str, str], cells: dict[tuple[str, str], int | float | str], extra: dict[tuple[str, str], int | float | str], layout: UseLayout) -> list[list]`
@@ -636,7 +666,8 @@ ones.
 registered with role `total`; `code_row`, `title_row`, `first_row` distinct, with the
 first two below `first_row`; `code_column` and `title_column` distinct and below
 `first_column`; `zero_marker` a string with no digit; concordance columns distinct;
-separators nonempty and distinct; `partial_marker` null or a nonempty string with no digit
+separators nonempty and distinct when used (an empty list registers single-token
+grouped rows under D2); `partial_marker` null or a nonempty string with no digit
 and no separator; `no_member` entries equal their own strip; `continuation` a Boolean.
 Each failure raises `ValueError`.
 
@@ -646,7 +677,8 @@ Each failure raises `ValueError`.
 - Column codes are the `code_row` cells from `first_column` to the first empty cell.
   Row codes are the `code_column` cells from `first_row` to the first empty cell. Every
   later row is footer, compared with `footer` after trimming and dropping empty rows.
-  Any nonempty cell right of the last column is a problem.
+  The D2 trailing totals extend the block only when their registered signatures match.
+  Any nonempty cell right of the resulting last column is a problem.
 - A code that is registered takes its registered role. Every other row code is a
   commodity, every other column code an industry. A registered code that is absent, or
   a code that appears twice in its axis, is a problem.
@@ -654,7 +686,8 @@ Each failure raises `ValueError`.
   `zero_marker`. An empty cell is zero only when `zero_marker` is `''`. Every other text
   goes to `unknown_texts`.
 - Concordance: rows from `first_row` on. A row with a nonblank `code_column` cell is a
-  detail row. A row with a blank code cell and a blank NAICS cell is skipped. A row with
+  detail row. The production grouped format uses D2 and its exact footer. In the
+  earlier ungrouped format, a blank code cell and a blank NAICS cell is skipped. A row with
   a blank code cell and a nonblank NAICS cell continues the previous detail row when
   `continuation` is true, and is `unexplained_rows` otherwise. A NAICS cell in
   `no_member` gives no code. A blank NAICS cell on a detail row is `blank_naics_cells`
@@ -763,7 +796,7 @@ absent from the concordance, and concordance codes absent from the Use table.
 
 **Stops:** any unknown token form; a NAICS code not in `nodes_2017`; any line with
 `within_bound` false; any unknown cell text; any scan problem. **Asks:**
-`no_member_share` above 0.05; more than one text form among cells that are zero. The
+`no_member_share` above 0.05 or a combination of zero forms outside D2. The
 NAICS edition and the table's existence are document checks the controller reads from
 the output.
 
@@ -815,13 +848,13 @@ Message: `feat: add the BEA preflight checks`.
 - Create: `specs/naics-evaluation-data-stage-15-findings.md` (Preflight section)
 - Test: `tests/test_bea_io_layout.py` (one test added)
 
-- [ ] **Step 1: Preservation baseline**
+- [x] **Step 1: Preservation baseline**
 
 Record the byte length and SHA-256 of `data/raw/manifest.jsonl`. Run
 `uv run --locked embedding-data audit --data-dir /Users/lowell/Projects/embedding-data/data`.
 Expected: exit 0, no discrepancy. Both go into the findings file in Step 8.
 
-- [ ] **Step 2: Acquire or import (Owner Checkpoint 4, host rule)**
+- [x] **Step 2: Acquire or import (Owner Checkpoint 4, host rule)**
 
 Run the host-rule checks and get the go-ahead for the fetch. Then run:
 
@@ -840,7 +873,7 @@ uv run --locked python -m embedding_data.bea_io_tables import-file KIND FILE --s
 Both files go under one snapshot date. If they are obtained on different days, ask the
 owner which date names the snapshot. Record each file's path, size and SHA-256.
 
-- [ ] **Step 3: Inspect and draft**
+- [x] **Step 3: Inspect and draft**
 
 Run `uv run --locked python scripts/preflight_bea.py inspect --data-dir /Users/lowell/Projects/embedding-data/data --snapshot DATE`.
 Find the one workbook and sheet holding the 2017 detail Use table, before redefinitions,
@@ -852,14 +885,14 @@ final-demand and value-added lines. Fill the two intermediate totals: the commod
 intermediate-use total column and the industry intermediate-input total row. Fill the
 zero marker and the concordance token fields from what the rows show.
 
-- [ ] **Step 4: Measure**
+- [x] **Step 4: Measure**
 
 Run `measure` with the draft layout, codes run `stage4_v11_20261013_r2` and its pin. Adjust
 the draft until no unknown cell text remains that is a form of zero, and the token fields
 match the forms in the file. Never add a range, exclusion or wildcard form. Keep the final
 JSON output.
 
-- [ ] **Step 5: Document checks (read; Owner Checkpoint 4 for any PDF)**
+- [x] **Step 5: Document checks (read; Owner Checkpoint 4 for any PDF)**
 
 Read the BEA pages named in the spec. Save no document under the data root and register
 none. For each, record the URL, the read date and a quote of fewer than 15 words:
@@ -869,13 +902,13 @@ none. For each, record the URL, the read date and a quote of fewer than 15 words
   BEA statement, or else 17 U.S.C. § 105 with no BEA statement that restricts reuse.
 - E3: the Task 1 Step 1 record.
 
-- [ ] **Step 6: Decide (Owner Checkpoint 5)**
+- [x] **Step 6: Decide (Owner Checkpoint 5)**
 
 If `measure` lists any stop, or the edition is not NAICS 2017, or a BEA statement
 restricts publishing aggregates, stop the stage. Report to the owner and do no further
 task. If `asks` is not empty, ask the owner before going on.
 
-- [ ] **Step 7: Write the failing test**
+- [x] **Step 7: Write the failing test**
 
 ```python
 def test_production_layout_is_recorded():
@@ -887,7 +920,7 @@ def test_production_layout_is_recorded():
 Run: `uv run --locked pytest tests/test_bea_io_layout.py::test_production_layout_is_recorded -q`
 Expected: FAIL, `production BEA layout is not recorded`.
 
-- [ ] **Step 8: Commit the layout**
+- [x] **Step 8: Commit the layout**
 
 Save the final draft as `src/embedding_data/bea_io_layout.json` in `layout_json` form, then
 run the test again. Expected: PASS. Write the findings file's Preflight section:
@@ -1075,6 +1108,7 @@ outside `[0, 1]` without its flag, and a contract failure. Totals by Settled Def
 The report holds the spec's list: code counts by role; nonzero, zero, negative and
 diagonal cells; cells and value whose commodity or industry has no NAICS member; the
 largest gap and the line counts by `ceil(|gap|)`; Settled Default 18's distributions.
+Keep the D2 original-bound review lines and both zero-form counts in the target report.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1313,6 +1347,10 @@ cell and one single-code NAICS cell are written as `int`, as real files may stor
 Use real 2017 codes from the fixture bundle, chosen in the helper from `crosswalk` and
 `nodes_2017`.
 
+Exercise D2 with consecutive detail rows, an explicit zero beside a blank and the two
+title-only total columns. Derive any synthetic padding industries from the registered
+first trailing-column position. Keep the nonzero flows small enough to check by hand.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```python
@@ -1374,6 +1412,8 @@ its raw `<v>` text. From the spec's text, with plain Python, it recomputes the c
 the three measures, the totals table, the gaps with `decimal.Decimal` (formatted as in
 Settled Default 13), and the report counts. It compares them exactly with the bundle's three tables and
 `report.json`'s counts and distributions.
+Apply D2 independently to the XML cell forms and grouped rows. Compare the two derived
+total-column identifiers, all their nonblank amounts and all original-bound review lines.
 
 - [ ] **Step 1: Write the failing tests**
 

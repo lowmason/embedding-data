@@ -166,6 +166,23 @@ TEST_LAYOUT = bea_io_layout.Layout(
 )
 
 
+def grouped_layout_value(layout=TEST_LAYOUT) -> dict:
+    '''A synthetic register with repeated detail codes and two blank-coded totals.'''
+    value = bea_io_layout.layout_json(layout)
+    use = value['use']
+    use['trailing_totals'] = [
+        {'position': 7, 'source_code': None, 'title': 'Total final uses', 'code': 'T004',
+         'provenance': ['Companion A H5:H6', 'Companion B H5:H6']},
+        {'position': 8, 'source_code': None, 'title': 'Total commodity output', 'code': 'T007',
+         'provenance': ['Companion A I5:I6', 'Companion B I5:I6']},
+    ]
+    use['column_roles'].update(T004='total', T007='total')
+    value['concordance'].update(
+        group_through_column=4, separators=[],
+        footer=[['n.a. No published member.'], ['* Shared or partial membership.']])
+    return value
+
+
 def _exact(value: Cell) -> Decimal | None:
     '''The number that a cell holds, or None for text.'''
     if isinstance(value, bool):
@@ -197,7 +214,11 @@ def use_sheet(commodities: dict[str, str], industries: dict[str, str],
     registered cell is the zero form.
     '''
     row_codes = [*commodities, *layout.row_roles]
-    column_codes = [*industries, *layout.column_roles]
+    trailing = {item.code: item for item in layout.trailing_totals}
+    coded = [*industries, *(code for code in layout.column_roles if code not in trailing)]
+    if trailing and layout.first_column + len(coded) != layout.trailing_totals[0].position:
+        raise ValueError('the synthetic coded columns must reach the registered trailing totals')
+    column_codes = [*coded, *trailing]
     if any(row not in commodities or column not in industries for row, column in cells):
         raise ValueError('cells hold interior cells only')
     if len(layout.header_rows) != layout.first_row - 2:
@@ -223,10 +244,12 @@ def use_sheet(commodities: dict[str, str], industries: dict[str, str],
     sheet: list[list[Cell]] = []
     for index in range(layout.first_row):
         if index == layout.code_row:
-            sheet.append([None] * layout.first_column + column_codes)
+            sheet.append([None] * layout.first_column + coded
+                         + [item.source_code for item in layout.trailing_totals])
         elif index == layout.title_row:
             sheet.append([None] * layout.first_column
-                         + [industries.get(code, f'Line {code}') for code in column_codes])
+                         + [industries.get(code, f'Line {code}') for code in coded]
+                         + [item.title for item in layout.trailing_totals])
         else:
             sheet.append(list(next(headers)))
     for code in row_codes:

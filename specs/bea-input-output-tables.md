@@ -244,13 +244,17 @@ build.
 
 ### Reading
 
+- The owner reopened Task 5 on December 1, 2026. Decision D2 in
+  [plan 22](plans/22-bea-input-output-tables.md) records the measured concordance
+  groups, two trailing totals, zero forms and rounding checks.
 - Sheets are read with `fastexcel` through Polars. Every cell is read as a
   string first. Codes stay strings (R9.1).
 - A registry constant records the exact sheet name, the header rows, the code
   and title columns, and the codes of the total rows and columns, taken from
   E1. A changed layout fails the build.
 - A value cell is a number, or the zero marker that E1 records. Any other text
-  fails the build.
+  fails the build. For the 2017 detail sheet, preserve counts for actual blanks and
+  printed numeric zeros. Both represent zero at the published precision.
 - The concordance's NAICS cells are parsed by the exact token forms that E1
   records, for example separators, partial markers or "n.a." text. A form
   not in the registry fails the build. **My call.**
@@ -447,7 +451,9 @@ The build fails when:
 - A commodity row or industry column has a gap between its published total and
   the sum of its published cells larger than the rounding bound. **My call:**
   the bound is `0.5 × (k + 1)` million dollars, where `k` is the number of
-  cells summed. A larger gap means a misread row or column.
+  numeric interior cells, including printed zeros and excluding blanks (owner,
+  2026-12-01). Keep the nonzero-only bound as a review diagnostic. Report each line
+  exceeding it, with both counts, component sum, published total and gap.
 - A code is duplicated, a code in the Use table is missing from the code
   table, or the three measures do not cover the same cells.
 - A share lies outside `[0, 1]` and the row has no

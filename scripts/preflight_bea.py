@@ -14,17 +14,18 @@ string or null. `--member` names the workbook inside the ZIP.
 `draft` prints the `use` or the `concordance` object of a layout (`bea_io_layout`) from the
 positions that it is given. It copies the header rows and the footer by the rules of the
 scans (`bea_io_layout.trim`), and it lists every row and column code of the Use table with its
-title. It leaves blank the fields that only the controller can decide: `to_fill` names them,
-and `parse_layout` refuses the object until they are filled. Other keys sit beside the object,
-never inside it.
+title. Uncoded trailing titles and repeated concordance codes expose the corresponding optional
+registry fields. The controller supplies companion identifiers and grouping metadata.
+`to_fill` names the fields requiring a decision, and `parse_layout` refuses an incomplete draft.
 
 `measure` reads a layout file and prints the E1 measures of the Use table and the
 concordance, then `stops`, `asks` and `ok`. A stop is any scan problem (error and uncached
 formula cells included), any unknown cell text, any unknown NAICS token form, any NAICS code
 that is not a NAICS 2017 node and any line whose total gap is outside the rounding bound. An
-ask is a no-member share above 5% of the Use codes, or more than one text form among the zero
-cells. The NAICS edition and the table's existence are document checks that the controller
-reads from the output.
+ask is a no-member share above 5% of the Use codes or a combination of zero forms other
+than the adopted blank and unsigned numeric zero. The report also lists every computable
+gap that exceeds the separate nonzero-only rounding screen. The NAICS edition and the
+table's existence are document checks that the controller reads from the output.
 
 All four commands read only manifested files (and, for `measure`, the pinned Stage 4
 Parquets). They are offline, load no `.env`, construct no HTTP client and write no file. The
@@ -39,6 +40,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -49,6 +51,7 @@ from embedding_data import bea_io_layout, bea_io_raw, bea_io_reader, bea_io_sele
 
 OUTSIDE_LISTED = 20
 SHARE_LIMIT_PERCENT = 5
+APPROVED_ZERO_FORMS = frozenset(('', '0.0'))
 WORKBOOK_SUFFIX = '.xlsx'
 USE_TO_FILL = ('column_roles', 'intermediate_total_column', 'intermediate_total_row',
                'row_roles', 'zero_marker')
@@ -244,8 +247,16 @@ def draft_use(options: argparse.Namespace, rows: list[tuple]) -> dict:
                    if line],
         'zero_marker': None,
     }
+    to_fill = list(USE_TO_FILL)
+    if not any(value not in (None, '') for value in code_line[end_column:]):
+        trailing = [{'position': i, 'source_code': None, 'title': title_line[i],
+                     'code': '', 'provenance': []}
+                    for i in range(end_column, len(title_line)) if title_line[i] not in (None, '')]
+        if trailing:
+            use['trailing_totals'] = trailing
+            to_fill.append('trailing_totals')
     return {
-        'kind': options.kind, 'use': use, 'to_fill': list(USE_TO_FILL),
+        'kind': options.kind, 'use': use, 'to_fill': sorted(to_fill),
         'row_codes': [[rows[index][options.code_column], cell(rows[index], options.title_column)]
                       for index in range(first_row, end_row)],
         'column_codes': [[code_line[index], cell(title_line, index)]
@@ -261,8 +272,19 @@ def draft_concordance(options: argparse.Namespace, rows: list[tuple]) -> dict:
         'first_row': options.first_row, 'separators': [], 'partial_marker': None,
         'no_member': [], 'continuation': False,
     }
-    return {'kind': options.kind, 'concordance': concordance,
-            'to_fill': list(CONCORDANCE_TO_FILL)}
+    report = {'kind': options.kind, 'concordance': concordance,
+              'to_fill': list(CONCORDANCE_TO_FILL)}
+    codes = (cell(row, options.code_column) for row in rows[options.first_row:])
+    repeated = sorted({code for previous, code in pairwise(codes)
+                       if code not in (None, '') and previous == code})
+    if repeated:
+        footer = bea_io_reader.concordance_footer_start(
+            rows, options.first_row, options.code_column, options.naics_column)
+        concordance.update(group_through_column=None,
+                           footer=[list(bea_io_layout.trim(row)) for row in rows[footer:]])
+        report.update(consecutive_repeated_codes=repeated,
+                      to_fill=sorted((*CONCORDANCE_TO_FILL, 'group_through_column', 'footer')))
+    return report
 
 
 def draft(options: argparse.Namespace) -> dict:
@@ -287,10 +309,7 @@ def draft(options: argparse.Namespace) -> dict:
 
 def read_use(file: Path, layout: bea_io_layout.UseLayout):
     try:
-        rows = bea_io_layout.workbook_rows(file, layout.member, layout.sheet)
-        floats = bea_io_layout.workbook_floats(file, layout.member, layout.sheet)
-        unreadable = bea_io_layout.unreadable_cells(file, layout.member, layout.sheet)
-        return rows, bea_io_reader.scan_use(rows, layout, floats, unreadable=unreadable)
+        return bea_io_reader.scan_use_file(file, layout)
     except ValueError:
         raise Refused('Use workbook cannot be read') from None
 
@@ -313,7 +332,7 @@ def codes_with_role(frame: pl.DataFrame, role: str) -> list[str]:
     return frame.filter(pl.col('role') == role)['code'].to_list()
 
 
-def cell_form(text: str, value: float | None, zero_marker: str) -> str:
+def cell_form(text: str | None, value: float | None, zero_marker: str) -> str:
     '''The text form of a block cell. The forms partition the cells.'''
     if value is None:
         return 'unknown'
@@ -330,17 +349,22 @@ def line_entry(line: dict) -> dict:
 
 
 def axis_gaps(lines: list[dict]) -> dict:
-    '''The largest gap, the lines by `ceil(|gap|)` and the lines outside the bound.'''
+    '''The hard rounding check and all known breaches of the nonzero-only screen.'''
     known = [line for line in lines if line['gap'] is not None]
     ceilings = Counter(str(math.ceil(abs(Decimal(line['gap'])))) for line in known)
     largest = max(known, key=lambda line: abs(Decimal(line['gap'])), default=None)
     outside = [line for line in lines if not line['within_bound']]
+    screen = [{'code': line['code'], 'nonzero_cells': line['cells'],
+               'numeric_cells': line['numeric_cells'], 'component_sum': line['component_sum'],
+               'total': line['total'], 'gap': line['gap']}
+              for line in known if not line['within_nonzero_bound']]
     return {
         'largest': None if largest is None else line_entry(largest),
         'by_ceiling': dict(ceilings),
         'unknown': len(lines) - len(known),
         'outside_bound': {'count': len(outside),
                           'first': [line_entry(line) for line in outside[:OUTSIDE_LISTED]]},
+        'outside_nonzero_bound': {'count': len(screen), 'lines': screen},
     }
 
 
@@ -348,17 +372,22 @@ def use_report(layout: bea_io_layout.UseLayout, rows: list[tuple],
                scan: bea_io_reader.UseScan, gaps: pl.DataFrame) -> dict:
     row_role = dict(zip(scan.rows['code'], scan.rows['role']))
     column_role = dict(zip(scan.columns['code'], scan.columns['role']))
-    forms, zero_forms = Counter(), Counter()
-    negative_interior = negative_other = 0
+    forms, zero_forms, interior = Counter(), Counter(), Counter()
+    negative_other = 0
     for row_code, column_code, text, value in scan.cells.iter_rows():
-        forms[cell_form(text, value, layout.zero_marker)] += 1
+        form = cell_form(text, value, layout.zero_marker)
+        forms[form] += 1
         if value == 0:
             zero_forms[text] += 1
-        if value is not None and value < 0:
-            if row_role[row_code] == 'commodity' and column_role[column_code] == 'industry':
-                negative_interior += 1
-            else:
-                negative_other += 1
+        if row_role[row_code] == 'commodity' and column_role[column_code] == 'industry':
+            if form == 'number':
+                if value == 0:
+                    form = 'numeric_zero'
+                else:
+                    form = 'negative' if value < 0 else 'positive'
+            interior[form] += 1
+        elif value is not None and value < 0:
+            negative_other += 1
     return {
         'sheet': layout.sheet, 'member': layout.member,
         'header_rows': [list(bea_io_layout.trim(rows[index] if index < len(rows) else ()))
@@ -372,9 +401,12 @@ def use_report(layout: bea_io_layout.UseLayout, rows: list[tuple],
         'total_column_codes': codes_with_role(scan.columns, 'total'),
         'cell_forms': {form: forms[form] for form in
                        ('number', 'zero_marker', 'empty', 'unknown')},
+        'interior_cell_forms': {form: interior[form] for form in
+                                ('positive', 'negative', 'numeric_zero', 'empty', 'zero_marker',
+                                 'unknown')},
         'zero_forms': dict(zero_forms),
         'unknown_texts': scan.unknown_texts,
-        'negative_cells': negative_interior,
+        'negative_cells': interior['negative'],
         'negative_cells_outside_interior': negative_other,
         'gaps': {axis: axis_gaps(gaps.filter(pl.col('line') == axis).to_dicts())
                  for axis in ('commodity', 'industry')},
@@ -463,7 +495,7 @@ def judge(use: dict, concordance: dict, cross: dict) -> tuple[list[dict], list[d
         asks.append({'reason': f'no_member_share_above_{SHARE_LIMIT_PERCENT}_percent',
                      'no_member': cross['no_member_use_codes'],
                      'use_codes': cross['use_code_count']})
-    if len(use['zero_forms']) > 1:
+    if len(use['zero_forms']) > 1 and set(use['zero_forms']) != APPROVED_ZERO_FORMS:
         asks.append({'reason': 'several_zero_forms', 'forms': use['zero_forms']})
     return sorted(stops, key=lambda item: item['reason']), asks
 

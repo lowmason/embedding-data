@@ -329,6 +329,11 @@
       the owner drops the seat.
 
 ## 22-bea-input-output-tables — 2026-11-23
+
+The owner met the condition for revisiting this entry on 2026-12-01. Decision D2 in
+[plan 22](plans/22-bea-input-output-tables.md) adopts the four measured rules and reopens
+Stage 15 Task 5. The original deferral below records the November decision.
+
 - [ ] BEA input–output evidence (Track D, O9 and O10): the Stage 15 preflight read the
       real 2017 detail Use table and concordance and stopped the stage. The concordance
       repeats a detail code on every row of a multi-code entry (93 rows). The Use sheet

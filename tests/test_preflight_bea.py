@@ -16,7 +16,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from bea_fixtures import TEST_LAYOUT, RawCell, Stored, use_sheet, write_workbook, write_zip
+from bea_fixtures import (
+    TEST_LAYOUT,
+    RawCell,
+    Stored,
+    grouped_layout_value,
+    use_sheet,
+    write_workbook,
+    write_zip,
+)
 from target_fixtures import forbid_external_access
 from tri_fixtures import seed_codes_bundle
 
@@ -435,6 +443,30 @@ def test_draft_concordance_copies_the_header_rows(script, capsys, home):
         'partial_marker': None, 'no_member': [], 'continuation': False}
 
 
+def test_draft_exposes_blank_coded_trailing_titles_for_source_registration(script, capsys, home):
+    rows = known_rows()
+    rows[USE.title_row].extend(['Final uses', 'Commodity output'])
+    rows[USE.first_row].extend([15, 42.5])
+    stage(home, rows)
+    report = invoke(script, capsys, home, 'draft', *draft_use_arguments())
+    assert 'trailing_totals' in report['to_fill']
+    assert report['use']['trailing_totals'] == [
+        {'position': 7, 'source_code': None, 'title': 'Final uses', 'code': '', 'provenance': []},
+        {'position': 8, 'source_code': None, 'title': 'Commodity output',
+         'code': '', 'provenance': []}]
+
+
+def test_draft_shows_repeated_detail_codes_and_the_exact_observed_footer(script, capsys, home):
+    rows = concordance_sheet([('A', '111110'), ('A', '111120'), ('B', '531')])
+    rows.extend([['First note'], ['Second note']])
+    stage(home, concordance_rows=rows)
+    report = invoke(script, capsys, home, 'draft', *draft_concordance_arguments())
+    assert report['consecutive_repeated_codes'] == ['A']
+    assert report['concordance']['group_through_column'] is None
+    assert report['concordance']['footer'] == [['First note'], ['Second note']]
+    assert {'group_through_column', 'footer'} <= set(report['to_fill'])
+
+
 def test_draft_trims_header_rows_and_drops_empty_footer_rows(script, capsys, env):
     rows = known_rows()
     rows[0] = ['The use of commodities by industries, synthetic', '', None, '  ']
@@ -565,6 +597,21 @@ def test_measure_counts_a_small_known_table(script, capsys, env):
     assert report['ok'] is True
 
 
+def test_measure_reads_the_grouped_layout_with_source_blank_trailing_totals(script, capsys, env):
+    layout = bea_io_layout.parse_layout(grouped_layout_value(LAYOUT))
+    rows = known_rows(layout.use, extra={('111CA', 'T004'): 21, ('111CA', 'T007'): 48.5})
+    concordance = concordance_sheet([('111CA', '111110'), ('111CA', '111120*'),
+                                     ('2122A0', '212221'), ('2122B0', '212221'),
+                                     ('S00102', 'n.a.')])
+    concordance.extend([list(note) for note in layout.concordance.footer])
+    report = staged_measure(script, capsys, env, rows, layout=layout, concordance_rows=concordance)
+    assert report['stops'] == []
+    assert report['use']['total_column_codes'] == ['T001', 'T004', 'T007']
+    assert report['use']['industry_codes'] == list(INDUSTRIES)
+    assert report['concordance']['shared_naics'] == {'212221': ['2122A0', '2122B0']}
+    assert report['concordance']['partial_marker_codes'] == ['111CA']
+
+
 def test_measure_lists_the_use_table_codes_and_cell_forms(script, capsys, env):
     report = staged_measure(script, capsys, env)
     use = report['use']
@@ -603,10 +650,14 @@ def test_measure_reports_the_gaps_of_each_axis(script, capsys, env):
         'largest': {'code': '2122B0', 'gap': '-3', 'cells': 1, 'total': '9.5'},
         'by_ceiling': {'0': 1, '1': 1, '3': 1}, 'unknown': 0,
         'outside_bound': {'count': 1, 'first': [
-            {'code': '2122B0', 'gap': '-3', 'cells': 1, 'total': '9.5'}]}}
+            {'code': '2122B0', 'gap': '-3', 'cells': 1, 'total': '9.5'}]},
+        'outside_nonzero_bound': {'count': 1, 'lines': [
+            {'code': '2122B0', 'gap': '-3', 'nonzero_cells': 1, 'numeric_cells': 1,
+             'total': '9.5', 'component_sum': '12.5'}]}}
     assert gaps['industry'] == {
         'largest': {'code': '111CA', 'gap': '0', 'cells': 1, 'total': '30.0'},
-        'by_ceiling': {'0': 3}, 'unknown': 0, 'outside_bound': {'count': 0, 'first': []}}
+        'by_ceiling': {'0': 3}, 'unknown': 0, 'outside_bound': {'count': 0, 'first': []},
+        'outside_nonzero_bound': {'count': 0, 'lines': []}}
     assert stops_of(report) == ['line_outside_gap_bound']
     assert report['stops'][0]['count'] == 1
 
@@ -631,6 +682,9 @@ def test_measure_keeps_the_first_line_of_equal_gaps_and_the_first_twenty_outside
     assert commodity['outside_bound']['count'] == 25
     assert [line['code'] for line in commodity['outside_bound']['first']] == [
         f'C{index:02d}' for index in range(20)]
+    assert commodity['outside_nonzero_bound']['count'] == 25
+    assert [line['code'] for line in commodity['outside_nonzero_bound']['lines']] == [
+        f'C{index:02d}' for index in range(25)]
     assert commodity['largest']['code'] == 'C00'
     assert commodity['largest']['gap'] == '999'
     assert report['use']['gaps']['industry']['outside_bound'] == {'count': 0, 'first': []}
@@ -648,6 +702,7 @@ def test_measure_counts_unknown_totals_as_unknown_gaps(script, capsys, env):
     assert use['gaps']['commodity']['outside_bound']['count'] == 1
     assert use['gaps']['commodity']['outside_bound']['first'] == [
         {'code': '111CA', 'gap': None, 'cells': 1, 'total': '30.0'}]
+    assert use['gaps']['commodity']['outside_nonzero_bound'] == {'count': 0, 'lines': []}
     assert stops_of(report) == ['line_outside_gap_bound', 'unknown_cell_text']
     assert [stop['count'] for stop in report['stops']] == [2, 1]
 
@@ -659,6 +714,26 @@ def test_measure_counts_each_occurrence_of_an_unknown_cell_text(script, capsys, 
     assert report['use']['unknown_texts'] == {'(D)': 2, '(X)': 1}
     stop = [item for item in report['stops'] if item['reason'] == 'unknown_cell_text']
     assert stop == [{'reason': 'unknown_cell_text', 'count': 3}]
+
+
+@pytest.mark.parametrize('unreadable', [
+    ERROR, RawCell('', '<f>1</f>'), RawCell('', '<f>1</f><v/>'),
+])
+def test_measure_excludes_unreadable_excel_cells_from_blanks_and_rounding(
+        script, capsys, env, unreadable):
+    rows = known_rows(extra={('111CA', 'S00102'): unreadable})
+    # The registry indexes the used range, while worksheet XML records absolute addresses.
+    shifted = [[], [], *[[None, None, *row] for row in rows]]
+    report = staged_measure(script, capsys, env, shifted, expect=1)
+    use = report['use']
+    assert stops_of(report) == ['line_outside_gap_bound', 'use_unreadable_cells']
+    assert use['zero_forms'] == {'': 13}
+    assert use['cell_forms'] == {'number': 11, 'zero_marker': 0, 'empty': 13, 'unknown': 1}
+    assert use['interior_cell_forms'] == {
+        'positive': 3, 'negative': 1, 'empty': 4, 'numeric_zero': 0, 'zero_marker': 0,
+        'unknown': 1}
+    assert use['gaps']['commodity']['unknown'] == use['gaps']['industry']['unknown'] == 1
+    assert use['unknown_texts'] == {}
 
 
 def test_measure_reads_the_concordance(script, capsys, env):
@@ -795,7 +870,7 @@ def entries_with(**replaced):
     ('duplicate_code', ['use_duplicate_codes']),
     ('missing_registered', ['use_missing_registered_codes']),
     ('blank_code_inside_block', ['use_blank_code_inside_block']),
-    ('error_cell', ['use_unreadable_cells']),
+    ('error_cell', ['line_outside_gap_bound', 'use_unreadable_cells']),
     ('concordance_header_differs', ['concordance_header_rows_differ']),
     ('concordance_repeated_code', ['concordance_repeated_codes']),
     ('concordance_unexplained_row', ['concordance_unexplained_rows']),
@@ -909,13 +984,31 @@ def test_measure_gives_no_share_for_a_table_with_no_commodity_or_industry(script
     assert report['ok'] is True and report['asks'] == []
 
 
-def test_measure_asks_when_zero_cells_have_more_than_one_text_form(script, capsys, env):
+def test_measure_reports_blank_and_printed_zero_without_repeating_the_owner_ask(
+        script, capsys, env):
     rows = known_rows(extra={('2122B0', '2122A0'): 0})
     report = staged_measure(script, capsys, env, rows)
     assert report['use']['zero_forms'] == {'': 13, '0.0': 1}
     assert report['ok'] is True
-    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK, 'several_zero_forms']
-    assert report['asks'][1] == {'reason': 'several_zero_forms', 'forms': {'': 13, '0.0': 1}}
+    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK]
+    assert report['use']['interior_cell_forms'] == {
+        'positive': 3, 'negative': 1, 'empty': 4, 'numeric_zero': 1, 'zero_marker': 0,
+        'unknown': 0}
+
+
+def test_measure_records_both_screen_only_breaches_without_a_stop(script, capsys, env):
+    cells = {('111CA', '111CA'): 30, ('111CA', '2122A0'): 0, ('111CA', 'S00102'): 0,
+             ('2122A0', '111CA'): 0, ('2122B0', '111CA'): 0}
+    rows = known_rows(cells=cells, extra={('111CA', 'T001'): 32, ('T005', '111CA'): 32})
+    report = staged_measure(script, capsys, env, rows)
+    assert report['ok'] and report['stops'] == []
+    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK]
+    for axis in ('commodity', 'industry'):
+        gaps = report['use']['gaps'][axis]
+        assert gaps['outside_bound'] == {'count': 0, 'first': []}
+        assert gaps['outside_nonzero_bound'] == {'count': 1, 'lines': [
+            {'code': '111CA', 'total': '32.0', 'component_sum': '30', 'gap': '2',
+             'nonzero_cells': 1, 'numeric_cells': 3}]}
 
 
 def test_measure_counts_a_negative_zero_as_its_own_zero_form(script, capsys, env):

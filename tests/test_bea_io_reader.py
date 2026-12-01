@@ -9,7 +9,15 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from bea_fixtures import TEST_LAYOUT, RawCell, Stored, use_sheet, write_workbook, write_zip
+from bea_fixtures import (
+    TEST_LAYOUT,
+    RawCell,
+    Stored,
+    grouped_layout_value,
+    use_sheet,
+    write_workbook,
+    write_zip,
+)
 
 from embedding_data import bea_io_layout, bea_io_reader
 
@@ -42,10 +50,7 @@ def write_use(tmp_path: Path, sheet: list[list], name: str = 'use.xlsx') -> Path
 
 
 def scan_file(file: Path, layout: bea_io_layout.UseLayout = USE) -> bea_io_reader.UseScan:
-    return bea_io_reader.scan_use(
-        bea_io_layout.workbook_rows(file, layout.member, layout.sheet), layout,
-        bea_io_layout.workbook_floats(file, layout.member, layout.sheet),
-        unreadable=bea_io_layout.unreadable_cells(file, layout.member, layout.sheet))
+    return bea_io_reader.scan_use_file(file, layout)[1]
 
 
 def block_cell(scan: bea_io_reader.UseScan, row: str, column: str) -> dict:
@@ -280,6 +285,69 @@ def test_an_empty_code_row_cell_ends_the_columns(tmp_path):
                              'missing_registered_codes': 2}
 
 
+def sheet_with_trailing_totals():
+    sheet = use_sheet(COMMODITIES, INDUSTRIES, CELLS, {}, USE)
+    sheet[USE.code_row].extend([None, None])
+    sheet[USE.title_row].extend(['Total final uses', 'Total commodity output'])
+    for row, amounts in zip(sheet[USE.first_row:], [[10, 37.5], [0, None], [None, 17]]):
+        row.extend(amounts)
+    return sheet
+
+
+def test_trailing_totals_bind_amounts_to_their_companion_codes(tmp_path):
+    layout = bea_io_layout.parse_layout(grouped_layout_value()).use
+    scan = bea_io_reader.read_use(write_use(tmp_path, sheet_with_trailing_totals()), layout)
+    assert scan.columns.tail(2).rows() == [
+        ('T004', 'Total final uses', 'total', 7), ('T007', 'Total commodity output', 'total', 8)]
+    assert block_cell(scan, '1111A0', 'T004')['value'] == 10
+    assert block_cell(scan, '1111A0', 'T007')['value'] == 37.5
+    assert block_cell(scan, '2122A0', 'T004')['text'] == '0.0'
+    assert block_cell(scan, '2122A0', 'T007')['text'] == ''
+    assert block_cell(scan, 'T005', 'T007')['value'] == 17
+    gaps = bea_io_reader.line_gaps(scan, layout)
+    assert line(gaps, 'commodity', '1111A0')['total'] == '27.5'
+    assert line(gaps, 'industry', '1111A0')['total'] == '30.0'
+    assert gaps.filter(pl.col('line') == 'industry')['code'].to_list() == sorted(INDUSTRIES)
+
+
+@pytest.mark.parametrize('corruption, problem', [
+    ('missing_last', 'trailing_totals_differ'), ('missing_both', 'trailing_totals_differ'),
+    ('missing_preceding_column', 'trailing_totals_differ'),
+    ('inserted_column', 'trailing_totals_differ'), ('wrong_first_title', 'trailing_totals_differ'),
+    ('swapped_totals', 'trailing_totals_differ'), ('changed_last_code', 'trailing_totals_differ'),
+    ('duplicate_resolved_code', 'duplicate_codes'), ('additional_title', 'cells_right_of_block'),
+    ('additional_amount', 'cells_right_of_block'),
+])
+def test_trailing_totals_refuse_a_changed_source_signature(corruption, problem, tmp_path):
+    sheet = sheet_with_trailing_totals()
+    if corruption in ('missing_last', 'missing_both', 'missing_preceding_column'):
+        column = {'missing_last': 8, 'missing_both': 7, 'missing_preceding_column': 6}[corruption]
+        for row in sheet:
+            del row[column:column + (2 if corruption == 'missing_both' else 1)]
+    elif corruption == 'inserted_column':
+        for row in sheet[USE.code_row:USE.first_row + 4]:
+            row.insert(7, None)
+        sheet[USE.code_row][7] = 'Unexpected'
+    elif corruption == 'wrong_first_title':
+        sheet[USE.title_row][7] = 'Total final uses '
+    elif corruption == 'swapped_totals':
+        for row in sheet:
+            row[7:9] = reversed(row[7:9])
+    elif corruption == 'changed_last_code':
+        sheet[USE.code_row][8] = 'T007'
+    elif corruption == 'duplicate_resolved_code':
+        sheet[USE.code_row][USE.first_column] = 'T004'
+    elif corruption == 'additional_title':
+        sheet[USE.title_row].append('Another total')
+    else:
+        sheet[USE.first_row].append(13)
+    layout = bea_io_layout.parse_layout(grouped_layout_value()).use
+    file = write_use(tmp_path, sheet)
+    assert scan_file(file, layout).problems[problem] > 0
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_use(file, layout)
+
+
 def test_blank_code_inside_the_block_counts_rows_with_block_cells(tmp_path):
     notes = replace(USE, footer=(('Legend',), (None, 'A note in the title column'),
                                  ('Note. Synthetic cells for the Stage 15 tests.',)))
@@ -475,6 +543,93 @@ def test_concordance_counts_repeated_codes_and_changed_headers(tmp_path):
         bea_io_reader.read_concordance(changed, CONCORDANCE)
 
 
+def grouped_sheet(layout):
+    sheet = concordance_sheet([
+        ('A', '111110'), ('A', '111120'), ('B', '23*'), ('C', '23*'),
+        ('D', '531'), ('E', '531'), ('F', 'n.a.'),
+    ])
+    for index, row in enumerate(sheet[layout.first_row:]):
+        row[:3] = ['Sector', 'Summary', 'Underlying']
+        row[5] = f'Gross output {index}'
+    sheet.extend(list(row) for row in layout.footer)
+    return sheet
+
+
+def test_grouped_concordance_preserves_members_partial_shared_and_no_member(tmp_path):
+    layout = bea_io_layout.parse_layout(grouped_layout_value()).concordance
+    file = tmp_path / 'grouped.xlsx'
+    write_workbook(file, {layout.sheet: grouped_sheet(layout)})
+    scan = bea_io_reader.read_concordance(file, layout)
+    assert scan.codes.rows() == [('A', ['111110', '111120']), ('B', ['23*']), ('C', ['23*']),
+                                 ('D', ['531']), ('E', ['531']), ('F', [])]
+    assert not any(scan.problems.values())
+    assert scan.unknown_tokens == {}
+
+
+@pytest.mark.parametrize('corruption, problem', [
+    ('reopened', 'repeated_codes'), ('duplicate_member', 'duplicate_members'),
+    ('duplicate_with_partial', 'duplicate_members'), ('member_then_na', 'no_member_in_group'),
+    ('na_then_member', 'no_member_in_group'), ('two_absent_members', 'no_member_in_group'),
+    ('changed_sector', 'group_metadata_differs'), ('changed_summary', 'group_metadata_differs'),
+    ('changed_title', 'group_metadata_differs'), ('blank_member', 'blank_naics_cells'),
+    ('list_in_one_cell', 'unknown_tokens'), ('unexpected_blank_row', 'unexplained_rows'),
+    ('uncoded_text', 'unexplained_rows'), ('blank_code_with_member', 'unexplained_rows'),
+    ('changed_note', 'footer_differs'), ('added_note', 'footer_differs'),
+    ('removed_note', 'footer_differs'), ('note_inside', 'unexplained_rows'),
+])
+def test_grouped_concordance_refuses_a_changed_group_or_footer(corruption, problem, tmp_path):
+    layout = bea_io_layout.parse_layout(grouped_layout_value()).concordance
+    sheet = grouped_sheet(layout)
+    first = layout.first_row
+    if corruption == 'reopened':
+        sheet[first + 1], sheet[first + 2] = sheet[first + 2], sheet[first + 1]
+    elif corruption in ('duplicate_member', 'duplicate_with_partial', 'member_then_na',
+                        'two_absent_members', 'blank_member', 'list_in_one_cell'):
+        sheet[first + 1][6] = {
+            'duplicate_member': '111110', 'duplicate_with_partial': '111110*',
+            'member_then_na': 'n.a.', 'two_absent_members': 'n.a.', 'blank_member': None,
+            'list_in_one_cell': '111120;111130',
+        }[corruption]
+        if corruption == 'two_absent_members':
+            sheet[first][6] = 'n.a.'
+    elif corruption == 'na_then_member':
+        sheet[first][6] = 'n.a.'
+    elif corruption == 'changed_sector':
+        sheet[first + 1][0] = 'Another sector'
+    elif corruption == 'changed_summary':
+        sheet[first + 1][1] = 'Another summary'
+    elif corruption == 'changed_title':
+        sheet[first + 1][4] = 'A new title'
+    elif corruption in ('unexpected_blank_row', 'uncoded_text', 'blank_code_with_member'):
+        sheet.insert(first + 1, {'unexpected_blank_row': [], 'uncoded_text': ['Unregistered'],
+                                 'blank_code_with_member': [None] * 6 + ['23*']}[corruption])
+    elif corruption == 'changed_note':
+        sheet[-1][0] += ' changed'
+    elif corruption == 'added_note':
+        sheet.append(['Another note'])
+    elif corruption == 'removed_note':
+        del sheet[-1]
+    else:
+        sheet.insert(first + 1, list(layout.footer[0]))
+    file = tmp_path / 'corrupt.xlsx'
+    write_workbook(file, {layout.sheet: sheet})
+    scan = scan_concordance_file(file, layout)
+    if problem == 'unknown_tokens':
+        assert scan.unknown_tokens == {'111120;111130': 1}
+    else:
+        assert scan.problems[problem] > 0
+    with pytest.raises(ValueError, match='does not match its layout'):
+        bea_io_reader.read_concordance(file, layout)
+
+
+def test_legacy_concordance_still_accepts_uncoded_explanatory_text(tmp_path):
+    sheet = concordance_sheet([('B', '23*')])
+    sheet.append(['An unexplained note'])
+    file = tmp_path / 'unregistered.xlsx'
+    write_workbook(file, {CONCORDANCE.sheet: sheet})
+    assert bea_io_reader.read_concordance(file, CONCORDANCE).codes.rows() == [('B', ['23*'])]
+
+
 def gaps_of(tmp_path: Path, commodities: dict, industries: dict, cells: dict, extra: dict,
             layout=USE, change=None) -> pl.DataFrame:
     sheet = use_sheet(commodities, industries, cells, extra, layout)
@@ -500,6 +655,25 @@ def test_line_gaps_use_exact_decimals_and_nonzero_cell_counts(tmp_path):
     assert (second['cells'], second['gap'], second['within_bound']) == (2, '2', False)
 
 
+@pytest.mark.parametrize('layout', [USE, MARKED])
+@pytest.mark.parametrize('total, accepted', [('6', True), ('6.00000001', False)])
+def test_both_hard_bounds_count_printed_zeros_and_exclude_markers(layout, total, accepted,
+                                                                  tmp_path):
+    codes = {f'C{i}': str(i) for i in range(4)}
+    industries = {f'I{i}': str(i) for i in range(4)}
+    cells = {('C0', 'I0'): 4, ('C0', 'I1'): Stored('-0'), ('C0', 'I2'): 0,
+             ('C1', 'I0'): 0, ('C2', 'I0'): 0}
+    extras = {('C0', 'T001'): Stored(total), ('T005', 'I0'): Stored(total)}
+    gaps = gaps_of(tmp_path, codes, industries, cells, extras, layout)
+    for axis, code in [('commodity', 'C0'), ('industry', 'I0')]:
+        observed = line(gaps, axis, code)
+        assert observed['within_bound'] is accepted
+        assert observed['numeric_cells'] == 3
+        assert observed['cells'] == 1
+        assert observed['component_sum'] == '4'
+        assert observed['within_nonzero_bound'] is False
+
+
 def test_line_gaps_cover_both_axes_in_sorted_order(tmp_path):
     cells = {('C1', 'I1'): 0.4, ('C1', 'I2'): 0.4, ('C1', 'I3'): 0, ('C2', 'I1'): 1,
              ('C2', 'I2'): 1}
@@ -507,14 +681,18 @@ def test_line_gaps_cover_both_axes_in_sorted_order(tmp_path):
                    cells, {('C1', 'T001'): 1, ('C2', 'T001'): 4})
     assert gaps.schema == pl.Schema({'line': pl.String, 'code': pl.String, 'cells': pl.Int64,
                                      'total': pl.String, 'gap': pl.String,
-                                     'within_bound': pl.Boolean})
+                                     'within_bound': pl.Boolean, 'numeric_cells': pl.Int64,
+                                     'component_sum': pl.String,
+                                     'within_nonzero_bound': pl.Boolean})
     assert gaps.rows() == [
-        ('commodity', 'C1', 2, '1.0', '0.2', True), ('commodity', 'C2', 2, '4.0', '2', False),
-        ('industry', 'I1', 2, '1.4', '0', True), ('industry', 'I2', 2, '1.4', '0', True),
-        ('industry', 'I3', 0, '0.0', '0', True)]
+        ('commodity', 'C1', 2, '1.0', '0.2', True, 3, '0.8', True),
+        ('commodity', 'C2', 2, '4.0', '2', False, 2, '2', False),
+        ('industry', 'I1', 2, '1.4', '0', True, 2, '1.4', True),
+        ('industry', 'I2', 2, '1.4', '0', True, 2, '1.4', True),
+        ('industry', 'I3', 0, '0.0', '0', True, 1, '0', True)]
 
 
-def test_line_gaps_bound_is_half_of_the_nonzero_cells_plus_one(tmp_path):
+def test_line_gaps_accept_equality_at_each_rounding_boundary(tmp_path):
     commodities = {code: code for code in ('B1', 'B2', 'B3', 'B4', 'B5', 'B6')}
     cells = {(code, column): 1 for code in ('B1', 'B2', 'B3', 'B4') for column in ('I1', 'I2')}
     cells |= {('B5', 'I1'): Stored('-0'), ('B6', 'I1'): 3}
@@ -532,10 +710,12 @@ def test_line_gaps_read_the_zero_marker_as_zero(tmp_path):
                    {('Z1', 'I1'): 2}, {('Z1', 'T001'): '...', ('Z2', 'T001'): '...'}, MARKED)
     assert line(gaps, 'commodity', 'Z1') == {
         'line': 'commodity', 'code': 'Z1', 'cells': 1, 'total': '...', 'gap': '-2',
-        'within_bound': False}
+        'within_bound': False, 'numeric_cells': 1, 'component_sum': '2',
+        'within_nonzero_bound': False}
     assert line(gaps, 'commodity', 'Z2') == {
         'line': 'commodity', 'code': 'Z2', 'cells': 0, 'total': '...', 'gap': '0',
-        'within_bound': True}
+        'within_bound': True, 'numeric_cells': 0, 'component_sum': '0',
+        'within_nonzero_bound': True}
 
 
 def test_line_gaps_are_exact_beyond_the_default_decimal_precision(tmp_path):
@@ -552,15 +732,18 @@ def test_line_gaps_mark_unreadable_lines_and_never_raise(tmp_path):
     gaps = gaps_of(tmp_path, {'U1': 'One', 'U2': 'Two', 'U3': 'Three'},
                    {'I1': 'A', 'I2': 'B'}, cells, extra)
     assert gaps.rows() == [
-        ('commodity', 'U1', 1, '1.0', None, False), ('commodity', 'U2', 1, 'n.a.', None, False),
-        ('commodity', 'U3', 1, '2.0', '0', True), ('industry', 'I1', 1, '1.0', None, False),
-        ('industry', 'I2', 2, '(D)', None, False)]
+        ('commodity', 'U1', 1, '1.0', None, False, 1, None, None),
+        ('commodity', 'U2', 1, 'n.a.', None, False, 1, '1', None),
+        ('commodity', 'U3', 1, '2.0', '0', True, 1, '2', True),
+        ('industry', 'I1', 1, '1.0', None, False, 1, None, None),
+        ('industry', 'I2', 2, '(D)', None, False, 2, '3', None)]
     missing = gaps_of(tmp_path, {'U3': 'Three'}, {'I2': 'B'}, {('U3', 'I2'): 2}, {},
                       change=_set_cell(USE.code_row, USE.first_column + 1, 'T001X'))
     # T001X is an industry now, and its U3 cell is the old total.
     assert missing.rows() == [
-        ('commodity', 'U3', 2, None, None, False), ('industry', 'I2', 1, '2.0', '0', True),
-        ('industry', 'T001X', 1, '2.0', '0', True)]
+        ('commodity', 'U3', 2, None, None, False, 2, '4', None),
+        ('industry', 'I2', 1, '2.0', '0', True, 1, '2', True),
+        ('industry', 'T001X', 1, '2.0', '0', True, 1, '2', True)]
 
 
 @pytest.mark.parametrize('kind', sorted(UNREADABLE))
@@ -568,9 +751,8 @@ def test_read_use_refuses_an_error_or_uncached_formula_block_cell(kind, tmp_path
     cells = {**CELLS, ('1111A0', 'S00102'): UNREADABLE[kind]}
     file = write_use(tmp_path, use_sheet(COMMODITIES, INDUSTRIES, cells, {}, USE))
     scan = scan_file(file)
-    # Both fastexcel reads see an empty cell, which is zero under the marker ''.
     assert block_cell(scan, '1111A0', 'S00102') == {
-        'row_code': '1111A0', 'column_code': 'S00102', 'text': '', 'value': 0.0}
+        'row_code': '1111A0', 'column_code': 'S00102', 'text': None, 'value': None}
     assert scan.problems == {**USE_PROBLEMS, 'unreadable_cells': 1}
     assert scan.unknown_texts == {}
     with pytest.raises(ValueError, match='does not match its layout'):

@@ -8,7 +8,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from bea_fixtures import TEST_LAYOUT, RawCell, Stored, write_workbook, write_zip
+from bea_fixtures import (
+    TEST_LAYOUT,
+    RawCell,
+    Stored,
+    grouped_layout_value,
+    write_workbook,
+    write_zip,
+)
 
 from embedding_data import bea_io_layout
 
@@ -58,6 +65,51 @@ def test_parse_layout_accepts_the_boundary_values():
     assert layout.concordance.separators == (', ', ';')
     assert layout.concordance.continuation is True
     assert bea_io_layout.parse_layout(bea_io_layout.layout_json(layout)) == layout
+
+
+def test_registers_grouped_detail_rows_and_resolved_trailing_totals():
+    value = grouped_layout_value()
+    layout = bea_io_layout.parse_layout(value)
+    assert bea_io_layout.layout_json(layout) == value
+    assert layout.concordance.group_through_column == 4
+    assert layout.concordance.separators == ()
+    assert layout.concordance.footer == tuple(tuple(row) for row in value['concordance']['footer'])
+    signatures = [(item.position, item.code, item.source_code)
+                  for item in layout.use.trailing_totals]
+    assert signatures == [(7, 'T004', None), (8, 'T007', None)]
+
+
+@pytest.mark.parametrize('fields', [
+    {'group_through_column': 3}, {'group_through_column': 6}, {'continuation': True},
+    {'separators': [',']}, {'footer': []}, {'footer': [[]]},
+    {'footer': [[None, None, None, 'Data in detail column']]},
+    {'footer': [[None] * 6 + ['111110']]}, {'no_member': ['', 'n.a.']},
+])
+def test_grouped_registration_requires_one_member_per_row_and_explicit_notes(fields):
+    value = grouped_layout_value()
+    value['concordance'].update(fields)
+    with pytest.raises(ValueError, match='grouped'):
+        bea_io_layout.parse_layout(value)
+
+
+@pytest.mark.parametrize('fields', [
+    {'position': 7}, {'position': 9}, {'code': 'T004'}, {'code': 'F01000'},
+    {'code': 'T001'}, {'source_code': 'T007'}, {'title': 'Total final uses'},
+    {'provenance': []}, {'provenance': ['']}, {'provenance': ['book', 'book']},
+])
+def test_trailing_total_registration_requires_distinct_positions_titles_codes_and_sources(fields):
+    value = grouped_layout_value()
+    value['use']['trailing_totals'][1].update(fields)
+    with pytest.raises(ValueError):
+        bea_io_layout.parse_layout(value)
+
+
+def test_legacy_layouts_without_extensions_still_round_trip():
+    value = layout_value()
+    value['concordance'].pop('group_through_column', None)
+    value['concordance'].pop('footer', None)
+    value['use'].pop('trailing_totals', None)
+    assert bea_io_layout.parse_layout(value) == TEST_LAYOUT
 
 
 def _set(part: str, **fields):
@@ -146,6 +198,21 @@ def test_parse_layout_refuses_a_value_that_is_not_an_object():
 def test_load_layout_refuses_a_missing_file(tmp_path):
     with pytest.raises(ValueError, match='^production BEA layout is not recorded$'):
         bea_io_layout.load_layout(tmp_path / 'bea_io_layout.json')
+
+
+def test_production_layout_is_recorded():
+    layout = bea_io_layout.load_layout()
+    use = layout.use
+    assert use.member == 'IOUse_Before_Redefinitions_PRO_2017_Detail.xlsx'
+    assert use.sheet == '2017'
+    assert use.row_roles[use.intermediate_total_row] == 'total'
+    assert use.column_roles[use.intermediate_total_column] == 'total'
+    assert (use.intermediate_total_row, use.intermediate_total_column) == ('T005', 'T001')
+    assert [(item.source_code, item.code) for item in use.trailing_totals] == [
+        (None, 'T004'), (None, 'T007')]
+    assert layout.concordance.sheet == 'NAICS Codes'
+    assert layout.concordance.group_through_column == layout.concordance.code_column + 1
+    assert layout.concordance.separators == ()
 
 
 def test_load_layout_reads_a_recorded_file(tmp_path):
