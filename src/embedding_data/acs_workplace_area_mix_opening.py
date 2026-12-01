@@ -1,5 +1,7 @@
 '''Restrict and journal openings of the frozen workplace area-mix comparison.'''
 
+import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -37,6 +39,7 @@ MEMBER_NAMES = frozenset({
     'target_units.parquet', 'replicate_estimates.parquet',
 })
 _JUDGE_ROLE = 'judge-only'
+_DARWIN_ACL_TYPE_EXTENDED = 0x100
 _REPORT_RULE = 'directional-advantage-if-point-and-all-replicates-positive'
 _COMPLETE = frozenset({'below_floor', 'scored'})
 
@@ -251,10 +254,30 @@ def _decode(wire: dict) -> OpeningRecord:
     return OpeningRecord(**wire)
 
 
+def _has_darwin_acl(fd: int) -> bool:
+    # Darwin sys/acl.h exposes extended ACLs on the open descriptor.
+    libc = ctypes.CDLL(None, use_errno=True)
+    get_acl = libc.acl_get_fd_np
+    get_acl.argtypes = (ctypes.c_int, ctypes.c_int)
+    get_acl.restype = ctypes.c_void_p
+    acl = get_acl(fd, _DARWIN_ACL_TYPE_EXTENDED)
+    if acl:
+        free_acl = libc.acl_free
+        free_acl.argtypes = (ctypes.c_void_p,)
+        free_acl.restype = ctypes.c_int
+        free_acl(acl)
+        return True
+    if ctypes.get_errno() != errno.ENOENT:
+        raise OpeningRefused('cannot verify operator-only permissions on the opening journal')
+    return False
+
+
 def _require_private(fd: int, is_kind: Callable[[int], bool]) -> None:
     info = os.fstat(fd)
     if not is_kind(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise OpeningRefused('opening journal requires an operator-only directory and files')
+    if sys.platform == 'darwin' and _has_darwin_acl(fd):
+        raise OpeningRefused('opening journal requires operator-only access without extended ACLs')
 
 
 def _require_outside_checkouts(path: Path) -> None:
@@ -361,6 +384,7 @@ class OpeningStore:
         )
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                _require_private(stream.fileno(), stat.S_ISREG)
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -391,6 +415,15 @@ def _require_approval(
         raise OpeningRefused('frozen comparison does not match the approved fingerprint')
 
 
+def _separation_matches(proof: Separation, admission: Admission) -> bool:
+    return (
+        proof.run == admission.run
+        and proof.first_panel is admission.panel
+        and proof.first_comparison_sha256 == admission.comparison_sha256
+        and bool(proof.evidence.strip())
+    )
+
+
 def _separation(
     store: OpeningStore,
     directory: int,
@@ -398,26 +431,33 @@ def _separation(
     sibling: Admission | None,
 ) -> Separation:
     proof = prior.separation
-    if proof is None and store.resolve_separation is not None:
-        proof = store.resolve_separation(prior.admission)
-    if (
-        proof is None
-        or proof.run != prior.admission.run
-        or proof.first_panel is not prior.admission.panel
-        or proof.first_comparison_sha256 != prior.admission.comparison_sha256
-        or not proof.evidence.strip()
-    ):
-        raise OpeningRefused('document separation or use new independent judging evidence')
-    if not proof.isolated:
-        if prior.separation is None:
-            store._write(directory, replace(prior, separation=proof))
+    if proof is not None and not proof.isolated:
         raise OpeningRefused('later panel requires new independent judging evidence')
-    if not _is_sha256(proof.sibling_comparison_sha256):
+    current = (
+        store.resolve_separation(prior.admission) if store.resolve_separation is not None else None
+    )
+    if current is not None:
+        if not _separation_matches(current, prior.admission):
+            raise OpeningRefused('document separation or use new independent judging evidence')
+        if not current.isolated:
+            store._write(directory, replace(prior, separation=current))
+            raise OpeningRefused('later panel requires new independent judging evidence')
+        if (
+            proof is not None
+            and current.sibling_comparison_sha256 != proof.sibling_comparison_sha256
+        ):
+            raise OpeningRefused('reviewed separation differs from the saved sibling fingerprint')
+        proof = proof or current
+    if proof is None or not _separation_matches(proof, prior.admission):
+        raise OpeningRefused('document separation or use new independent judging evidence')
+    if (
+        not _is_sha256(proof.sibling_comparison_sha256)
+        or proof.sibling_comparison_sha256 == prior.admission.comparison_sha256
+    ):
         raise OpeningRefused('document the exact frozen sibling before using this opening')
     if sibling is not None and proof.sibling_comparison_sha256 != sibling.comparison_sha256:
         raise OpeningRefused('sibling differs from the comparison frozen under separation')
     return proof
-
 
 def _start(
     store: OpeningStore, directory: int, admission: Admission, replay: bool,
@@ -633,8 +673,13 @@ def publish_aggregates(store: OpeningStore, panel: Panel) -> PanelReport:
         sibling_panel = _sibling(panel)
         sibling = store._read(directory, sibling_panel)
         current_approval = store.resolve_approval(sibling_panel)
-        if sibling is not None and current_approval is not None:
-            if sibling.admission != current_approval:
+        if current_approval is not None:
+            if (
+                current_approval.panel is not sibling_panel
+                or not _approved_scope(current_approval)
+            ):
+                raise OpeningRefused('sibling approval lies outside the approved judging scope')
+            if sibling is not None and sibling.admission != current_approval:
                 raise OpeningRefused('sibling approval differs from the journal')
         if record.opened_after is None:
             prior = record

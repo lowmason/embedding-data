@@ -1,5 +1,7 @@
 '''Fixture-only checks for the private workplace area-mix opening.'''
 
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from threading import Event
@@ -748,3 +750,143 @@ def test_store_rejects_group_readable_journal_directory(tmp_path):
 
     with pytest.raises(OpeningRefused, match='operator-only'):
         OpeningStore(operator_directory)
+
+
+@pytest.mark.parametrize('action', ['publish', 'sibling_replay'])
+def test_trusted_breach_corrects_saved_positive_separation(tmp_path, action):
+    industry, occupation = comparison(), comparison(OCCUPATION)
+    first, sibling = admission_for(industry), admission_for(occupation)
+    positive = separation_for(first, sibling)
+    store = private_store(tmp_path, first, sibling, separation=lambda *_: positive)
+    open_panel(first, industry, store, fixture_loader(frame(INDUSTRY)))
+    failed_loader = Mock(side_effect=OSError('fixture read failed'))
+    with pytest.raises(opening.OpeningFailed):
+        open_panel(sibling, occupation, store, failed_loader)
+    assert store.read_record(INDUSTRY).separation == positive
+
+    negative = replace(positive, isolated=False, evidence='Exposure documented before freeze')
+    corrected = private_store(
+        tmp_path, first, sibling, replay=lambda *_: 'reviewed replay',
+        separation=lambda *_: negative,
+    )
+    replay_loader = fixture_loader(frame(OCCUPATION))
+    with pytest.raises(OpeningRefused, match='new independent judging evidence'):
+        if action == 'publish':
+            publish_aggregates(corrected, INDUSTRY)
+        else:
+            open_panel(sibling, occupation, corrected, replay_loader, replay=True)
+
+    assert replay_loader.call_count == 0
+    assert corrected.read_record(INDUSTRY).separation == negative
+    assert not corrected.read_record(INDUSTRY).disclosed
+    assert len(corrected.read_record(OCCUPATION).attempts) == 1
+    restored_resolver = private_store(
+        tmp_path, first, sibling, replay=lambda *_: 'reviewed replay',
+        separation=lambda *_: positive,
+    )
+    with pytest.raises(OpeningRefused, match='new independent judging evidence'):
+        publish_aggregates(restored_resolver, INDUSTRY)
+    with pytest.raises(OpeningRefused, match='new independent judging evidence'):
+        open_panel(sibling, occupation, restored_resolver, replay_loader, replay=True)
+    assert replay_loader.call_count == 0
+
+
+@pytest.mark.parametrize('issue', ['panel', 'product', 'allowlist', 'first_admission'])
+def test_disclosure_rejects_wrong_sibling_scope_from_trusted_resolver(tmp_path, issue):
+    industry, occupation = comparison(), comparison(OCCUPATION)
+    first, sibling = admission_for(industry), admission_for(occupation)
+    invalid = {
+        'panel': replace(sibling, panel=INDUSTRY, product=first.product),
+        'product': replace(sibling, product=first.product),
+        'allowlist': replace(sibling, member_allowlist=frozenset({'report.json'})),
+        'first_admission': first,
+    }[issue]
+    approvals = {INDUSTRY: first, OCCUPATION: invalid}
+    store = OpeningStore(
+        tmp_path / 'operator', resolve_approval=approvals.get,
+        resolve_separation=lambda *_: separation_for(first, invalid),
+    )
+    open_panel(first, industry, store, fixture_loader(frame(INDUSTRY)))
+
+    with pytest.raises(OpeningRefused):
+        publish_aggregates(store, INDUSTRY)
+
+    assert not store.read_record(INDUSTRY).disclosed
+
+
+def test_disclosure_without_sibling_admission_requires_distinct_frozen_fingerprint(tmp_path):
+    frozen = comparison()
+    first = admission_for(frozen)
+    store = private_store(tmp_path, first, separation=lambda *_: separation_for(first, first))
+    open_panel(first, frozen, store, fixture_loader(frame(INDUSTRY)))
+
+    with pytest.raises(OpeningRefused):
+        publish_aggregates(store, INDUSTRY)
+
+    assert not store.read_record(INDUSTRY).disclosed
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='requires Darwin extended ACLs')
+def test_operator_directory_with_extended_acl_is_refused_before_any_opening(tmp_path):
+    directory = tmp_path / 'operator'
+    directory.mkdir(mode=0o700)
+    subprocess.run([
+        '/bin/chmod', '+a', 'group:everyone allow read,execute,file_inherit,directory_inherit',
+        str(directory),
+    ], check=True)
+    assert directory.stat().st_mode & 0o777 == 0o700
+    frozen = comparison()
+    first = admission_for(frozen)
+    loader = Mock()
+
+    with pytest.raises(OpeningRefused, match='operator-only'):
+        store = OpeningStore(directory, resolve_approval={INDUSTRY: first}.get)
+        open_panel(first, frozen, store, loader)
+
+    assert loader.call_count == 0
+    assert tuple(directory.iterdir()) == ()
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='requires Darwin extended ACLs')
+@pytest.mark.parametrize('file_kind', ['record', 'lock'])
+def test_private_journal_files_with_extended_acl_are_refused(tmp_path, file_kind):
+    frozen = comparison()
+    first = admission_for(frozen)
+    store = private_store(tmp_path, first)
+    directory = tmp_path / 'operator'
+    if file_kind == 'record':
+        open_panel(first, frozen, store, fixture_loader(frame(INDUSTRY)))
+        path = directory / f'{RUN}-industry.json'
+    else:
+        path = directory / f'{RUN}.lock'
+        path.touch(mode=0o600)
+    subprocess.run(['/bin/chmod', '+a', 'group:everyone allow read', str(path)], check=True)
+    assert path.stat().st_mode & 0o777 == 0o600
+    loader = Mock()
+
+    with pytest.raises(OpeningRefused, match='operator-only'):
+        if file_kind == 'record':
+            store.read_record(INDUSTRY)
+        else:
+            open_panel(first, frozen, store, loader)
+
+    assert loader.call_count == 0
+
+
+@pytest.mark.parametrize('new_review', ['absent', 'conflicting_positive'])
+def test_cached_positive_separation_keeps_its_original_sibling_binding(tmp_path, new_review):
+    industry, occupation = comparison(), comparison(OCCUPATION)
+    first, sibling = admission_for(industry), admission_for(occupation)
+    positive = separation_for(first, sibling)
+    store = private_store(tmp_path, first, sibling, separation=lambda *_: positive)
+    open_panel(first, industry, store, fixture_loader(frame(INDUSTRY)))
+    open_panel(sibling, occupation, store, fixture_loader(frame(OCCUPATION)))
+    unamended = private_store(tmp_path, first, sibling)
+    if new_review == 'conflicting_positive':
+        contradicting = replace(positive, sibling_comparison_sha256='e' * 64)
+        amended = private_store(tmp_path, first, sibling, separation=lambda *_: contradicting)
+        with pytest.raises(OpeningRefused, match='saved sibling fingerprint'):
+            publish_aggregates(amended, INDUSTRY)
+        assert unamended.read_record(INDUSTRY).separation == positive
+
+    assert publish_aggregates(unamended, INDUSTRY).panel is INDUSTRY
