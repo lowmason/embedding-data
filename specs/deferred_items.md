@@ -329,7 +329,12 @@
       the owner drops the seat.
 
 ## 22-bea-input-output-tables — 2026-11-23
-- [ ] BEA input–output evidence (Track D, O9 and O10): the Stage 15 preflight read the
+
+The owner met the condition for revisiting this entry on 2026-12-01. Decision D2 in
+[plan 22](plans/completed/22-bea-input-output-tables.md) adopts the four measured rules and reopens
+Stage 15 Task 5. The original deferral below records the November decision.
+
+- [x] BEA input–output evidence (Track D, O9 and O10): the Stage 15 preflight read the
       real 2017 detail Use table and concordance and stopped the stage. The concordance
       repeats a detail code on every row of a multi-code entry (93 rows). The Use sheet
       has two columns with a title and no code ("Total Final Uses (GDP)" and "Total
@@ -342,7 +347,9 @@
       form), or names an alternate source such as the BLS input–output matrices
       (a Stage 2 alternate, route to NAICS unconfirmed). Not done: checks E1 to E3 and
       Tasks 6 to 14 of plan 22. Tasks 1 to 4 (reader, layout, selection, preflight script
-      and tests) sit on branch `feat/stage-15-bea-io`, unmerged.
+      and tests) were on branch `feat/stage-15-bea-io` at the stop.
+      → done 2026-12-01 (plan 22): the first BEA bundle passed replay, independent
+      reconciliation and preservation checks. See the Stage 15 findings.
 
 ## naics-evaluation-data-roadmap — 2026-11-24
 - [ ] BEA protocol section (Track D, O19): a section in `specs/evaluation-protocol.md`
@@ -353,6 +360,7 @@
       `specs/naics-evaluation-data-stage-15-findings.md`. The BEA data work itself (O9 and
       O10) is the item in section `22-bea-input-output-tables`. Size: design. Revisit if:
       Stage 15 ticks in `specs/naics-evaluation-data-roadmap.md` with a verified BEA bundle.
+      The verified first bundle met that condition on 2026-12-01.
 
 ## 24-acs-targets-first-build — 2026-11-28
 - [ ] Hardening of the first ACS target bundle (plan 24, Task 10 note; the stage spec's
