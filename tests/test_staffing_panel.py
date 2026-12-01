@@ -179,3 +179,16 @@ def test_required_replicate_cannot_be_repaired(tmp_path, change):
     with fixture.open(tmp_path) as evidence, pytest.raises(StaffingRefused) as refusal:
         read_replicates(evidence, frozenset([key]))
     assert refusal.value.reason == 'replicate_integrity'
+
+
+@pytest.mark.parametrize('endpoint', ['unit_a', 'unit_b'])
+@pytest.mark.parametrize('invalid', [None, ''])
+def test_mixed_missing_and_valid_endpoint_ids(tmp_path, endpoint, invalid):
+    fixture = StaffingFixture()
+    fixture.cell()
+    fixture.cell(occupation='22')
+    fixture.targets[1][endpoint] = invalid
+    fixture.support[1][endpoint] = invalid
+    with fixture.open(tmp_path) as evidence, pytest.raises(StaffingRefused) as refusal:
+        read_staffing_panel(evidence)
+    assert refusal.value.reason == 'unit_registry'

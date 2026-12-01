@@ -243,7 +243,7 @@ def read_staffing_panel(evidence: OpenedEvidence) -> StaffPanel:
     endpoints = set()
     retained = []
     exclusions = Counter()
-    for key, row in sorted(points.items()):
+    for key, row in points.items():
         industry = row['unit_a_type'], row['unit_a']
         occupation = row['unit_b_type'], row['unit_b']
         if industry[0] != 'acs_industry_category' or occupation[0] != 'acs_occupation_category':
@@ -268,10 +268,11 @@ def read_staffing_panel(evidence: OpenedEvidence) -> StaffPanel:
                     tuple(row['flags']),
                 )
             )
+    units = _registry(evidence, endpoints)
     return StaffPanel(
         frozenset(denominators),
-        tuple(retained),
-        _registry(evidence, endpoints),
+        tuple(sorted(retained, key=lambda share: share.key)),
+        units,
         MappingProxyType(dict(exclusions)),
     )
 
