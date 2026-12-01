@@ -196,3 +196,10 @@ def write_predictors(root: Path, *, extra_origins=()) -> PredictionSelection:
         'alpha': 1., 'beta': 1., 'W': [[1., 0., 0.], [0., 1., 0.]],
     })
     return repin_predictors(PredictionSelection(root, ''))
+
+
+# The below-floor destinations close the original denominators for the scoring example.
+SCORE_FLOWS = (
+    ('01', '01', 32, '2', '4'), ('01', '04', 31, '2', '4'),
+    ('02', '01', 40, '1', '4'), ('02', '02', 80, '2', '4'), ('02', '04', 31, '1', '4'),
+)

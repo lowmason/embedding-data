@@ -1,5 +1,6 @@
 '''Shared-coverage checks on synthetic published flows and independent workplace frames.'''
 
+import math
 from dataclasses import replace
 
 import polars as pl
@@ -7,6 +8,7 @@ import pytest
 from geography_flow_fixtures import (
     DEFAULT_FLOWS,
     PRODUCT_ID,
+    SCORE_FLOWS,
     repin_predictors,
     write_evidence,
     write_predictors,
@@ -19,6 +21,7 @@ from embedding_data.geography_flow_evidence import (
     FlowRefused,
     authenticate_evidence,
     read_panel,
+    read_replicates,
 )
 from embedding_data.geography_flow_prediction import FrozenPredictors, load_predictors
 
@@ -297,3 +300,196 @@ def test_origin_minimum_uses_scored_origins_when_cell_minimum_is_met(tmp_path):
     assert not result.passed
     with pytest.raises(FlowRefused, match='^coverage_minimum$'):
         flow.require_score_cells(result)
+
+
+@pytest.fixture(scope='module')
+def scoring_panel(tmp_path_factory):
+    root = tmp_path_factory.mktemp('paired-score')
+    evidence = authenticate_evidence(write_evidence(root / 'evidence', flows=SCORE_FLOWS))
+    coverage = flow.build_coverage(
+        read_panel(evidence), load_predictors(write_predictors(root / 'predictors')),
+        flow.CoverageMinimums(2, 3),
+    )
+    cells = flow.require_score_cells(coverage).sort('unit_a', 'unit_b').with_columns(
+        pl.Series('reference_share', [0.25, 0.25, 0.25]),
+        pl.Series('candidate_share', [0.5, 0.375, 0.375]),
+    )
+    reps = read_replicates(evidence, cells).sort('unit_a', 'unit_b', 'replicate')
+    return replace(coverage, score_cells=cells), reps
+
+
+def changed_row(reps, index, **changes):
+    row = reps.slice(index, 1).with_columns(
+        pl.lit(value, dtype=reps.schema[key]).alias(key) for key, value in changes.items())
+    return pl.concat([reps.head(index), row, reps.slice(index + 1)])
+
+
+def test_equal_origin_loss_and_paired_replicate_interval(scoring_panel):
+    coverage, reps = scoring_panel
+    reps = (reps.with_columns(pl.when(pl.col('replicate') != 1).then('estimate')
+                              .when(pl.col('unit_a') == reps['unit_a'][0]).then(-0.125)
+                              .otherwise(0.5).alias('estimate'))
+            .sample(fraction=1, shuffle=True, seed=102))
+    result = flow.score_panel(coverage, reps)
+    assert (result.reference_loss_pp, result.candidate_loss_pp, result.improvement_pp) == (
+        18.75, 6.25, 12.5)
+    se = 100 * math.sqrt((4 / 80) * 0.1875 ** 2)
+    assert result.se_pp == pytest.approx(se)
+    assert result.interval_pp == pytest.approx((12.5 - 1.96 * se, 12.5 + 1.96 * se))
+    assert result.decision == 'candidate_better'
+    assert result.undefined_replicate_reasons == {}
+
+    swapped = coverage.score_cells.with_columns(
+        pl.col('reference_share').alias('candidate_share'),
+        pl.col('candidate_share').alias('reference_share'))
+    reverse = flow.score_panel(replace(coverage, score_cells=swapped), reps)
+    assert (reverse.reference_loss_pp, reverse.candidate_loss_pp, reverse.improvement_pp) == (
+        6.25, 18.75, -12.5)
+    assert reverse.se_pp == pytest.approx(se)
+    assert reverse.interval_pp == pytest.approx(tuple(-x for x in reversed(result.interval_pp)))
+    assert reverse.decision == 'reference_better'
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['lower-zero', 'upper-zero'])
+def test_interval_touching_zero_is_inconclusive(scoring_panel, swap):
+    coverage, reps = scoring_panel
+    cell = coverage.score_cells.head(1).with_columns(
+        value=pl.lit(0.745), reference_share=pl.lit(float(swap)),
+        candidate_share=pl.lit(float(not swap)))
+    reps = reps.head(80).with_columns(
+        pl.when(pl.col('replicate') <= 20).then(0.62).otherwise(0.745).alias('estimate'))
+    score = flow.score_panel(replace(coverage, score_cells=cell), reps)
+    assert score.se_pp == 25.
+    assert score.interval_pp == ((-98., 0.) if swap else (0., 98.))
+    assert score.decision == 'inconclusive'
+
+
+def test_exact_tie_and_subdecimal_replicate_precision(scoring_panel):
+    coverage, reps = scoring_panel
+    midpoint = 0.375
+    cell = coverage.score_cells.head(1).with_columns(value=pl.lit(midpoint))
+    coverage = replace(coverage, score_cells=cell)
+    reps = reps.head(80).with_columns(estimate=pl.lit(midpoint))
+    tied = flow.score_panel(coverage, reps)
+    assert (tied.reference_loss_pp, tied.candidate_loss_pp, tied.improvement_pp) == (12.5, 12.5, 0)
+    assert (tied.se_pp, tied.interval_pp, tied.decision) == (0., (0., 0.), 'inconclusive')
+
+    offset = 2. ** -40
+    score = flow.score_panel(coverage, changed_row(reps, 79, estimate=midpoint + offset))
+    assert score.se_pp == pytest.approx(200 * offset * math.sqrt(4 / 80), abs=1e-20)
+    assert score.interval_pp[0] < 0 < score.interval_pp[1]
+    assert score.decision == 'inconclusive'
+
+    tiny = flow.score_panel(replace(coverage, score_cells=cell.with_columns(
+        value=pl.lit(midpoint + offset))), reps.with_columns(estimate=pl.lit(midpoint + offset)))
+    assert tiny.improvement_pp == 200 * offset
+    assert tiny.decision == 'candidate_better'
+
+
+def test_two_scored_origins_in_one_state_receive_equal_weight(scoring_panel):
+    coverage, reps = scoring_panel
+    # Move the second fixture origin to another area in the first origin's state.
+    promoted = coverage.score_cells['unit_a'][-1]
+    area = 'residence_puma:0100002'
+    renamed = pl.when(pl.col('unit_a') == promoted).then(pl.lit(area)).otherwise('unit_a')
+    cells = coverage.score_cells.with_columns(
+        renamed.alias('unit_a'), origin_state_fips=pl.lit('01'),
+        origin_area_code=pl.when(pl.col('unit_a') == promoted).then(pl.lit('00002'))
+        .otherwise('origin_area_code'))
+    score = flow.score_panel(replace(coverage, score_cells=cells),
+                             reps.with_columns(renamed.alias('unit_a')))
+    assert (score.reference_loss_pp, score.candidate_loss_pp) == (18.75, 6.25)
+
+
+def test_undefined_and_malformed_replicates(scoring_panel):
+    coverage, reps = scoring_panel
+    for index, status in ((0, 'zero_denominator'), (1, 'zero_denominator'),
+                          (239, 'nonfinite_ratio')):
+        reps = changed_row(reps, index, estimate=None, status=status, reason=status)
+    score = flow.score_panel(coverage, reps)
+    assert (score.reference_loss_pp, score.candidate_loss_pp, score.improvement_pp) == (
+        18.75, 6.25, 12.5)
+    assert (score.se_pp, score.interval_pp, score.decision) == (None, None, 'inconclusive')
+    assert score.undefined_replicate_reasons == {'zero_denominator': 2, 'nonfinite_ratio': 1}
+    with pytest.raises(FlowRefused, match='^replicate_key$'):
+        flow.score_panel(coverage, reps.slice(1))
+    with pytest.raises(FlowRefused, match='^replicate_status$'):
+        flow.score_panel(coverage, changed_row(reps, 238, estimate=math.inf))
+
+
+@pytest.mark.parametrize('key', [*STAT_KEY_COLUMNS, 'product_id'])
+def test_every_replicate_statistic_and_product_key_must_match(scoring_panel, key):
+    coverage, reps = scoring_panel
+    one_cell = replace(coverage, score_cells=coverage.score_cells.tail(1))
+    with pytest.raises(FlowRefused, match='^replicate_key$'):
+        flow.score_panel(one_cell, changed_row(reps.tail(80), 79, **{key: 'unselected'}))
+
+
+@pytest.mark.parametrize('shape', ['missing', 'duplicate', 'repeated-id', 'missing-cell',
+                                   'extra-product', 'zero', '81', 'null', 'fractional'])
+def test_exactly_one_row_per_scored_cell_and_replicate(scoring_panel, shape):
+    coverage, reps = scoring_panel
+    if shape == 'missing':
+        reps = reps.head(239)
+    elif shape == 'duplicate':
+        reps = pl.concat([reps, reps.tail(1)])
+    elif shape == 'repeated-id':
+        reps = changed_row(reps, 239, replicate=79)
+    elif shape == 'missing-cell':
+        reps = reps.head(160)
+    elif shape == 'extra-product':
+        reps = pl.concat([reps, reps.tail(1).with_columns(product_id=pl.lit('other'))])
+    elif shape == 'fractional':
+        reps = changed_row(reps.cast({'replicate': pl.Float64}), 239, replicate=79.5)
+    else:
+        reps = changed_row(reps, 239, replicate={'zero': 0, '81': 81, 'null': None}[shape])
+    with pytest.raises(FlowRefused, match='^replicate_key$'):
+        flow.score_panel(coverage, reps)
+
+
+@pytest.mark.parametrize('status,estimate,reason', [
+    ('defined', None, None), ('defined', math.nan, None), ('defined', math.inf, None),
+    ('defined', -math.inf, None), ('defined', 0.5, ''),
+    ('zero_denominator', 0., 'zero_denominator'),
+    ('nonfinite_ratio', math.nan, 'nonfinite_ratio'), ('zero_denominator', None, None),
+    ('nonfinite_ratio', None, 'zero_denominator'), ('unknown', None, 'unknown'),
+    (None, None, None),
+], ids=['defined-null', 'nan', 'inf', 'minus-inf', 'defined-reason', 'zero-has-estimate',
+        'ratio-has-estimate', 'zero-no-reason', 'ratio-wrong-reason', 'unknown', 'null-status'])
+def test_replicate_status_requires_exact_payload(scoring_panel, status, estimate, reason):
+    coverage, reps = scoring_panel
+    with pytest.raises(FlowRefused, match='^replicate_status$'):
+        flow.score_panel(coverage, changed_row(reps, 239, status=status, estimate=estimate,
+                                              reason=reason))
+
+
+def test_score_requires_passed_coverage(scoring_panel):
+    coverage, reps = scoring_panel
+    with pytest.raises(FlowRefused, match='^coverage_minimum$'):
+        flow.score_panel(replace(coverage, passed=False), reps)
+
+
+@pytest.mark.parametrize('column', ['unit_a', 'product_id', 'replicate', 'estimate',
+                                    'status', 'reason'])
+def test_missing_replicate_column_is_refused(scoring_panel, column):
+    coverage, reps = scoring_panel
+    error = 'replicate_status' if column in ('estimate', 'status', 'reason') else 'replicate_key'
+    with pytest.raises(FlowRefused, match=f'^{error}$'):
+        flow.score_panel(coverage, reps.drop(column))
+
+
+@pytest.mark.parametrize('column', ['product_id', 'estimate', 'status', 'reason'])
+def test_mistyped_replicate_column_is_refused(scoring_panel, column):
+    coverage, reps = scoring_panel
+    error = 'replicate_key' if column == 'product_id' else 'replicate_status'
+    value = '0.5' if column == 'estimate' else 1
+    with pytest.raises(FlowRefused, match=f'^{error}$'):
+        flow.score_panel(coverage, reps.with_columns(pl.lit(value).alias(column)))
+
+
+def test_above_one_replicate_is_a_defined_estimate(scoring_panel):
+    coverage, reps = scoring_panel
+    one_cell = replace(coverage, score_cells=coverage.score_cells.head(1))
+    # The point is 0.5. A value above both frozen predictions has the same contrast.
+    score = flow.score_panel(one_cell, changed_row(reps.head(80), 0, estimate=1.125))
+    assert (score.improvement_pp, score.se_pp, score.decision) == (25., 0., 'candidate_better')

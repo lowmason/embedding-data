@@ -1,4 +1,4 @@
-'''Shared coverage on the sealed, published commuting-flow panel.'''
+'''Shared coverage and paired agreement on the sealed, published commuting-flow panel.'''
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping
@@ -8,6 +8,8 @@ from operator import itemgetter
 
 import polars as pl
 
+from .acs_target_contract import STAT_KEY_COLUMNS
+from .acs_target_estimation import REPLICATE_COUNT, replicate_se
 from .geography_flow_evidence import EndpointKey, FlowRefused, PublishedPanel
 from .geography_flow_prediction import FrozenPredictors
 
@@ -178,3 +180,80 @@ def require_score_cells(coverage: CoverageResult) -> pl.DataFrame:
     if not coverage.passed or coverage.score_cells.is_empty():
         raise FlowRefused('coverage_minimum')
     return coverage.score_cells
+
+
+@dataclass(frozen=True)
+class ScoreResult:
+    reference_loss_pp: float
+    candidate_loss_pp: float
+    improvement_pp: float
+    se_pp: float | None
+    interval_pp: tuple[float, float] | None
+    decision: str
+    undefined_replicate_reasons: Mapping[str, int]
+
+
+def _attach_replicates(cells, replicates):
+    keys = [*STAT_KEY_COLUMNS, 'product_id']
+    schema = replicates.schema
+    if (any(schema.get(key) != cells.schema[key] for key in keys)
+            or not schema.get('replicate', pl.Null).is_integer()):
+        raise FlowRefused('replicate_key')
+    if (schema.get('estimate') not in (pl.Float64, pl.Float32, pl.Null)
+            or any(schema.get(key) not in (pl.String, pl.Null) for key in ('status', 'reason'))):
+        raise FlowRefused('replicate_status')
+    vectors = replicates.group_by(keys).agg(
+        pl.col('replicate').sort(), pl.col('estimate').sort_by('replicate'))
+    joined = cells.join(vectors, on=keys, how='inner')
+    if joined.height != cells.height or joined.height != vectors.height:
+        raise FlowRefused('replicate_key')
+    required = pl.lit(list(range(1, REPLICATE_COUNT + 1)))
+    if not joined.select(pl.col('replicate').eq(required).all()).item():
+        raise FlowRefused('replicate_key')
+    return joined
+
+
+def _undefined_reasons(replicates):
+    status, estimate, reason = pl.col('status'), pl.col('estimate'), pl.col('reason')
+    defined = (status == 'defined') & estimate.is_finite() & reason.is_null()
+    undefined = (status.is_in(['zero_denominator', 'nonfinite_ratio'])
+                 & estimate.is_null() & (reason == status))
+    if not replicates.select((defined | undefined).fill_null(False).all()).item():
+        raise FlowRefused('replicate_status')
+    return dict(replicates.filter(undefined).group_by('reason').len().iter_rows())
+
+
+def _panel_losses(panel, truth):
+    models = ('reference_share', 'candidate_share')
+    errors = [(pl.col(model) - pl.col(truth)).abs().mean().alias(model) for model in models]
+    return (panel.group_by('replicate', *ORIGIN_FIELDS).agg(errors)
+            .group_by('replicate').agg(pl.col(*models).mean()).sort('replicate'))
+
+
+def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResult:
+    '''Compare frozen predictions with the published shares on the same fixed panel.
+
+    The approximate normal interval uses paired ACS sampling uncertainty conditional on the
+    panel. It omits mapping, artifact and panel selection uncertainty. Absolute-error ties
+    can also affect the normal approximation.
+    '''
+    panel = _attach_replicates(require_score_cells(coverage), replicates)
+    reasons = _undefined_reasons(replicates)
+    point = _panel_losses(panel.with_columns(replicate=pl.lit(0)), 'value')
+    _, reference, candidate = point.row(0)
+    improvement = reference - candidate
+    losses_pp = (100 * reference, 100 * candidate, 100 * improvement)
+    if reasons:
+        return ScoreResult(*losses_pp, None, None, 'inconclusive', reasons)
+
+    losses = _panel_losses(panel.explode('replicate', 'estimate'), 'estimate')
+    contrasts = losses['reference_share'] - losses['candidate_share']
+    se = replicate_se(improvement, tuple(contrasts))
+    half_width = 1.96 * se
+    lower, upper = improvement - half_width, improvement + half_width
+    decision = 'inconclusive'
+    if lower > 0:
+        decision = 'candidate_better'
+    elif upper < 0:
+        decision = 'reference_better'
+    return ScoreResult(*losses_pp, 100 * se, (100 * lower, 100 * upper), decision, reasons)
