@@ -859,6 +859,71 @@ gate when its `n_unweighted` is at least its measure's minimum. The published ta
 reference and the margin set inside one opening, and no read is allowed until the owner names
 the consuming spec there.
 
+## BEA input-output tables (roadmap Stage 15)
+
+Stage 15 uses the 2017 BEA benchmark detail Use table before redefinitions at producer
+prices. For each buying industry, supply-chain dependency (O9) measures the share of its
+intermediate inputs that comes from each commodity. For each commodity, look-alike
+prospecting (O10) measures the share of its intermediate use that goes to each buying
+industry. Both use the same table and BEA's published intermediate totals.
+[BEA input-output tables spec](specs/bea-input-output-tables.md)
+
+Run the commands with `uv run python -m embedding_data.bea_io_tables`. Each requires an
+explicit `--data-dir`.
+
+| Command | Network | Purpose |
+|---|---|---|
+| `acquire --snapshot DATE` | Yes | Download the Use table and the concordance. |
+| `import-file KIND FILE --snapshot DATE` | No | Register an owner-downloaded file. |
+| `build RUN_ID --codes-run ID --codes-outputs-sha256 PIN --snapshot DATE` | No | Build one immutable bundle. |
+| `verify RUN_ID --outputs-sha256 PIN` | No | Authenticate the detached pin, then recompute and compare every table. |
+| `compare-runs FIRST SECOND` | No | Compare two bundles exactly, omitting run identity and execution metadata. |
+
+Only `acquire` uses the network. Offline commands load no environment file, read no
+credentials, construct no HTTP client and run no upstream builder. Success prints one
+sorted JSON line. Operational failures print the following line to stderr and exit 2.
+The reason is one of `validation`, `filesystem`, `network` or `unexpected`. An unequal
+comparison prints its JSON result and exits 1.
+
+```text
+BEA input-output <command> failed: <reason>; run <run_id>; path <path>
+```
+
+Before each production acquisition, import or full-data build, run both checks and show
+the owner the full, unfiltered output of the first. Review any second-check hit with
+the owner before proceeding. The owner confirms that no other stage is acquiring or
+building and that no Stage 9 freeze window is open. Run one acquisition and one
+full-data build at a time. Fixture runs use temporary data roots.
+
+```bash
+pgrep -fl 'embedding_data|embedding-data'
+pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'
+```
+
+Use an ISO snapshot date for `DATE`. Acquisition requires today's date. If acquisition
+reports that a file needs browser download, use `import-file` with the matching
+`use-detail` or `concordance` kind and the original file.
+
+```bash
+uv run --locked python -m embedding_data.bea_io_tables acquire --snapshot DATE \
+  --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables import-file KIND FILE \
+  --snapshot DATE --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables build RUN_ID \
+  --codes-run stage4_v11_20261013_r2 \
+  --codes-outputs-sha256 15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a \
+  --snapshot DATE --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables verify RUN_ID \
+  --outputs-sha256 RUN_PIN --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables compare-runs RUN_ID REPLAY_ID \
+  --data-dir /Users/lowell/Projects/embedding-data/data
+```
+
+Use the detached `outputs_sha256` from the build as `RUN_PIN`. Selected production run
+pins await the owner's decision on hardening. This evidence family is non-headline.
+Under R8.4, no table feeds embedder training, curriculum, hard-negative mining or model
+selection. Fixture results show software readiness.
+
 ## CPS job-change flows (roadmap Stage 11)
 
 Stage 11 builds the evidence for use case O16, job-change flows. A flow runs from one

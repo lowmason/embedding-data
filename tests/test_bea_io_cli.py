@@ -8,15 +8,20 @@ from functools import partial
 from pathlib import Path
 
 import httpx
+import polars as pl
 import pytest
 from target_fixtures import forbid_external_access
-from tri_fixtures import subprocess_modules
+from test_bea_io_bundle import TABLES, Source, _import_books
+from tri_fixtures import module_file, seed_codes_bundle, subprocess_modules
+from typer.main import get_command
 
-from embedding_data import bea_io_raw, bea_io_tables
+from embedding_data import bea_io_bundle, bea_io_raw, bea_io_tables, code_build, manifest
 from embedding_data.bea_io_tables import app
 
 SNAPSHOT = date(2026, 11, 24)
 RAW = 'raw/bea/input-output'
+BUNDLES = 'derived/bea/input-output'
+BUILD_SNAPSHOT = date(2026, 1, 2)
 SECRET = 'GDP 123456789 for 1 Main St'
 URLS = {
     'use-detail': 'https://example.test/bea/AllTablesIO.zip',
@@ -235,3 +240,164 @@ def test_command_module_loads_no_dotenv_or_ipumspy():
     loaded = subprocess_modules('embedding_data.bea_io_tables', prefix=None)
     assert 'dotenv' not in loaded
     assert 'ipumspy' not in loaded
+
+@pytest.fixture
+def cli_source(tmp_path):
+    data_dir = tmp_path / 'data'
+    codes_run, pin = seed_codes_bundle(data_dir, tmp_path / 'stage4')
+    _import_books(data_dir, tmp_path / 'books', snapshot=BUILD_SNAPSHOT)
+    return Source(data_dir, codes_run, pin)
+
+
+def data_arguments(data_dir: Path) -> list[str]:
+    return ['--data-dir', str(data_dir)]
+
+
+def build_arguments(source: Source, run_id: str, snapshot: str = BUILD_SNAPSHOT.isoformat(),
+                    *, pin: str | None = None) -> list[str]:
+    return ['build', run_id, '--codes-run', source.run,
+            '--codes-outputs-sha256', source.pin if pin is None else pin,
+            '--snapshot', snapshot, *data_arguments(source.data)]
+
+
+def verify_arguments(source: Source, run_id: str, pin: str) -> list[str]:
+    return ['verify', run_id, '--outputs-sha256', pin, *data_arguments(source.data)]
+
+
+def json_result(result, exit_code: int = 0):
+    assert result.exit_code == exit_code, result.output
+    assert result.stderr == ''
+    parsed = json.loads(result.stdout)
+    assert result.stdout == json.dumps(parsed, sort_keys=True) + '\n'
+    return parsed
+
+
+def assert_failure(result, command, reason, run_id, path):
+    assert result.exit_code == 2
+    assert result.stdout == ''
+    assert result.stderr == (
+        f'BEA input-output {command} failed: {reason}; run {run_id}; path {path}\n')
+
+
+def test_help_lists_exactly_five_commands(cli_runner):
+    result = cli_runner.invoke(app, ['--help'])
+    assert result.exit_code == 0, result.output
+    commands = {'acquire', 'import-file', 'build', 'verify', 'compare-runs'}
+    assert set(get_command(app).commands) == commands
+    assert all(command in result.stdout for command in commands)
+
+
+def test_build_verify_and_compare_print_one_sorted_json_line(cli_runner, cli_source):
+    source = cli_source
+    first = json_result(cli_runner.invoke(app, build_arguments(source, 'first')))
+    directory = source.data / BUNDLES / 'first'
+    assert first == {'directory': f'{BUNDLES}/first', 'run_id': 'first',
+                     'outputs_sha256': manifest.sha256_file(directory / 'outputs.json')}
+    verified = json_result(cli_runner.invoke(
+        app, verify_arguments(source, 'first', first['outputs_sha256'])))
+    assert verified == {'run_id': 'first', 'outputs_sha256': first['outputs_sha256'],
+                        'snapshot': BUILD_SNAPSHOT.isoformat(),
+                        'rows': {name: pl.read_parquet(directory / f'{name}.parquet').height
+                                 for name in TABLES}}
+    json_result(cli_runner.invoke(app, build_arguments(source, 'second')))
+    compared = json_result(cli_runner.invoke(
+        app, ['compare-runs', 'first', 'second', *data_arguments(source.data)]))
+    assert compared['equal'] is True
+    assert compared['trust_established'] is False
+    assert set(compared['tables']) == set(TABLES)
+
+
+@pytest.mark.parametrize('snapshot', ['2026-13-01', 'December 1, 2026', ''])
+def test_build_failure_prints_only_the_fixed_line(cli_runner, cli_source, snapshot):
+    result = cli_runner.invoke(app, build_arguments(cli_source, 'bad', snapshot))
+    assert_failure(result, 'build', 'validation', 'bad', f'{BUNDLES}/bad')
+    assert not (cli_source.data / BUNDLES).exists()
+
+
+def test_build_rejects_a_wrong_codes_pin(cli_runner, cli_source):
+    result = cli_runner.invoke(app, build_arguments(cli_source, 'bad', pin='0' * 64))
+    assert_failure(result, 'build', 'validation', 'bad', f'{BUNDLES}/bad')
+    assert not (cli_source.data / BUNDLES / 'bad').exists()
+
+
+def test_verify_rejects_a_wrong_detached_pin(cli_runner, cli_source):
+    first = json_result(cli_runner.invoke(app, build_arguments(cli_source, 'first')))
+    assert first['outputs_sha256'] != '0' * 64
+    result = cli_runner.invoke(app, verify_arguments(cli_source, 'first', '0' * 64))
+    assert_failure(result, 'verify', 'validation', 'first', f'{BUNDLES}/first')
+
+
+def test_unequal_compare_exits_1(cli_runner, cli_source, tmp_path):
+    source = cli_source
+    later = date(2026, 1, 3)
+    _import_books(source.data, tmp_path / 'later', snapshot=later, value=11)
+    json_result(cli_runner.invoke(app, build_arguments(source, 'first')))
+    json_result(cli_runner.invoke(app, build_arguments(source, 'second', later.isoformat())))
+    compared = json_result(cli_runner.invoke(
+        app, ['compare-runs', 'first', 'second', *data_arguments(source.data)]), exit_code=1)
+    assert compared['equal'] is False
+    assert not compared['tables']['bea_io_use_targets']['values_equal']
+
+
+def test_invalid_compare_exits_2(cli_runner, data_directory):
+    result = cli_runner.invoke(
+        app, ['compare-runs', 'first', 'second', *data_arguments(data_directory)])
+    assert_failure(result, 'compare-runs', 'validation', 'first,second',
+                   f'{BUNDLES}/first,{BUNDLES}/second')
+
+
+def test_invalid_run_ids_cannot_add_diagnostic_lines(cli_runner, cli_source):
+    run_id = 'bad\nforged\x1b\u2028line'
+    result = cli_runner.invoke(app, build_arguments(cli_source, run_id))
+    escaped = r'bad\nforged\x1b\u2028line'
+    assert_failure(result, 'build', 'validation', escaped, f'{BUNDLES}/{escaped}')
+
+
+@pytest.mark.parametrize('command,required', [
+    (['build', 'run', '--codes-run', 'codes', '--codes-outputs-sha256', 'pin',
+      '--snapshot', '2026-01-02'],
+     ['--data-dir', '--codes-run', '--codes-outputs-sha256', '--snapshot']),
+    (['verify', 'run', '--outputs-sha256', 'pin'], ['--data-dir', '--outputs-sha256']),
+    (['compare-runs', 'first', 'second'], ['--data-dir']),
+], ids=['build', 'verify', 'compare-runs'])
+def test_bundle_commands_require_explicit_options(cli_runner, data_directory, command, required):
+    for option in required:
+        arguments = [*command, *data_arguments(data_directory)]
+        index = arguments.index(option)
+        del arguments[index:index + 2]
+        result = cli_runner.invoke(app, arguments)
+        assert result.exit_code == 2
+        assert 'Missing option' in result.output
+        assert option in result.output
+
+
+def test_offline_commands_open_no_connection(cli_runner, cli_source, monkeypatch, tmp_path):
+    forbid_external_access(monkeypatch)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('an offline BEA command constructed an HTTP client or ran a builder')
+
+    monkeypatch.setattr(httpx.Client, '__init__', forbidden)
+    monkeypatch.setattr(bea_io_raw, 'make_client', forbidden)
+    monkeypatch.setattr(code_build, 'build', forbidden)
+
+    source = cli_source
+    original = tmp_path / 'later.xlsx'
+    original.write_bytes((tmp_path / 'books' / 'codes.xlsx').read_bytes())
+    later = '2026-01-03'
+    imported = json_result(cli_runner.invoke(
+        app, import_arguments('concordance', original, source.data, snapshot=later)))
+    assert imported == f'{RAW}/{later}/{bea_io_raw.REGISTRY["concordance"].file_name}'
+    first = json_result(cli_runner.invoke(app, build_arguments(source, 'first')))
+    verified = json_result(cli_runner.invoke(
+        app, verify_arguments(source, 'first', first['outputs_sha256'])))
+    assert verified['run_id'] == 'first'
+    compared = json_result(cli_runner.invoke(
+        app, ['compare-runs', 'first', 'first', *data_arguments(source.data)]))
+    assert compared['equal'] is True
+
+
+def test_software_files_equal_the_command_import_closure():
+    closure = {module_file(name) for name in subprocess_modules('embedding_data.bea_io_tables')}
+    assert set(bea_io_bundle.SOFTWARE_FILES) == closure | {
+        'src/embedding_data/bea_io_layout.json', 'pyproject.toml', 'uv.lock'}
