@@ -1,0 +1,180 @@
+'''Shared coverage on the sealed, published commuting-flow panel.'''
+
+from collections import Counter, defaultdict
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from itertools import groupby
+from operator import itemgetter
+
+import polars as pl
+
+from .geography_flow_evidence import EndpointKey, FlowRefused, PublishedPanel
+from .geography_flow_prediction import FrozenPredictors
+
+COUNT_FLOOR = 32
+ORIGIN_FIELDS = ['unit_a_type', 'origin_state_fips', 'origin_area_code', 'origin_puma_vintage']
+DESTINATION_FIELDS = ['unit_b_type', 'destination_state_fips', 'destination_area_code',
+                      'destination_puma_vintage']
+STAGES = ('published', 'floor', 'endpoint', 'scored')
+
+
+@dataclass(frozen=True)
+class CoverageMinimums:
+    min_origins: int = 2_216
+    min_cells: int = 5_805
+
+    def allows(self, origins: int, cells: int) -> bool:
+        return (origins > 0 and cells > 0 and origins >= self.min_origins
+                and cells >= self.min_cells)
+
+
+@dataclass(frozen=True)
+class CoverageResult:
+    passed: bool
+    summary: dict
+    scored_destinations_by_origin: Mapping[EndpointKey, int]
+    score_cells: pl.DataFrame
+
+
+@dataclass
+class _Tally:
+    cells: int = 0
+    support: int = 0
+
+    def add(self, support):
+        self.cells += 1
+        self.support += support
+
+
+class _Audit:
+    def __init__(self):
+        self.stages = {stage: _Tally() for stage in STAGES}
+        self.origins = {stage: set() for stage in STAGES}
+        self.losses = defaultdict(_Tally)
+        self.model_losses = {model: defaultdict(_Tally) for model in ('reference', 'candidate')}
+
+    def record(self, origin, support, last_stage, reason, model_reasons):
+        for stage in STAGES:
+            self.stages[stage].add(support)
+            self.origins[stage].add(origin)
+            if stage == last_stage:
+                break
+        if reason is not None:
+            self.losses[reason].add(support)
+        for model, gap in zip(self.model_losses, model_reasons, strict=True):
+            if gap:
+                self.model_losses[model][gap].add(support)
+
+    def summary(self):
+        return {
+            'stages': {k: {'origins': len(self.origins[k]), **asdict(v)}
+                       for k, v in self.stages.items()},
+            'losses': {k: asdict(v) for k, v in self.losses.items()},
+            'model_losses': {model: {k: asdict(v) for k, v in reasons.items()}
+                             for model, reasons in self.model_losses.items()},
+        }
+
+
+def _reasons(stage, reasons):
+    return tuple(f'{stage}_{r}' if r else None for r in reasons)
+
+
+def _retention(stages):
+    scored = stages['scored']
+    fractions = {}
+    for base in ('published', 'floor'):
+        measures = ('origins', 'cells', 'support') if base == 'published' else ('cells', 'support')
+        for measure in measures:
+            denominator = stages[base][measure]
+            fraction = scored[measure] / denominator if denominator else None
+            fractions[f'{measure}_of_{base}'] = fraction
+    return fractions
+
+
+@dataclass(frozen=True)
+class _Disposition:
+    last_stage: str
+    loss: str | None = None
+    model_losses: tuple[str | None, str | None] = (None, None)
+    shares: tuple[float, float] | None = None
+
+
+def _origin_cells(origin, rows, predictors):
+    origin_gaps = prediction = None
+    for index, _, workplace, support in rows:
+        destination = EndpointKey(*(workplace[k] for k in DESTINATION_FIELDS))
+        if support < COUNT_FLOOR:
+            yield index, destination, support, _Disposition('published', 'below_floor')
+            continue
+
+        if origin_gaps is None:
+            origin_gaps = _reasons('origin', predictors.endpoint_disposition(origin, 'origin'))
+        workplace_gaps = _reasons('workplace', predictors.endpoint_disposition(
+            destination, 'workplace'))
+        # If both endpoints fail, count this cell once, with origin taking precedence.
+        endpoint_reason = next((r for r in (*origin_gaps, *workplace_gaps) if r), None)
+        if endpoint_reason:
+            model_gaps = tuple(o or w for o, w in zip(origin_gaps, workplace_gaps, strict=True))
+            yield index, destination, support, _Disposition('floor', endpoint_reason, model_gaps)
+            continue
+
+        if prediction is None:
+            prediction = predictors.predict_origin(origin)
+        gaps = _reasons('full_frame', (prediction.reference_reason, prediction.candidate_reason))
+        if gaps[0] or gaps[1]:
+            disposition = _Disposition('endpoint', gaps[0] or gaps[1], gaps)
+        else:
+            shares = prediction.reference[destination], prediction.candidate[destination]
+            disposition = _Disposition('scored', shares=shares)
+        yield index, destination, support, disposition
+
+
+def build_coverage(panel: PublishedPanel, predictors: FrozenPredictors,
+                   minimums: CoverageMinimums) -> CoverageResult:
+    '''Audit the original domain first, then classify each cell at its first shared loss.'''
+    cells = panel.cells
+    published_destinations = {EndpointKey(*row) for row in
+                              cells.select(DESTINATION_FIELDS).unique().iter_rows()}
+    if not published_destinations.issubset(predictors.frame):
+        raise FlowRefused('frame_compatibility')
+
+    overall = _Audit()
+    by_state = defaultdict(_Audit)
+    counts_by_origin = {}
+    indices, reference, candidate = [], [], []
+    rows = (cells.select(pl.struct(ORIGIN_FIELDS).alias('origin'),
+                         pl.struct(DESTINATION_FIELDS).alias('destination'), 'n_unweighted')
+            .with_row_index().sort('origin').iter_rows())
+    for native, group in groupby(rows, key=itemgetter(1)):
+        origin = EndpointKey(*(native[k] for k in ORIGIN_FIELDS))
+        scopes = overall, by_state[origin.state_fips]
+        destinations = set()
+        for index, destination, support, result in _origin_cells(origin, group, predictors):
+            for audit in scopes:
+                audit.record(origin, support, result.last_stage, result.loss, result.model_losses)
+            if result.shares is not None:
+                indices.append(index)
+                reference.append(result.shares[0])
+                candidate.append(result.shares[1])
+                destinations.add(destination)
+        counts_by_origin[origin] = len(destinations)
+
+    score_cells = cells[indices].with_columns(pl.Series('reference_share', reference, pl.Float64),
+                                              pl.Series('candidate_share', candidate, pl.Float64))
+    summary = overall.summary()
+    scored = summary['stages']['scored']
+    passed = minimums.allows(scored['origins'], scored['cells'])
+    histogram = Counter(counts_by_origin.values())
+    summary.update(
+        by_origin_state={state: audit.summary() for state, audit in by_state.items()},
+        retention=_retention(summary['stages']),
+        scored_destinations_histogram={str(n): histogram[n] for n in sorted(histogram)},
+        minimums=asdict(minimums), passed=passed,
+    )
+    return CoverageResult(passed, summary, counts_by_origin, score_cells)
+
+
+def require_score_cells(coverage: CoverageResult) -> pl.DataFrame:
+    if not coverage.passed or coverage.score_cells.is_empty():
+        raise FlowRefused('coverage_minimum')
+    return coverage.score_cells

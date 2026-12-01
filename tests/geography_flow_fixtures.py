@@ -44,20 +44,22 @@ def _unit(area_type, state):
     }
 
 
-def _aggregate_rows():
-    units = [_unit(area, state) for area in ('residence', 'work_migration')
-             for state in ('01', '02')]
+def _aggregate_rows(flows):
+    origins = sorted({row[0] for row in flows})
+    destinations = sorted({row[1] for row in flows})
+    origin_units = {state: _unit('residence', state) for state in origins}
+    destination_units = {state: _unit('work_migration', state) for state in destinations}
+    units = [*origin_units.values(), *destination_units.values()]
     observed, support, replicates = [], [], []
-    for origin, dest, count, exact, denominator in [
-        (0, 2, 31, '32', '128'), (0, 3, 32, '96', '128'), (1, 2, 40, '0.2', '0.2'),
-    ]:
+    for origin, dest, count, exact, denominator in flows:
+        source, destination = origin_units[origin], destination_units[dest]
         for measure in ('forward_share', 'annual_average_total'):
             key = {
                 'view': 'observed', 'source': 'acs', 'family': 'commuting_flow',
                 'sample_set': PRODUCT.sample_set, 'vintage': PRODUCT.vintage,
                 'universe': 'civilian_employed:strict', 'measure': measure,
-                'unit_a_type': units[origin]['unit_type'], 'unit_a': units[origin]['unit'],
-                'unit_b_type': units[dest]['unit_type'], 'unit_b': units[dest]['unit'],
+                'unit_a_type': source['unit_type'], 'unit_a': source['unit'],
+                'unit_b_type': destination['unit_type'], 'unit_b': destination['unit'],
             }
             mass, denom = float(exact) / 2, float(denominator) / 2
             value = mass / denom if measure == 'forward_share' else mass
@@ -101,16 +103,22 @@ def repin_evidence(selection: EvidenceSelection, *, update_tables: bool = True):
                    member_pins={name: record['sha256'] for name, record in inventory.items()})
 
 
-def write_evidence(root: Path) -> EvidenceSelection:
+DEFAULT_FLOWS = (
+    ('01', '01', 31, '32', '128'), ('01', '02', 32, '96', '128'),
+    ('02', '01', 40, '0.2', '0.2'),
+)
+
+
+def write_evidence(root: Path, *, flows=DEFAULT_FLOWS) -> EvidenceSelection:
     root = root.resolve()
     directory = root / 'derived/acs/targets' / FIXTURE_RUN
     directory.mkdir(parents=True)
-    rows = _aggregate_rows()
+    rows = _aggregate_rows(flows)
     for name, schema in TABLE_SCHEMAS.items():
         pl.DataFrame(rows[name], schema=schema).write_parquet(directory / name)
     target_io.write_json(directory / 'report.json', {
         'schema_version': SCHEMA_VERSION, 'run_id': FIXTURE_RUN,
-        'products': [{'product': asdict(PRODUCT), 'target_rows': 6}],
+        'products': [{'product': asdict(PRODUCT), 'target_rows': 2 * len(flows)}],
     })
     return repin_evidence(EvidenceSelection(root, FIXTURE_RUN, '', {}))
 
@@ -142,12 +150,13 @@ def repin_predictors(selection: PredictionSelection) -> PredictionSelection:
     return replace(selection, package_sha256=sha256_file(path))
 
 
-def write_predictors(root: Path) -> PredictionSelection:
+def write_predictors(root: Path, *, extra_origins=()) -> PredictionSelection:
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
     frame, maps, features = [], [], []
     for role, state, vector in [
         ('origin', '01', [1, 0]), ('origin', '02', [0, 1]),
+        *(('origin', state, [1, 1]) for state in extra_origins),
         ('workplace', '01', [0, math.log(4), 1]),
         ('workplace', '02', [math.log(2), 0, 1]),
         ('workplace', '04', [math.log(4), math.log(2), 1]),
