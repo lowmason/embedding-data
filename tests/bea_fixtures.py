@@ -4,13 +4,18 @@ The workbooks are made-up cells, never BEA data. Fixture results show software r
 are never benchmarks.
 '''
 
+import json
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from embedding_data import bea_io_layout
+import polars as pl
+
+from embedding_data import bea_io_layout, bea_io_raw, bea_io_selection
 
 NAMESPACE = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships'
@@ -262,3 +267,143 @@ def use_sheet(commodities: dict[str, str], industries: dict[str, str],
     sheet.append([])
     sheet.extend(list(row) for row in layout.footer)
     return sheet
+
+
+V12_SNAPSHOT = date(2026, 11, 24)
+V12_RUNS = ('v12_first', 'v12_second')
+_V12_GROUPED, _V12_SHARED, _V12_SPECIAL = '111111', '111112', 'S00101'
+
+
+def _v12_naics(codes: bea_io_selection.SelectedCodes) -> tuple[str, str]:
+    leaves = set(codes.nodes_2017.filter(pl.col('level') == 'national_industry')['code'])
+    split = set(codes.crosswalk.filter(pl.col('link_type') == '1:m')['source_code'])
+    member = min(leaves & split)
+    prefix = min(code for code in codes.nodes_2017['code']
+                 if len(code) == 5 and any(leaf.startswith(code) for leaf in leaves)
+                 and not member.startswith(code))
+    return member, prefix
+
+
+def _v12_use(layout: bea_io_layout.UseLayout) -> list[list[Cell]]:
+    commodities = {_V12_GROUPED: 'Grouped commodity', _V12_SHARED: 'Shared commodity',
+                   _V12_SPECIAL: 'Special commodity'}
+    industries = {_V12_GROUPED: 'Grouped industry', _V12_SHARED: 'Shared industry'}
+    trailing = {total.code for total in layout.trailing_totals}
+    width = layout.trailing_totals[0].position - layout.first_column
+    padding = width - len(layout.column_roles.keys() - trailing) - len(industries)
+    industries.update((f'X{index:05d}', f'Empty industry {index}') for index in range(padding))
+
+    cells = {
+        (_V12_GROUPED, _V12_GROUPED): 4,
+        (_V12_GROUPED, _V12_SHARED): 2,
+        (_V12_SPECIAL, _V12_GROUPED): 0,
+        (_V12_SPECIAL, _V12_SHARED): -1.5,
+    }
+    extra = {(row, _V12_GROUPED): 1 for row in layout.row_roles
+             if row != layout.intermediate_total_row}
+    extra.update({(_V12_GROUPED, column): 1 for column in layout.column_roles
+                  if column not in trailing and column != layout.intermediate_total_column})
+    extra.update({
+        (_V12_SPECIAL, layout.intermediate_total_column): 0,
+        (_V12_SPECIAL, 'T004'): 7,
+        (_V12_SPECIAL, 'T007'): 11,
+    })
+    sheet = use_sheet(commodities, industries, cells, extra, layout)
+    sheet[layout.first_row][layout.code_column] = int(_V12_GROUPED)
+    return sheet
+
+
+def _v12_concordance(
+    layout: bea_io_layout.ConcordanceLayout, codes: bea_io_selection.SelectedCodes,
+) -> list[list[Cell]]:
+    member, prefix = _v12_naics(codes)
+    rows: list[list[Cell]] = [list(row) for row in layout.header_rows]
+    grouped: list[Cell] = ['11', 'Sector', '111', 'Summary', '1111', 'Underlying summary',
+                          int(_V12_GROUPED), 'Grouped detail']
+    rows.extend([
+        [*grouped, 'GO1', 'First gross output detail', None, prefix, 'Short member'],
+        [*grouped, 'GO2', 'Second gross output detail', None,
+         member + (layout.partial_marker or ''), 'Shared split member'],
+        [*grouped[:6], _V12_SHARED, 'Shared detail', 'GO3', 'Third gross output detail',
+         None, int(member), 'Shared split member'],
+        [*grouped[:6], _V12_SPECIAL, 'Special detail', 'GO4', 'Fourth gross output detail',
+         None, layout.no_member[0], 'Special without a NAICS member'],
+    ])
+    rows.extend(list(row) for row in layout.footer)
+    return rows
+
+
+def _v12_files(directory: Path, codes: bea_io_selection.SelectedCodes) -> dict[str, Path]:
+    directory.mkdir(parents=True, exist_ok=True)
+    layout = bea_io_layout.load_layout()
+    files = {kind: directory / bea_io_raw.REGISTRY[kind].file_name for kind in bea_io_raw.KINDS}
+    use_file = files['use-detail']
+    use_sheets = {layout.use.sheet: _v12_use(layout.use)}
+    if layout.use.member:
+        with TemporaryDirectory(dir=directory) as scratch:
+            workbook = Path(scratch) / layout.use.member
+            write_workbook(workbook, use_sheets)
+            write_zip(use_file, {layout.use.member: workbook.read_bytes()})
+    else:
+        write_workbook(use_file, use_sheets)
+    write_workbook(files['concordance'], {
+        layout.concordance.sheet: _v12_concordance(layout.concordance, codes),
+    })
+    return files
+
+
+def _v12_codes(data_dir: Path, originals: Path) -> bea_io_selection.SelectedCodes:
+    from tri_fixtures import seed_codes_bundle
+
+    run, pin = seed_codes_bundle(data_dir, originals)
+    return bea_io_selection.select_codes(data_dir, run, codes_outputs_sha256=pin)
+
+
+def v12_files(directory: Path) -> dict[str, Path]:
+    '''Write the two synthetic originals using NAICS members from a real fixture bundle.'''
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        return _v12_files(directory, _v12_codes(root / 'data', root / 'codes-originals'))
+
+
+def run_bea_v12(tmp_path: Path, monkeypatch, cli_runner) -> dict:
+    '''Run two detached verifications and compare both bundles through the offline CLI.'''
+    import httpx
+    from target_fixtures import forbid_external_access
+
+    def no_client(*args, **kwargs):
+        raise AssertionError('the BEA V12 fixture chain attempted external access')
+
+    forbid_external_access(monkeypatch)
+    monkeypatch.setattr(httpx.Client, '__init__', no_client)
+    monkeypatch.setattr(httpx.AsyncClient, '__init__', no_client)
+
+    from embedding_data.bea_io_tables import app
+
+    monkeypatch.setattr(bea_io_raw, 'today', lambda: V12_SNAPSHOT)
+
+    data_dir = tmp_path / 'data'
+    codes = _v12_codes(data_dir, tmp_path / 'codes-originals')
+    snapshot = ('--snapshot', V12_SNAPSHOT.isoformat())
+
+    def invoke(*arguments: str):
+        completed = cli_runner.invoke(app, [*arguments, '--data-dir', str(data_dir)])
+        assert completed.exit_code == 0, completed.output
+        assert completed.stderr == ''
+        assert len(completed.stdout.splitlines()) == 1
+        return json.loads(completed.stdout)
+
+    for kind, file in _v12_files(tmp_path / 'originals', codes).items():
+        imported = invoke('import-file', kind, str(file), *snapshot)
+        assert data_dir / imported == bea_io_raw.raw_path(data_dir, kind, V12_SNAPSHOT)
+
+    result = {'data_dir': data_dir}
+    for name, run_id in zip(('first', 'second'), V12_RUNS, strict=True):
+        built = invoke('build', run_id, *snapshot, '--codes-run', codes.codes_run,
+                       '--codes-outputs-sha256', codes.codes_outputs_sha256)
+        result[name] = data_dir / built['directory']
+        result[name + '_pin'] = built['outputs_sha256']
+        result[name + '_verification'] = invoke(
+            'verify', run_id, '--outputs-sha256', built['outputs_sha256'])
+    result['comparison'] = invoke('compare-runs', *V12_RUNS)
+    return result
