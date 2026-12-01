@@ -1,6 +1,7 @@
 '''Authentication stops at the five admitted aggregate files.'''
 
 import json
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -166,3 +167,50 @@ def test_duplicate_requested_member_refuses_before_open(bundle, monkeypatch):
             directory, 'outputs.json', selection.outputs_sha256, (REPLICATES, REPLICATES),
         )
     assert opened == []
+
+
+def test_all_members_authenticated_before_member_parsing(bundle, monkeypatch):
+    selection, directory = bundle
+    last_member = directory / evidence.REQUIRED_MEMBERS[-1]
+    with last_member.open('r+b') as handle:
+        handle.write(b'!')
+    manifest_text = (directory / 'outputs.json').read_text()
+    original_loads = json.loads
+    parsed = []
+
+    def manifest_only(document, *args, **kwargs):
+        if document not in (manifest_text, manifest_text.encode()):
+            pytest.fail('Member JSON parsed before final member authentication')
+        parsed.append('outputs.json')
+        return original_loads(document, *args, **kwargs)
+
+    monkeypatch.setattr(json, 'loads', manifest_only)
+    record_access(monkeypatch)
+    with pytest.raises(evidence.FlowRefused, match='^member_identity$'):
+        evidence.authenticate_evidence(selection)
+    assert parsed == ['outputs.json']
+
+
+def test_in_place_member_change_refuses_on_recheck(bundle):
+    selection, directory = bundle
+    files = evidence.authenticate_evidence(selection).files
+    path = directory / REPLICATES
+    before = path.stat()
+    with path.open('r+b') as handle:
+        handle.write(b'!')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+    after = path.stat()
+    assert (after.st_ino, after.st_size) == (before.st_ino, before.st_size)
+    assert after.st_mtime_ns > before.st_mtime_ns
+    with pytest.raises(evidence.FlowRefused, match='^member_identity$'):
+        files.recheck()
+
+
+def test_missing_parquet_row_count_refuses(bundle):
+    selection, directory = bundle
+    manifest = directory / 'outputs.json'
+    inventory = json.loads(manifest.read_bytes())
+    del inventory[REPLICATES]['rows']
+    target_io.write_json(manifest, inventory)
+    with pytest.raises(evidence.FlowRefused, match='^inventory$'):
+        evidence.authenticate_evidence(replace(selection, outputs_sha256=sha256_file(manifest)))
