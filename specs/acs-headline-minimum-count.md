@@ -2,17 +2,21 @@
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 
-**Approved, 2026-11-30.** Outcome O29. The owner approved the spec as drafted.
-Use `writing-plans` in a fresh session against this file.
+**Approved, 2026-11-30.** This spec and [Plan 28](plans/28-acs-headline-minimum-count.md)
+document the original count calibration for O29. After reviewing the results,
+the owner approved a six-product follow-up and amendments to the Stage 28 exit
+and the protocol prerequisite. Stage 28 remains open.
+[Approved follow-up design](acs-headline-eligibility.md) · [Stage 28 exit](naics-evaluation-data-roadmap.md#stage-28)
 
 ## Intent
 
 An ACS estimate with thin sample support can give a noisy target undue influence
-in a headline evaluation. Use the sampling precision of published Stage 9
-estimates to set a minimum contributor count for each ACS family. A count band
-that usually meets the chosen precision criterion supplies evidence for the
-floor. Coverage shows what the floor costs in cells, sampled support, and
-denominator groups. This is the Stage 28 decision under R7.3 and V9.
+in a headline evaluation. The original calibration tested whether the sampling
+precision of published Stage 9 estimates supported a minimum contributor count
+for each ACS family. A count band that usually meets the chosen precision
+criterion supplies evidence for a floor. Coverage shows what the floor costs
+in cells, sampled support, and denominator groups. R7.3 and V9 use the owner's
+decision on headline use for each scope.
 [Source specification](embedding-evaluation-data-spec.md)
 · [Stage 28 roadmap](naics-evaluation-data-roadmap.md)
 
@@ -38,12 +42,12 @@ variation. The numeric criteria here are specific to this evaluation.
 
 ## Scope and published count
 
-Calibrate and apply the floor to products with `evidence_policy = strict`
+For the count calibration, consider products with `evidence_policy = strict`
 and view `observed` or `canonical`. Include both declared universes and
 both published measures, `annual_average_total` and `forward_share`.
 Each product and measure forms its own calibration stratum, even if it has
-zero rows. One minimum applies across the strata of each family. The
-selected product roster is as follows. [ACS target specification](acs-targets.md)
+zero rows. Any proposed family minimum applies across its calibration strata.
+The selected product roster is as follows. [ACS target specification](acs-targets.md)
 · [Stage 9 product registry](../src/embedding_data/acs_target_contract.py)
 
 | Family | Strict products | Declared period |
@@ -148,9 +152,9 @@ uncertainty conditional on the Stage 9 product and its construction.
 
 ## Measurement and decision record
 
-Build one offline measurement script with focused synthetic tests, outside
-the frozen Stage 9 software list. Accept the data root, selected run ID, and
-external pin as explicit inputs. Project the required Parquet columns and
+For the count calibration, build one offline measurement script with focused
+synthetic tests outside the frozen Stage 9 software list. Accept the data root,
+selected run ID, and external pin as explicit inputs. Project the required Parquet columns and
 use bounded joins and aggregations so the measurement can handle the full
 r5 support table. The four authenticated files and inventory are the
 measurement inputs. Read them in place and keep all results at the
@@ -159,7 +163,9 @@ its `size_gate_pending` flags. Record the approved rule in version control
 before the first real run. Design reconnaissance covered the schemas,
 inventory, product roster, and previously published aggregate row totals.
 The proposed criteria precede any inspection of per-cell estimates or
-standard errors and any calculation of coverage by cutoff.
+standard errors and any calculation of coverage by cutoff. Plan 28 specifies
+the script name, exact aggregate JSON layout, and projection and partitioning
+strategy.
 
 Publish the decision in
 `specs/naics-evaluation-data-stage-28-findings.md`, following the V9 ITA
@@ -209,12 +215,29 @@ fixtures. Use the repository's host process check before full-data
 measurement and commits. Use the existing offline dependencies and keep
 the r5 software pins valid.
 
-Link the finding from R7.3 and V9 for any adopted minima. Complete Stage 28
-through the plan completion protocol once the owner adopts minima for all
-four families. If any family has no minimum under the rule, record the
-measured reason and keep Stage 28 open for the owner's decision. The plan's handoff to O20 names
-the pinned r5 evidence, the adopted thresholds and eligible products,
-and the condition the count gate measures.
+The owner adopted a commuting minimum of 32 for both worker universes and both
+measures in the strict observed 2023–2024 products. Nationwide migration
+headline use is deferred. Its direct precision screen applies only to the
+restricted secondary panel of strict observed 2024 domestic flows, for both
+universes and measures.
+[Stage 28 decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Secondary-panel decision](findings/acs-migration-secondary-panel.md#owner-decision)
 
-The plan decides the script name, exact aggregate JSON layout, and the
-projection and partitioning strategy.
+Staffing pattern and workplace area mix remain deferred for headline use.
+The approved design defines the six forward-share products, cell screen and
+group coverage requirement. After a separately authorized run, return each
+product's measured coverage to the owner under Plan 28.
+[Follow-up design](acs-headline-eligibility.md) · [Plan 28 adoption step](plans/28-acs-headline-minimum-count.md#task-3-measure-r5-and-record-the-v9-decision)
+
+The roadmap permits an adopted count minimum with measured coverage, an
+adopted direct precision screen with measured coverage, or an explicit
+headline deferral with its reason and evidence. Record a null count minimum
+for a direct screen or deferral and identify restricted secondary use
+separately. Stage 28 closes through the plan completion protocol when the
+committed finding records owner-approved dispositions for all four families
+and R7.3 and V9 link to it. [Stage 28 exit](naics-evaluation-data-roadmap.md#stage-28)
+
+O20 receives the pinned r5 evidence, eligible products and uses, measured
+coverage and deferrals. Scoring requires an approved O20 section,
+authenticated evidence and the role permitted by R8.4. AM4 bars ACS workplace
+area mix from judging an embedding trained on ITA area mix.
+[Protocol prerequisite](evaluation-protocol.md#rules-for-every-family) · [ITA area-mix conditions](evaluation-protocol.md#conditions-this-repository-keeps-3)

@@ -1,15 +1,17 @@
 # Stage 28 follow-up on ACS headline eligibility
 
-**Proposed for owner review.** Measure whether the published 2023–2024 ACS
-staffing and workplace mixes have enough industries or areas with a precise
-forward share to support a headline for a named product. The owner is reviewing
-the scope, coverage requirement, cell screen and two amendments below. The
-measurement and adoption of its results are later decisions. The evidence for
-this design is the committed record at `4d4e6b4`.
+**Approved, 2026-11-30.** The owner approved the six-product scope, cell screen,
+group-coverage requirement and both amendments as reviewed at `f85b556`,
+using the evidence recorded at `4d4e6b4`. The follow-up will measure how many
+industries or workplace areas retain a precise forward share in each product.
+Stage 28 remains open. Production measurement requires separate authorization,
+and the owner decides headline use after reviewing the results.
+
+Use `writing-plans` in a fresh session to plan the follow-up from this design.
 
 ## Which shares to measure
 
-I propose six `forward_share` strata from strict `civilian_employed` products.
+Measure six `forward_share` strata from strict `civilian_employed` products.
 R3.6 names civilian employed workers as the headline population. The share
 answers “what fraction of this industry's workers are in this occupation?” or
 “what fraction of this workplace's eligible workers are in this category?”.
@@ -31,11 +33,12 @@ shares and 48,345 observed shares. [Full product IDs](naics-evaluation-data-stag
 
 **Approaches considered.** Measuring all 24 original staffing and area-mix
 strata would also answer questions about employment totals and the
-private-wage-and-salary comparison. The six proposed strata answer the
+private-wage-and-salary comparison. The six approved strata answer the
 composition question in the headline universe and keep both category views
-visible. Immediate deferral is also defensible. The original count rule failed
-in the highest band for 8 of 8 staffing strata and 14 of 16 area-mix strata.
-It leaves open how many groups have individually precise shares. The proposed
+visible. The owner chose to measure coverage before deciding on deferral.
+The original count rule failed in the highest band for 8 of 8 staffing strata
+and 14 of 16 area-mix strata.
+It leaves open how many groups have individually precise shares. The approved
 follow-up addresses that question. Sensitivity and population-allocated
 products retain their diagnostic role. [Count calibration and its limits](naics-evaluation-data-stage-28-findings.md#1-decision)
 
@@ -56,9 +59,9 @@ products retain their diagnostic role. [Count calibration and its limits](naics-
 3. **Group coverage.** Build the list of distinct `(unit_a_type, unit_a)`
    groups *before* screening. Let `G` be its size and `G1` the number with at
    least one qualifying `(unit_b_type, unit_b)`. Groups with zero qualifying
-   alternatives count in `G`. I propose requiring **at least 90%** for each
-   named stratum, tested as `G > 0` and `10 × G1 ≥ 9 × G`. This is a proposed
-   tolerance of one uncovered published group in ten. Stage 28's earlier 90%
+   alternatives count in `G`. Require **at least 90%** coverage for each
+   named stratum, tested as `G > 0` and `10 × G1 ≥ 9 × G`. The owner accepted
+   a tolerance of one uncovered published group in ten. Stage 28's earlier 90%
    test counted cells within count bands. An empty stratum has undefined
    coverage and cannot qualify.
 4. **What O20 can use.** Report the retained and published counts and fractions
@@ -121,11 +124,11 @@ histogram from the published targets. Its frequencies sum to `G`, its nonzero
 bins sum to `G1`, and weighting each bin by its alternative count recovers the
 qualifying cell count. Only aggregates leave the read. [Published support](naics-evaluation-data-stage-28-findings.md#51-published-support-by-product-and-measure) · [Precision curves](naics-evaluation-data-stage-28-findings.md#54-strict-calibration-curves)
 
-## Proposed amendments for owner review
+## Approved amendments
 
-**Roadmap O29 and Stage 28 exit.** Use the first sentence below for the O29
-outcome and Stage 28 objective, and the full paragraph for the exit. This
-follows the Stage 29 precedent for an owner-adopted disposition.
+**Roadmap O29 and Stage 28 exit.** The first sentence is the O29 outcome and
+Stage 28 objective. The roadmap records the full exit below.
+[Stage 28 roadmap entry](naics-evaluation-data-roadmap.md#stage-28)
 
 > Record an owner decision on headline use for each of the four ACS families
 > in the selected r5 bundle. For each scope, record an adopted count minimum
@@ -146,11 +149,12 @@ follows the Stage 29 precedent for an owner-adopted disposition.
 
 Record a null count minimum for a direct screen or deferral. Retain measured
 coverage for every screen actually tested and label it with its scope and
-adoption status. A deferral can meet the proposed exit only by owner decision.
+adoption status. A deferral can meet the exit only by owner decision.
 [Commuting and national migration dispositions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Secondary panel decision](findings/acs-migration-secondary-panel.md#owner-decision) · [Stage 29 precedent](completed/cps-descriptive-disposition.md#adopted-roadmap-wording)
 
-**Protocol prerequisite.** Propose adding this r5-specific clause to rule 5
-in “Rules for every family” of the evaluation protocol.
+**Protocol prerequisite.** Rule 5 of the evaluation protocol records the
+following exception for the selected r5 ACS targets.
+[Rules for every family](evaluation-protocol.md#rules-for-every-family)
 
 > For the selected Stage 9 r5 ACS targets, an owner-adopted V9 direct precision
 > screen with measured coverage also satisfies the count prerequisite for the
@@ -159,11 +163,8 @@ in “Rules for every family” of the evaluation protocol.
 > unscored. Scoring within an eligible scope requires its own approved O20
 > section, authenticated evidence and the role permitted by R8.4.
 
-The roadmap is the home for an authorized exit change. Align the active ACS
-spec's four-minimum rule and Plan 28 Task 3, steps 4–6, with that wording.
-The protocol is the home for its prerequisite. Align R7.3, V9 and the source
-spec's rollout wording with the scoped exception and link them to the measured
-decision. This design is the home for the follow-up scope, coverage and screen.
-Bring the measured results back to the owner under Plan 28's adoption step.
+This design governs the follow-up scope, coverage and screen. Plan 28's
+adoption step brings the measured results back to the owner. The Stage 28
+finding records each decision for R7.3 and V9.
 O20 owns the scoring assignment and design. AM4 bars ACS workplace area mix
-from judging an embedding trained on ITA area mix. [Current Stage 28 exit](naics-evaluation-data-roadmap.md#stages) · [ACS completion rule](acs-headline-minimum-count.md#verification-and-handoff) · [Plan 28 adoption and completion](plans/28-acs-headline-minimum-count.md#task-3-measure-r5-and-record-the-v9-decision) · [Protocol rule 5](evaluation-protocol.md#rules-for-every-family) · [ITA area-mix conditions](evaluation-protocol.md#conditions-this-repository-keeps-3)
+from judging an embedding trained on ITA area mix. [ACS completion rule](acs-headline-minimum-count.md#verification-and-handoff) · [Plan 28 adoption and completion](plans/28-acs-headline-minimum-count.md#task-3-measure-r5-and-record-the-v9-decision) · [ITA area-mix conditions](evaluation-protocol.md#conditions-this-repository-keeps-3)

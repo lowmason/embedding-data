@@ -30,9 +30,10 @@ published cell qualifies when its replicate SE is positive and
 [Secondary-panel decision and coverage](findings/acs-migration-secondary-panel.md#owner-decision)
 
 For staffing pattern and area mix, every precision failure in a failing
-highest-band stratum came from relative SE above 30%. The next decision for
-each family is how much denominator-group coverage O20 needs before evaluating
-a direct per-cell precision screen.
+highest-band stratum came from relative SE above 30%. On 2026-11-30 the owner
+approved a follow-up to measure direct-screen coverage for six civilian-employed
+forward-share products. The coverage measurement and the owner's decisions on
+headline use are pending. [Approved scope and coverage rule](acs-headline-eligibility.md#cell-precision-and-group-coverage)
 
 Products eligible for calibration and their periods
 

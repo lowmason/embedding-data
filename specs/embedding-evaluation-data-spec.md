@@ -572,10 +572,18 @@ number of headline earners for each category. *(owner, plan 17, 2026-11-22)*
 The [V9 TRI decision](findings/v9-tri-minimum-counts.md) sets it for the TRI parent-link
 family. That family is no longer among the families whose minimum stays open.
 *(owner, plan 20, 2026-11-23)*
-The owner adopted a minimum of 32 contributing records for the ACS commuting-flow
-family on 2026-11-30. The headline gate is `n_unweighted ≥ 32` for both measures
-in the strict observed 2023–2024 products.
-[Stage 28 ACS decision](naics-evaluation-data-stage-28-findings.md#1-decision)
+For the selected Stage 9 r5 ACS targets, the owner may adopt a count minimum
+or a direct precision screen for the exact products, measures and use. Either
+requires measured coverage. The owner may also explicitly defer headline use
+with a reason and evidence.
+The adopted commuting minimum is `n_unweighted ≥ 32` for strict observed
+2023–2024 flows. The adopted migration screen applies only to the restricted
+secondary panel of strict observed 2024 domestic flows. A cell qualifies when
+its replicate SE is positive and `se / value ≤ 0.30` at stored precision.
+Both decisions cover `annual_average_total` and `forward_share` in both worker
+universes. Nationwide migration remains deferred for headline use. Staffing and
+workplace area mix remain deferred pending follow-up. *(owner, 2026-11-30)*
+[Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Restricted migration panel](findings/acs-migration-secondary-panel.md#owner-decision)
 
 **R7.4** Outputs are Parquet. Pairwise families share one long schema —
 `source`, `family`, `unit_a_type`, `unit_a`, `unit_b_type`, `unit_b`, `measure`,
@@ -687,9 +695,15 @@ bullet here.
   wage microdata after their first full build. *(owner, plan 17, 2026-11-22)*
   The [V9 TRI decision](findings/v9-tri-minimum-counts.md) covers the TRI parent-link family
   after its first full build. *(owner, plan 20, 2026-11-23)*
-  For the ACS commuting-flow family, the owner adopted a headline minimum of 32
-  contributing records in the strict observed 2023–2024 products on 2026-11-30.
-  [Stage 28 ACS decision](naics-evaluation-data-stage-28-findings.md#1-decision)
+  For the four ACS families in the selected Stage 9 r5 bundle, record the owner's
+  disposition by product, measure, universe, view and period. Report measured
+  coverage for each count minimum or direct precision screen tested, with its
+  scope and adoption status. Record the reason and evidence for a headline
+  deferral. A direct screen or deferral has a null count minimum. The adopted
+  commuting minimum of 32 covers the strict observed 2023–2024 products. Record
+  the restricted secondary migration panel separately from the nationwide
+  headline deferral. *(owner, 2026-11-30)*
+  [Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Measured migration coverage](findings/acs-migration-secondary-panel.md#measured-coverage)
 - **V10 — totals reproduction**. Compare ITA rows per year with OSHA's published
   submission counts, ACS pooled employment by state with published ACS
   estimates, and CPS monthly employment with BLS levels. CPS totals use
@@ -765,6 +779,13 @@ V9 sets each family's cell-count gate after that family's first full build and
 before any embedder is scored on that family. *(owner, plan 12, 2026-11-17)*
 V9 sets the ACS wage microdata's minimum number of headline earners before any
 embedder is scored on that file. *(owner, plan 17, 2026-11-22)*
+
+For the selected Stage 9 r5 ACS targets, an owner-adopted direct precision
+screen with measured coverage also meets the count prerequisite within the
+scope of the V9 decision. Deferred headline scopes remain unscored. Scoring
+within an eligible scope requires its own approved O20 section, authenticated
+evidence and the role R8.4 permits. *(owner, 2026-11-30)*
+[Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Restricted migration panel](findings/acs-migration-secondary-panel.md#owner-decision) · [Protocol rule 5](evaluation-protocol.md#rules-for-every-family)
 
 XA and XC were tested offline (dry runs, a mocked sample catalog, and synthetic
 conversions) before their first live submissions on 2026-10-12. Those

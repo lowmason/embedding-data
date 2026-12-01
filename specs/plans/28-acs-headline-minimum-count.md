@@ -4,9 +4,9 @@
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 
-**Goal:** Measure the sampling precision of published r5 ACS estimates and record the evidence, coverage, and owner-adopted headline minimum for each of the four families under R7.3 and V9.
+**Goal:** Record an owner decision on headline use for each of the four ACS families in the selected r5 bundle under R7.3 and V9. [Stage 28 exit](../naics-evaluation-data-roadmap.md#stage-28)
 
-**Architecture:** Authenticate four selected files against the detached Stage 9 inventory, then read projected columns in denominator-group partitions. Reduce the partitions to count and precision histograms, use those histograms to compute family proposals and coverage, and publish the owner's decisions in the Stage 28 finding.
+**Architecture:** For the original count measurement, authenticate four selected files against the detached Stage 9 inventory, then read projected columns in denominator-group partitions. Reduce the partitions to count and precision histograms, use those histograms to compute family proposals and coverage, and publish the owner's decisions in the Stage 28 finding.
 
 **Tech Stack:** Python 3.14, locked Polars 2.0.0, argparse, pytest, and macOS `/usr/bin/time -l`.
 
@@ -15,7 +15,7 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 ## Global Constraints
 
 - Use `stage9_acs_targets_20261126_r5` at `derived/acs/targets/` with detached `outputs.json` SHA-256 `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`. The four inventory members are `report.json`, `target_support.parquet`, `targets_observed.parquet`, and `targets_canonical.parquet`.
-- Use `evidence_policy = strict` and view `observed` or `canonical` for calibration and coverage. Include `civilian_employed` and `private_wage_salary` and both measures, `annual_average_total` and `forward_share`. The registry must yield 4 `staffing_pattern`, 8 `area_mix`, 2 `commuting_flow`, and 2 `migration_flow` products, each with two declared strata. Strict migration uses 2024, and the other three families use 2023–2024.
+- Use `evidence_policy = strict` and view `observed` or `canonical` for the original count calibration and count-floor coverage. Include `civilian_employed` and `private_wage_salary` and both measures, `annual_average_total` and `forward_share`. The registry must yield 4 `staffing_pattern`, 8 `area_mix`, 2 `commuting_flow`, and 2 `migration_flow` products, each with two declared strata. Strict migration uses 2024, and the other three families use 2023–2024.
 - Count distributions cover all 50 products. Calibration uses `component_year = 0`, `record_kind = cell`, `point_status = defined`, and the published `n_unweighted ≥ 1`. Pooled support counts contributing records with multiplicity. Allocated support is positive-factor input support within a stratum.
 - A precision pass requires `se > 0` and `se / value ≤ 0.30` at stored precision. Every complete band needs at least 50 rows in each stratum, and passing requires `10 × passes ≥ 9 × rows` in each stratum. Start with integer powers-of-two bins beginning at 1. A minimum of 1 is valid.
 - Apply a proposed or adopted floor with `n_unweighted ≥ minimum` on the published estimates and original share denominators. Preserve the r5 bundle and its `size_gate_pending` flags, including the flag on zero-person annual component rows.
@@ -39,6 +39,7 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 ## Decisions
 
 - **D1** (owner, plan review, 2026-11-30): Approve the Stage 28 plan as written. Applied in: Global Constraints and Tasks 1–3.
+- **D2** (2026-11-30). The owner approved the six-product follow-up design and both amendments proposed at `f85b556`. The revised Stage 28 exit and protocol prerequisite apply to Task 3, steps 4–6. A follow-up run requires separate authorization, and its results return to the owner for adoption or deferral. [Approved design](../acs-headline-eligibility.md)
 
 ---
 
@@ -47,7 +48,7 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 28
 - Create: `scripts/measure_acs_headline_minimum_count.py` for input authentication, bounded reads, calibration, coverage, and the CLI. Reuse the Stage 9 schemas and registry.
 - Create: `tests/test_measure_acs_headline_minimum_count.py` for synthetic authenticated bundles, golden summaries, and CLI checks.
 - Create: `specs/naics-evaluation-data-stage-28-findings.md` as the V9 consumer interface.
-- Modify: `specs/embedding-evaluation-data-spec.md` at R7.3 and V9 for the families the owner adopts.
+- Modify: `specs/embedding-evaluation-data-spec.md` at R7.3 and V9 to link the owner's decisions by scope.
 - Modify at completion: `specs/naics-evaluation-data-roadmap.md` with the Stage 28 stamp. The writing-plans protocol records the O20 handoff and retires the plan and spec.
 
 ### Task 1: Authenticate and partition the published inputs
@@ -302,9 +303,9 @@ After the host check, run `git add scripts/measure_acs_headline_minimum_count.py
 
 ### Task 3: Measure r5 and record the V9 decision
 
-**Files:** Create `specs/naics-evaluation-data-stage-28-findings.md`. Modify R7.3 and V9 in `specs/embedding-evaluation-data-spec.md` for adopted minima. Update `specs/naics-evaluation-data-roadmap.md` and retire artifacts only through the completion protocol.
+**Files:** Record the decisions in [the Stage 28 finding](../naics-evaluation-data-stage-28-findings.md#1-decision) and link it from R7.3 and V9 in `specs/embedding-evaluation-data-spec.md`. Stamp the roadmap entry and retire artifacts only through the completion protocol.
 
-**Interfaces:** Consume the committed Task 2 CLI and JSON. Produce a finding with one proposed and adopted decision entry per family and the thresholds and eligible products that O20 can use.
+**Interfaces:** Steps 1–3 document the original count measurement using the committed Task 2 CLI and JSON. Steps 4–6 use that evidence and the measured results of any separately authorized follow-up to record the owner's disposition for each scope.
 
 - [ ] **Step 1: Verify the measurement checkout**
 
@@ -344,14 +345,22 @@ Use the structure of `specs/findings/v9-ita-naics-minimum-counts.md`. Check the 
 4. **Run** with the exact command, run date, result SHA-256 (`shasum -a 256 "$stage28_receipt_dir/measurement.json"`), wall seconds, maximum resident set size in bytes, and any deviations. Take the resource figures from `time.txt` including authentication.
 5. **Distributions and coverage** with the all-product base bins, pooled support totals and bounds, annual components and zero-person counts, denominator diagnostics, strict base and merged precision curves, and each proposed floor's retained cells, support, and denominator groups, their shares, and both discordance counts. Use aggregate Markdown tables in the finding. Explain that a retained group can contain cells below the floor, a retained cell can fail the RSE criterion, and the SE is conditional on product construction. Keep overlapping views, universes, and measures separate.
 
-- [ ] **Step 4: Record the owner's adoption and link any adopted minimum**
+- [ ] **Step 4: Record the owner's headline decisions by scope**
 
-Present the proposed values, coverage and disagreements, and any no-minimum reasons to the owner. Record their decisions in the finding. Add a link to `naics-evaluation-data-stage-28-findings.md` after the existing family decisions in both R7.3 and V9, naming exactly the families with adopted minima. When a family has no minimum under the rule, commit its measured reason with the other results, leave Stage 28 open, and bring that family back to the owner. Coverage from proposed floors stays labeled as such until adoption.
+Carry forward the commuting minimum of 32 for the strict observed 2023–2024 products, both worker universes and both measures. Nationwide migration headline use is deferred. Its adopted screen covers only the restricted secondary panel of strict observed 2024 domestic flows, both universes and measures. [Stage 28 decisions](../naics-evaluation-data-stage-28-findings.md#1-decision) · [Secondary-panel decision](../findings/acs-migration-secondary-panel.md#owner-decision)
+
+After the separately authorized measurement, present coverage for each of the two staffing and four workplace area-mix products. The owner may adopt a passing product's screened shares or defer the product. Seek explicit deferral for each product that misses the coverage requirement. Identify scopes outside the follow-up as unmeasured by that screen and propose continued headline deferral. [Follow-up scope, screen and coverage](../acs-headline-eligibility.md)
+
+Record each decision with its products, measures, universes, views and periods. Give the reason and evidence for each deferral and identify restricted secondary uses separately. Record a null count minimum for a direct screen or deferral. Preserve the original count proposals, disagreements and reasons. Label measured coverage for each tested rule with its scope and adoption status.
 
 - [ ] **Step 5: Verify and commit the decision record**
 
-Run `git diff --check`. Confirm the finding matches the aggregate receipt and resource log, and that the R7.3 and V9 links resolve for every adopted family. After the host check, stage the finding and any R7.3/V9 edits and commit with `git commit -m 'docs(specs): record the Stage 28 ACS headline count measurement'`. Expect the commit hooks to pass. If owner adoption is pending, the measured finding may be committed first and updated once a decision arrives.
+Run `git diff --check`. Confirm that the finding matches the aggregate receipts and resource logs, including observed count distributions, wall time and peak memory. Check that R7.3 and V9 link to the finding and identify adopted, deferred and secondary scopes accurately. After the host check, commit the finding and any R7.3/V9 edits. Expect the commit hooks to pass. Measured results may be committed while owner decisions are pending.
 
-- [ ] **Step 6: Complete Stage 28 and hand off to O20 after all four minima are adopted**
+- [ ] **Step 6: Complete Stage 28 after all four families have owner-approved dispositions**
 
-Run the writing-plans Plan Completion Protocol. In `## Handoff to later stages`, give O20 the r5 run and pin, the decision record and four adopted thresholds, the eligible products and periods, and what the published count gate measures. Include applicable deviation and deferred-item references from execution. The Stage 28 stamp follows the completion protocol. End with the roadmap resume handoff.
+Apply the roadmap exit once the committed finding records owner-approved dispositions for all four families and R7.3 and V9 link to it. Each named scope requires an adopted count minimum with measured coverage, an adopted direct precision screen with measured coverage, or an explicit headline deferral with its reason and evidence. Until then, Stage 28 stays open. [Stage 28 exit](../naics-evaluation-data-roadmap.md#stage-28)
+
+Run the writing-plans Plan Completion Protocol. In `## Handoff to later stages`, give O20 the r5 run and pin, the finding, the scope and measured coverage of each adopted rule, any deferrals and restricted secondary uses, and applicable deviation and deferred-item references. Stamp Stage 28 through the completion protocol and end with the roadmap resume handoff.
+
+O20 must justify the retained breadth for its chosen use. Scoring requires its own approved O20 section, authenticated evidence and the role permitted by R8.4. A deferred headline scope stays unscored. AM4 bars ACS workplace area mix from judging an embedding trained on ITA area mix. [Protocol prerequisite](../evaluation-protocol.md#rules-for-every-family) · [ITA area-mix conditions](../evaluation-protocol.md#conditions-this-repository-keeps-3)
