@@ -1,10 +1,12 @@
 '''Read and reconcile the aggregate support counts from a pinned Stage 11 bundle.'''
 
+import argparse
 import hashlib
 import json
 import re
 from bisect import bisect_left
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import polars as pl
@@ -147,3 +149,136 @@ def load_counts(data_dir: Path, run_id: str, outputs_sha256: str) -> CheckedCoun
             != json.dumps(report.get('n_unweighted_distribution'), sort_keys=True)):
         raise Refused('distribution_mismatch')
     return CheckedCounts(run_id, outputs_sha256, hashes, support, pooled, distributions)
+
+
+LEVEL = 0.90
+TOP_BAND = 10
+MIN_BAND_CELLS = 50
+BASE_PERIODS = LINK_MONTHS[:8]
+FOLLOWUP_PERIODS = LINK_MONTHS[10:]
+STRICT_GROUPS = sorted(key for key in GROUPS if key[2] == 'strict')
+
+
+def _ratio(numerator, denominator):
+    return numerator / denominator if denominator else None
+
+
+def _band(low, high, counts, *, merged=False):
+    groups = {}
+    for key in STRICT_GROUPS:
+        base, recurring = counts[key]
+        groups[':'.join(key)] = {
+            'base_cells': base, 'recurring_cells': recurring, 'rate': _ratio(recurring, base)}
+    band = {'low': low, 'high': high, 'groups': groups}
+    if merged:
+        level = Fraction(str(LEVEL))
+        band['qualifies'] = all(recurring * level.denominator >= base * level.numerator
+                                for base, recurring in counts.values())
+    return band
+
+
+def select_cutoff(cells: pl.DataFrame) -> dict:
+    observed = (cells.filter(pl.col('base') > 0)
+                .group_by(*GROUP_KEYS, pl.col('base').clip(upper_bound=TOP_BAND).alias('band'))
+                .agg(pl.len(), (pl.col('followup') > 0).sum()))
+    lookup = {(*group, band): (base, recurring)
+              for *group, band, base, recurring in observed.iter_rows()}
+    initial = []
+    ranges = []
+    low = 1
+    accumulated = dict.fromkeys(STRICT_GROUPS, 0)
+    for n in range(1, TOP_BAND + 1):
+        counts = {key: lookup.get((*key, n), (0, 0)) for key in STRICT_GROUPS}
+        initial.append(_band(n, None if n == TOP_BAND else n, counts))
+        for key, (base, _) in counts.items():
+            accumulated[key] += base
+        if min(accumulated.values()) >= MIN_BAND_CELLS:
+            ranges.append((low, n))
+            low = n + 1
+            accumulated = dict.fromkeys(STRICT_GROUPS, 0)
+    result = {'cutoff': None, 'reason': None, 'initial_bands': initial, 'merged_bands': []}
+    if not ranges:
+        return dict(result, reason='insufficient_base_cells')
+    # Include any undersized tail in the last closed band before testing recurrence.
+    ranges[-1] = (ranges[-1][0], TOP_BAND)
+    for low, high in ranges:
+        counts = {}
+        for key in STRICT_GROUPS:
+            pairs = [lookup.get((*key, n), (0, 0)) for n in range(low, high + 1)]
+            counts[key] = tuple(map(sum, zip(*pairs)))
+        result['merged_bands'].append(_band(low, None if high == TOP_BAND else high,
+                                            counts, merged=True))
+    for band in reversed(result['merged_bands']):
+        if not band['qualifies']:
+            break
+        result['cutoff'] = band['low']
+    if result['cutoff'] is None:
+        result['reason'] = 'top_band_below_level'
+    return result
+
+
+def _coverage(checked, matched, cutoff):
+    coverage = {}
+    for group, cells in checked.pooled.partition_by(GROUP_KEYS, as_dict=True).items():
+        kept = cells.filter(pl.col('pooled') >= cutoff)
+        total = int(cells['pooled'].cast(pl.Int128).sum())
+        kept_count = int(kept['pooled'].cast(pl.Int128).sum())
+        windows = None
+        if group in STRICT_GROUPS:
+            selected = kept.join(matched, on=CELL_KEYS, how='inner')
+            base, followup = pl.col('base'), pl.col('followup')
+            windows = {}
+            for name, predicate in {
+                'below_base': base < cutoff,
+                'below_both': (base < cutoff) & (followup < cutoff),
+                'present_both': (base > 0) & (followup > 0),
+            }.items():
+                count = selected.select(predicate.sum()).item()
+                windows[name] = {'cells': count, 'fraction': _ratio(count, kept.height)}
+        coverage[':'.join(group)] = {
+            'scope': 'headline' if group in STRICT_GROUPS else 'descriptive',
+            'total_cells': cells.height, 'kept_cells': kept.height,
+            'cell_fraction': _ratio(kept.height, cells.height), 'total_count': total,
+            'kept_count': kept_count, 'count_fraction': _ratio(kept_count, total),
+            'matched_windows': windows}
+    return coverage
+
+
+def measure(checked: CheckedCounts) -> dict:
+    count = pl.col('n_unweighted')
+    period = pl.col('period')
+    matched = checked.support.filter(pl.col('policy') == 'strict').group_by(CELL_KEYS).agg(
+        count.filter(period.is_in(BASE_PERIODS)).sum().alias('base'),
+        count.filter(period.is_in(FOLLOWUP_PERIODS)).sum().alias('followup'))
+    result = select_cutoff(matched)
+    cutoff = result['cutoff']
+    return {
+        **result, 'status': 'no_cutoff' if cutoff is None else 'cutoff',
+        'inputs': {'run_id': checked.run_id, 'outputs_sha256': checked.outputs_sha256,
+                   'file_sha256': checked.file_sha256},
+        'rule': {'level': LEVEL, 'top_band': TOP_BAND, 'min_band_cells': MIN_BAND_CELLS,
+                 'base_periods': list(BASE_PERIODS), 'followup_periods': list(FOLLOWUP_PERIODS)},
+        'distributions': checked.distributions,
+        'coverage': None if cutoff is None else _coverage(checked, matched, cutoff)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--data-dir', type=Path, required=True)
+    parser.add_argument('--run', required=True)
+    parser.add_argument('--outputs-sha256', required=True)
+    args = parser.parse_args(argv)
+    try:
+        result = measure(load_counts(args.data_dir, args.run, args.outputs_sha256))
+        status = 0 if result['status'] == 'cutoff' else 1
+        line = json.dumps(result, sort_keys=True, allow_nan=False)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, Refused) else 'unexpected_error'
+        line = json.dumps({'status': 'refused', 'reason': reason}, sort_keys=True, allow_nan=False)
+        status = 2
+    print(line)
+    return status
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
