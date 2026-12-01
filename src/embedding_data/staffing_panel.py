@@ -13,11 +13,15 @@ from embedding_data.acs_mapping_contract import lookup_id
 from embedding_data.acs_target_contract import (
     MEASURES,
     PRODUCTS,
+    REPLICATE_SCHEMA,
     REPLICATES,
     SCHEMA_VERSION,
     STAT_KEY_COLUMNS,
+    SUPPORT_SCHEMA,
+    UNIT_SCHEMA,
 )
 from embedding_data.staffing_evidence import PRODUCT_ID, OpenedEvidence, StaffingRefused
+from embedding_data.target_contract import TARGET_SCHEMA
 
 type UnitKey = tuple[str, str]
 type StatKey = tuple[str, ...]
@@ -31,6 +35,12 @@ _SCOPE = dict(
 )
 _FORWARD = 'forward_share'
 _MAX_RELATIVE_SE = 0.30
+_TABLE_SCHEMAS = {
+    'targets_observed': TARGET_SCHEMA,
+    'target_support': SUPPORT_SCHEMA,
+    'target_units': UNIT_SCHEMA,
+    'replicate_estimates': REPLICATE_SCHEMA,
+}
 _ROLES = {
     'acs_industry_category': ('naics', 'naics2022', 2022),
     'acs_occupation_category': ('soc', 'soc2018', 2018),
@@ -93,7 +103,7 @@ def _rows(evidence, table, reason, filters=None):
     stream = evidence.members[table + '.parquet']
     stream.seek(0)
     try:
-        frame = pl.scan_parquet(stream)
+        frame = pl.scan_parquet(stream).select(*_TABLE_SCHEMAS[table])
         if filters:
             frame = frame.filter(**filters)
         return frame.collect().iter_rows(named=True)

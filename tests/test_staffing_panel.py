@@ -2,6 +2,7 @@ import math
 import random
 
 import pytest
+import staffing_fixtures
 from staffing_fixtures import StaffingFixture, typed, unit_row
 
 from embedding_data.acs_target_contract import REPLICATES, STAT_KEY_COLUMNS
@@ -192,3 +193,24 @@ def test_mixed_missing_and_valid_endpoint_ids(tmp_path, endpoint, invalid):
     with fixture.open(tmp_path) as evidence, pytest.raises(StaffingRefused) as refusal:
         read_staffing_panel(evidence)
     assert refusal.value.reason == 'unit_registry'
+
+
+@pytest.mark.parametrize(('schema_name', 'column', 'reason'), [
+    ('TARGET_SCHEMA', 'unit_b', 'product_scope'),
+    ('SUPPORT_SCHEMA', 'unit_b', 'point_support'),
+    ('REPLICATE_SCHEMA', 'unit_b', 'replicate_integrity'),
+    ('UNIT_SCHEMA', 'code_source_token', 'unit_registry'),
+])
+def test_missing_required_column_refuses_authenticated_table(
+    tmp_path, monkeypatch, schema_name, column, reason
+):
+    schema = getattr(staffing_fixtures, schema_name).copy()
+    del schema[column]
+    monkeypatch.setattr(staffing_fixtures, schema_name, schema)
+    fixture, key = replicate_fixture()
+    with fixture.open(tmp_path) as evidence, pytest.raises(StaffingRefused) as refusal:
+        if schema_name == 'REPLICATE_SCHEMA':
+            read_replicates(evidence, frozenset([key]))
+        else:
+            read_staffing_panel(evidence)
+    assert refusal.value.reason == reason
