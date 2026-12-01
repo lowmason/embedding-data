@@ -64,8 +64,8 @@ Choices made:
 | O6 | Evidence for KYB and anomaly detection | C | 1 | USAspending subawards with SAM.gov entity NAICS. Needs a SAM.gov account that the owner creates. Terms risk E6. Size unknown (`specs/uncovered-uses-evidence-sources.md`) |
 | O7 | Evidence for peer and competitor detection | B | 2 | EPA TRI parent links: one CSV per year, no account. One build gives O7 and O8. Size unknown (`specs/uncovered-uses-evidence-sources.md`) |
 | O8 | Evidence for holding-company classification | B | 3 | Same build as O7 |
-| O9 | Evidence for supply-chain dependency | D | 1 | Uncovered pending a verified BEA build. The owner reopened Stage 15 Task 5 on 2026-12-01 under plan 22, decision D2. |
-| O10 | Evidence for look-alike prospecting | D | 2 | Same build and acceptance condition as O9. |
+| O9 | Evidence for supply-chain dependency | D | 1 | Covered, partial and non-headline. Stage 15 verified the published BEA input shares. |
+| O10 | Evidence for look-alike prospecting | D | 2 | Covered, partial and non-headline. Stage 15 verified the published BEA customer shares from the same bundle as O9. |
 | O11 | Evidence for co-visitation | B | parked | None: uncovered, no free source (`specs/uncovered-uses-evidence-sources.md`). No build |
 | O12 | TRI hardening: Stage 5's TRI bundle gets an exact replay check and a long-form acceptance finding (owner, 2026-11-16) | B | 4 | One replay build plus `compare-runs`. Estimate from Stage 5's measured run cost |
 | O13 | A headline minimum count for the TRI family, set from its observed counts (owner, 2026-11-16) | B | 5 | Small: one pass over the TRI family's `n_unweighted` counts, like O4 |
@@ -74,7 +74,7 @@ Choices made:
 | O16 | CPS job-change flows on real data: linked person-months with CPS codes mapped to NAICS and SOC, then industry and occupation flows (owner, 2026-11-18) | G | 1 | Unknown: not started. The `9890` question comes first. Measured by Stage 11 |
 | O17 | A protocol section for the TRI parent links (owner, 2026-11-18) | B | 6 | Design sessions only, after Stage 5's real build |
 | O18 | A protocol section for the USAspending family (owner, 2026-11-18) | C | 4 | Design sessions only, after Stage 14's real build |
-| O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | parked | Parked (owner, 2026-11-24): no BEA build exists, because Stage 15 stopped (`specs/deferred_items.md`, section `naics-evaluation-data-roadmap — 2026-11-24`). Was: design sessions only, after Stage 15's real build |
+| O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | parked | Parked when Stage 15 stopped (owner, 2026-11-24). The verified first bundle meets the revisit condition in `specs/deferred_items.md`. See plan 22's Handoff at the roadmap resume. |
 | O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 4 | Design sessions only, after Stage 9's real build |
 | O21 | A protocol section for the CPS job-change flows (owner, 2026-11-18) | G | 4 | Design sessions only, after Stage 11's real build |
 | O22 | A person-level file of ACS 2023–2024 wage earners for naics-embedder's wage panel: the wage outcome, person covariates, survey weights, each person's NAICS node, flags and a headline column (owner, 2026-11-18) | H | 1 | Moderate (estimate): a lazy scan of 3,035,086 rows and about 120 of the 261 columns of the 910 MB Stage 8 core table, run twice for the replay. Stage 8's `verify_bundle` took about 6 minutes for each run in Stage 9. Peak memory measured by Stage 17 |
@@ -106,7 +106,7 @@ old Track B (O7 and O8 first, then O6, then O9 and O10, then O12 and O13) holds
 inside each track and sets the numbers of Stages 14 and 15. Ranks restart within each
 track, and their relative order is unchanged.
 O11 is uncovered and parked in `specs/deferred_items.md`. O19 is parked there too (owner,
-2026-11-24). Track D stops, and Stage 15 stays open and stopped.
+2026-11-24). Stage 15 supplied its verified first bundle on 2026-12-01.
 
 ## Stages
 
@@ -223,11 +223,11 @@ respectively, on 2026-11-30.
 > Stage 14: COMPLETE (2026-11-22) — implemented by plan 15 (specs/plans/completed/15-usaspending-vendor-links.md). Its Handoff section names what O18 and the resume after Stage 14 consume. Stage 14 read only `naics_nodes.parquet` of the Stage 4 bundle. It did not read the Stage 4 concordance that its Consumes line names. The O6 row in this roadmap still says that the family needs an owner-created account and that its size is unknown. The family is now built, E6 is closed and the browser path needed no key. The O6 row is not edited. The USAspending row of `specs/deliverable-map.md` was updated at the owner's request (2026-11-22).
 > Next: resume the roadmap.
 
-- [ ] Stage 15: BEA input–output tables, first build
+- [x] Stage 15: BEA input–output tables, first build
       Objective: BEA benchmark input–output tables are built once on real data as a new non-headline evidence family and verified.
       Outcomes: O9, O10
       Track: D
-      Consumes: the Stage 2 spec `specs/uncovered-uses-evidence-sources.md` (Source 1, Rules for every new family, Source spec amendment) and `specs/naics-evaluation-data-stage-2-findings.md`. The official NAICS concordances of codes run `stage4_v11_20261013_r2`. The owner's go-ahead for each file fetch. The owner-approved stage spec `specs/bea-input-output-tables.md`, whose next step is writing-plans (Resolved at resume, 2026-11-23: owner)
+      Consumes: the Stage 2 spec `specs/uncovered-uses-evidence-sources.md` (Source 1, Rules for every new family, Source spec amendment) and `specs/naics-evaluation-data-stage-2-findings.md`. The official NAICS concordances of codes run `stage4_v11_20261013_r2`. The owner's go-ahead for each file fetch. The owner-approved stage spec `specs/completed/bea-input-output-tables.md` (Resolved at resume, 2026-11-23: owner)
       Produces: one verified BEA bundle under `data/derived/` with its detached pin. `specs/naics-evaluation-data-stage-15-findings.md`
       Exit: Preflight: open checks E1–E3 are settled before any data is trusted. A failed check stops the stage for an owner decision (Stage 2 spec, Rules for every new family). O9 and O10: the bundle holds the evidence that Source 1 of the Stage 2 spec names for supply chain and look-alike. Each BEA value is taken as published, with the fields BEA does not supply null and flagged. `verify` with the detached pin passes. The stage adds amendment item 5 (R7.5 published aggregates) and its rows under items 3 and 6. The findings file records the run ID, the pin, and the wall time, maximum RSS and bundle size of the real run
       Leaves out: replay check, long-form acceptance finding and headline minimum count → not staged. BEA evidence stays non-headline. The owner decides at the resume after this stage reports, as for O12 and O13 in Track B. The BEA protocol section → O19. The R8.4 training-role amendment → a separate owner decision after naics-embedder's spec (reset prompt, Leave alone)
@@ -235,8 +235,10 @@ respectively, on 2026-11-30.
 
 > Stage 15 reopened on 2026-12-01. The owner adopted decision D2 in plan 22 and
 > reopened Task 5 on `feat/stage-15-bea-io`. The [Stage 15 finding](naics-evaluation-data-stage-15-findings.md)
-> records the November 23 stop and the passing December 1 preflight. The stage exit still
-> requires its verified first bundle. O9 and O10 remain uncovered pending that build.
+> records the November 23 stop and the passing December 1 preflight.
+
+> Stage 15: COMPLETE (2026-12-01) — implemented by plan 22 (specs/plans/completed/22-bea-input-output-tables.md). Its Handoff section names what O19 and the resume after Stage 15 consume.
+> Next: resume the roadmap.
 
 - [x] Stage 16: Evaluation-protocol section for ITA co-ownership and the 2023 area mix
       Objective: The evaluation protocol gets a section for ITA co-ownership and the 2023 ITA area mix, framed like Section 1.
@@ -433,7 +435,7 @@ as Stage 21 (owner, 2026-11-22). O18 left it as Stage 23 (owner, 2026-11-23). Th
 ## Ranked list — Track D
 
 O19 left the list as a deferred item at the resume after the Stage 15 stop (owner,
-2026-11-24). The list is empty. Stage 15 stays open and stopped.
+2026-11-24). The list is empty. The verified Stage 15 bundle meets the condition for revisiting O19.
 
 ## Ranked list — Track F
 

@@ -866,7 +866,7 @@ prices. For each buying industry, supply-chain dependency (O9) measures the shar
 intermediate inputs that comes from each commodity. For each commodity, look-alike
 prospecting (O10) measures the share of its intermediate use that goes to each buying
 industry. Both use the same table and BEA's published intermediate totals.
-[BEA input-output tables spec](specs/bea-input-output-tables.md)
+[BEA input-output tables spec](specs/completed/bea-input-output-tables.md)
 
 Run the commands with `uv run python -m embedding_data.bea_io_tables`. Each requires an
 explicit `--data-dir`.

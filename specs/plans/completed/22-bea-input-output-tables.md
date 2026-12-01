@@ -1,5 +1,7 @@
 # BEA Input–Output Tables Implementation Plan
 
+**Status: COMPLETE (2026-12-01)** — executed via subagent-driven-development. No new deferrals.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build one verified bundle of directed BEA commodity → industry shares (O9 input
@@ -16,7 +18,7 @@ directory by rename.
 **Tech Stack:** Python 3.14, Polars, fastexcel (already a dependency), Typer, httpx
 (acquisition only), pytest, uv.
 
-**Spec:** `specs/bea-input-output-tables.md` (owner-approved 2026-11-23; merged as
+**Spec:** `specs/completed/bea-input-output-tables.md` (owner-approved 2026-11-23; merged as
 `623a294`, unchanged on `main` at `e49d4dc`).
 
 Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 15 — on plan completion, tick the stage and re-validate later stages against what shipped.
@@ -191,7 +193,7 @@ subagent cannot ask the owner for a go-ahead.
   November 23 manifested originals and the pinned Stage 4 run. The four rules below
   supersede the original Tasks 3–5 instructions wherever they differ and govern the
   target report, fixtures and independent reconciliation in Tasks 8, 11 and 12.
-  [Measured basis](../findings/stage-15-bea-feasibility/validation_report.md)
+  [Measured basis](../../findings/stage-15-bea-feasibility/validation_report.md)
 
   1. In the registered concordance, group consecutive detail rows with identical
      classification through the detail title (A–H) and distinct published NAICS
@@ -216,6 +218,15 @@ subagent cannot ask the owner for a go-ahead.
 
   The amendment changes only Stage 15’s own reader, preflight, tests and layout.
   Later snapshots must report their own counts.
+
+- **D3** (owner, 2026-12-01): “Fix the verifier to compare replayed table and report
+  contents while still checking the published file checksums. Preserve the existing
+  bundle and continue with Stage 15.” Applied in: Task 13 Step 4 (spec amendment).
+  Authenticate the published inventory and compare all replayed table values in
+  row order. Rebuild the report with the size and SHA-256 of the authenticated
+  published Parquets, then compare its full contents. Accept the one reviewed
+  verifier file replacement for the legacy software record and match every other
+  recorded dependency, runtime and source file.
 
 ## Settled Defaults (for owner review)
 
@@ -318,7 +329,7 @@ subagent cannot ask the owner for a go-ahead.
 | `README.md` | 10 | Command contract section |
 | `specs/naics-evaluation-data-stage-15-findings.md` | 5, 13, 14 | Preflight, run and handoff |
 | `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md` | 14 | Source spec amendment |
-| `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`, `specs/history.md`, `specs/bea-input-output-tables.md` | 14 | Completion records, spec retirement |
+| `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`, `specs/history.md`, `specs/completed/bea-input-output-tables.md` | 14 | Completion records, spec retirement |
 
 ---
 
@@ -389,7 +400,7 @@ subagent cannot ask the owner for a go-ahead.
   other state raises `ValueError` (`'raw file is not recorded'`,
   `'missing or extra raw file'`, `'raw file changed'`).
 
-- [ ] **Step 1: Find the URLs and read E3 (controller, Owner Checkpoints 2 and 3)**
+- [x] **Step 1: Find the URLs and read E3 (controller, Owner Checkpoints 2 and 3)**
 
 Make a new empty scratch directory with `mktemp -d /private/tmp/stage15-bea-pages.XXXXXX`.
 Ask the owner's go-ahead, with the URL, before each request below. Save nothing under the
@@ -415,7 +426,7 @@ that the owner's browser saves. Fetch no body. Read no ZIP listing: E1 names the
 Task 5. Record all facts in the Task 1 commit message body. Task 5 copies them to the
 findings file. Delete the scratch directory.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 SNAPSHOT = date(2026, 11, 24)
@@ -480,19 +491,19 @@ Add one test for the fixture writer: `test_write_workbook_round_trips_through_fa
 A two-sheet workbook with a string, an int, a negative float and a cell in column `AB`
 reads back through the Global Constraints pattern as `('x', '12', '-0.5', ...)`.
 
-- [ ] **Step 3: Run the tests and see them fail**
+- [x] **Step 3: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_raw.py tests/test_bea_io_cli.py -q`
 Expected: FAIL, `ModuleNotFoundError: No module named 'embedding_data.bea_io_raw'`.
 
-- [ ] **Step 4: Implement `bea_io_raw`, the two commands and the fixture writers**
+- [x] **Step 4: Implement `bea_io_raw`, the two commands and the fixture writers**
 
-- [ ] **Step 5: Run the tests and see them pass**
+- [x] **Step 5: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_raw.py tests/test_bea_io_cli.py -q`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Files: the two modules, `tests/bea_fixtures.py` and both tests. Message:
 `feat: acquire and import BEA input-output files`, with the Step 1 facts in the body.
@@ -535,7 +546,7 @@ CODES_SCHEMA_VERSION`, and `inputs.json` has `run_id == codes_run`; each of the 
 `report['tables'][name]`; every 2017→2022 `link_type` is one of the four strings; every
 `target_code` of the crosswalk is the code of a `nodes_2022` ID. No other file is read.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 @pytest.fixture(scope='module')
@@ -566,19 +577,19 @@ def test_select_codes_refuses(codes, tmp_path, mutation): ...   # ValueError, on
 def test_verify_detects_a_later_change(codes, tmp_path): ...
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_selection.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `bea_io_selection`**
+- [x] **Step 3: Implement `bea_io_selection`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_selection.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: select the pinned Stage 4 NAICS tables for BEA`.
 
@@ -694,7 +705,7 @@ Each failure raises `ValueError`.
   unless `''` is in `no_member`. Each other cell splits by Settled Default 16. A token
   that is not a valid form goes to `unknown_tokens`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/test_bea_io_layout.py`: `test_layout_json_round_trip`,
 `test_parse_layout_refuses` (parametrized over every check above),
@@ -737,19 +748,21 @@ def test_line_gaps_use_exact_decimals_and_nonzero_cell_counts(tmp_path):
     # a row of 1 + 1 with total 4: gap == '2', bound 1.5, within_bound False
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_layout.py tests/test_bea_io_reader.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `bea_io_layout`, `bea_io_reader` and the fixture helpers**
+- [x] **Step 3: Implement `bea_io_layout`, `bea_io_reader` and the fixture helpers**
 
-- [ ] **Step 4: Run the tests and see them pass**
+> Deviation: Pair the string pass with a typed numeric pass to preserve stored precision. The shape check binds numeric values to the registered text coordinates.
+
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_layout.py tests/test_bea_io_reader.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: add the BEA layout model and workbook readers`.
 
@@ -800,7 +813,7 @@ absent from the concordance, and concordance codes absent from the Use table.
 NAICS edition and the table's existence are document checks the controller reads from
 the output.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/test_preflight_bea.py` imports synthetic workbooks with `bea_io_raw.import_file`
 (today patched) and uses `tri_fixtures.seed_codes_bundle`. It loads the script by path
@@ -823,19 +836,19 @@ def test_measure_asks_above_five_percent_and_exits_0(...): ...
 def test_preflight_refuses_an_unrecorded_file(...): ...   # exit 2
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_preflight_bea.py -q`
 Expected: FAIL, the script does not exist.
 
-- [ ] **Step 3: Implement `scripts/preflight_bea.py`**
+- [x] **Step 3: Implement `scripts/preflight_bea.py`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_preflight_bea.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: add the BEA preflight checks`.
 
@@ -962,7 +975,7 @@ The writer sorts by `TARGET_KEY_COLUMNS`, refuses an occupied destination, sinks
 and revalidates, checks the sort and the row count, and returns Settled Default 20's
 record.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_null_counts_need_both_flags(): ...      # each flag alone: ValueError; both: ok
@@ -987,19 +1000,19 @@ def test_writer_refuses_an_occupied_destination(tmp_path): ...
 
 `outcome` returns `None` or the `ValueError` message.
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_published_target_contract.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `published_target_contract`**
+- [x] **Step 3: Implement `published_target_contract`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_published_target_contract.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: add the targets-published-v1 contract`.
 
@@ -1036,7 +1049,9 @@ crosswalk flag for each link type `1:m`, `m:1`, `m:m` met. `validate_code_table`
 the exact schema, unique codes, sorted unique lists and flags, and both unit strings
 present exactly when the role is.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
+
+> Deviation: The unknown-short-code test uses `9999`, because `3399` is present in the fixture.
 
 Use the real Stage 4 fixture bundle (`seed_codes_bundle`, module scope) and small typed
 scans. Pick the 2017 codes for the link-type cases from its `crosswalk` in the test setup,
@@ -1058,19 +1073,19 @@ def test_unofficial_or_unknown_code_fails(...): ...   # '999999' and '3399' not 
 def test_2017_code_without_crosswalk_row_is_flagged_unmapped(...): ...
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_code_table.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `bea_io_code_table`**
+- [x] **Step 3: Implement `bea_io_code_table`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_code_table.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: build the BEA code table with NAICS candidate sets`.
 
@@ -1110,7 +1125,7 @@ diagonal cells; cells and value whose commodity or industry has no NAICS member;
 largest gap and the line counts by `ceil(|gap|)`; Settled Default 18's distributions.
 Keep the D2 original-bound review lines and both zero-form counts in the target report.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_both_shares_use_their_published_totals(): ...
@@ -1131,19 +1146,19 @@ def test_gap_above_the_bound_fails_and_inside_it_passes(): ...
 def test_report_distributions_use_nearest_rank(): ...
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_targets.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `bea_io_targets`**
+- [x] **Step 3: Implement `bea_io_targets`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_targets.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: derive BEA input and customer shares with published totals`.
 
@@ -1196,11 +1211,12 @@ refuse an occupied final name, and rename. `finally`: remove only this run's sta
 **Verify order:** a `.part` name fails; pin syntax; the SHA-256 of `outputs.json`; the
 exact file set; `verify_inventory`; strict canonical JSON (as `tri_bundle._read_json`);
 run ID and contracts; recorded layout equals the supplied layout; recorded software
-equals `freeze_software()`; `target_io.verify_raw` on the citations. Recompute in a
+matches `freeze_software()` under D3; `target_io.verify_raw` on the citations. Recompute in a
 `tempfile.TemporaryDirectory()` from the recorded codes run, pin and snapshot. Compare each
-table in order, then the report, then `inputs.json` with the recorded `execution`.
+table in order, then the report using the authenticated published file records, then
+`inputs.json` with the recorded `execution`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Module fixture: `seed_codes_bundle`, then a small synthetic Use workbook and concordance in
 the production layout (`bea_fixtures.use_sheet` with `load_layout().use`), imported for
@@ -1226,22 +1242,22 @@ def test_software_files_cover_the_bundle_import_closure():
     assert {module_file(m) for m in loaded} <= set(bea_io_bundle.SOFTWARE_FILES)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_bundle.py -q`
 Expected: FAIL, `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implement `bea_io_bundle`**
+- [x] **Step 3: Implement `bea_io_bundle`**
 
 Get the closure with `uv run --locked python -c "import sys, embedding_data.bea_io_bundle, embedding_data.bea_io_tables; print(sorted(m for m in sys.modules if m.startswith('embedding_data')))"`.
 Write `SOFTWARE_FILES` as a sorted literal of those files plus the three named ones.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_bundle.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `feat: build, verify and compare BEA input-output bundles`.
 
@@ -1263,7 +1279,7 @@ Message: `feat: build, verify and compare BEA input-output bundles`.
   `tri_parent_links.py:107-120` does. `--snapshot` is parsed with `date.fromisoformat`. A
   bad date fails with `validation`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_help_lists_exactly_five_commands(cli_runner): ...
@@ -1287,22 +1303,22 @@ def test_software_files_equal_the_command_import_closure():
         'src/embedding_data/bea_io_layout.json', 'pyproject.toml', 'uv.lock'}
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_cli.py -q`
 Expected: FAIL, no `build` command.
 
-- [ ] **Step 3: Add the three commands**
+- [x] **Step 3: Add the three commands**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_cli.py tests/test_bea_io_bundle.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Write the README section**
+- [x] **Step 5: Write the README section**
 
 Heading `## BEA input-output tables (roadmap Stage 15)`. Contents:
-1. What O9 and O10 measure, and a link to `specs/bea-input-output-tables.md`.
+1. What O9 and O10 measure, and a link to `specs/completed/bea-input-output-tables.md`.
 2. The command table from the spec's "Module and commands".
 3. The offline rule, the failure line, and that only `acquire` uses the network.
 4. The production commands with `RUN_ID`, `RUN_PIN` and `DATE` placeholders, the codes
@@ -1312,7 +1328,7 @@ Heading `## BEA input-output tables (roadmap Stage 15)`. Contents:
 6. The R8.4 exclusion and the non-headline status.
 7. That selected run pins wait for the owner's decision on hardening.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Message: `feat: add BEA build, verify and compare commands`.
 
@@ -1351,7 +1367,7 @@ Exercise D2 with consecutive detail rows, an explicit zero beside a blank and th
 title-only total columns. Derive any synthetic padding industries from the registered
 first trailing-column position. Keep the nonzero flows small enough to check by hand.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_v12_chain_is_offline_verified_and_replay_equal(tmp_path, monkeypatch, cli_runner):
@@ -1369,20 +1385,20 @@ def test_v12_fixture_holds_every_required_case(tmp_path, monkeypatch, cli_runner
     # the largest gap is above 0 and inside the bound
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_bea_io_v12.py -q`
 Expected: FAIL, `ImportError: cannot import name 'run_bea_v12'`.
 
-- [ ] **Step 3: Implement `v12_files` and `run_bea_v12`**
+- [x] **Step 3: Implement `v12_files` and `run_bea_v12`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_bea_io_v12.py -q`
 Expected: all pass. If one test takes 60 s or more, report it to the owner: marking it
 `slow` means editing `tests/conftest.py`, which this plan does not do.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Message: `test: add the BEA V12 raw-to-replay fixture chain`.
 
@@ -1415,7 +1431,7 @@ Settled Default 13), and the report counts. It compares them exactly with the bu
 Apply D2 independently to the XML cell forms and grouped rows. Compare the two derived
 total-column identifiers, all their nonblank amounts and all original-bound review lines.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_reconciler_layout_equals_the_committed_layout():
@@ -1432,27 +1448,29 @@ def test_reconciler_detects_a_changed_share(tmp_path, monkeypatch, cli_runner): 
 def test_reconciler_refuses_a_wrong_pin(tmp_path, monkeypatch, cli_runner): ...   # exit 2
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `uv run --locked pytest tests/test_reconcile_bea_io_tables.py -q`
 Expected: FAIL, the script does not exist.
 
-- [ ] **Step 3: Implement the script from the spec's text**
+- [x] **Step 3: Implement the script from the spec's text**
 
 Write it from the spec's sections, not from the build modules.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `uv run --locked pytest tests/test_reconcile_bea_io_tables.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Full suite**
+- [x] **Step 5: Full suite**
+
+> Deviation: The Behave and full coverage check ran in an isolated checkout of the exact committed candidate tree. It passed 11,585 tests. The normal push hook tests the final repair as well.
 
 Run the Stage 9 `pgrep` check, then `uv run --locked behave` and
 `uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files`.
 Expected: every scenario and test passes (the `network` canary is deselected).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Message: `feat: add the independent BEA input-output reconciler`.
 
@@ -1462,19 +1480,21 @@ Message: `feat: add the independent BEA input-output reconciler`.
 
 **Files:** none changed. Results go to the findings file in Task 14.
 
-- [ ] **Step 1: Clean execution state**
+- [x] **Step 1: Clean execution state**
 
 The worktree holds every task's commit and `git status --porcelain` prints nothing, so
 `execution.dirty` is false. Use `uv run --locked` from this worktree's own `.venv` for
 every command in this task, with no overlay, and change nothing in the venv between
 Steps 3 and 5.
 
-- [ ] **Step 2: Go-ahead (Owner Checkpoint 6, host rule)**
+- [x] **Step 2: Go-ahead (Owner Checkpoint 6, host rule)**
 
 Choose a fresh run ID `stage15_bea_io_<YYYYMMDD>_r1` and confirm that neither it nor
 `<id>.part` exists under `data/derived/bea/input-output/`.
 
-- [ ] **Step 3: Build**
+- [x] **Step 3: Build**
+
+> Deviation: The timer reported the 4.93-second wall time and macOS denied the build's peak-memory reading. The findings report peak memory from the successful verification separately.
 
 ```bash
 /usr/bin/time -l uv run --offline --locked python -m embedding_data.bea_io_tables build RUN_ID --codes-run stage4_v11_20261013_r2 --codes-outputs-sha256 15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a --snapshot DATE --data-dir /Users/lowell/Projects/embedding-data/data
@@ -1484,7 +1504,9 @@ Expected: one JSON line with `outputs_sha256`. Record the wall time, the maximum
 set size and the bundle size (`du -sk`). Save `pgrep -fl 'embedding_data|embedding-data'`
 right after, so the findings can say whether the host was idle.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
+
+> Deviation: The first verification stopped on Parquet row-group variability. After decision D3 its repaired replay passed the existing bundle with the same detached pin. That read-only replay used the exact reviewed verifier bytes while the normal repair commit checks ran.
 
 ```bash
 uv run --offline --locked python -m embedding_data.bea_io_tables verify RUN_ID --outputs-sha256 RUN_PIN --data-dir /Users/lowell/Projects/embedding-data/data
@@ -1492,7 +1514,7 @@ uv run --offline --locked python -m embedding_data.bea_io_tables verify RUN_ID -
 
 Expected: exit 0 and one JSON line.
 
-- [ ] **Step 5: Reconcile**
+- [x] **Step 5: Reconcile**
 
 ```bash
 uv run --offline --locked python scripts/reconcile_bea_io_tables.py --data-dir /Users/lowell/Projects/embedding-data/data --run RUN_ID --outputs-sha256 RUN_PIN
@@ -1500,7 +1522,7 @@ uv run --offline --locked python scripts/reconcile_bea_io_tables.py --data-dir /
 
 Expected: exit 0, with every comparison true.
 
-- [ ] **Step 6: Preservation**
+- [x] **Step 6: Preservation**
 
 1. The first `N` bytes of the current `data/raw/manifest.jsonl` hash to the Task 5
    baseline, where `N` is its recorded byte length. The lines after them include the two
@@ -1512,7 +1534,9 @@ Expected: exit 0, with every comparison true.
    `outputs.json`, and that file's SHA-256 is
    `15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a`.
 
-- [ ] **Step 7: On any failure**
+- [x] **Step 7: On any failure**
+
+> The first verification invoked this stop. The owner approved isolated diagnosis, then decision D3 authorized the repair and resumed acceptance of the original bundle.
 
 Stop. Change no code. Report the failing step to the owner. Any cleanup of a failed run's
 staging needs its own go-ahead.
@@ -1528,7 +1552,7 @@ staging needs its own go-ahead.
 - Modify at completion: `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`,
   `specs/history.md`; move this plan and the spec to their `completed/` folders
 
-- [ ] **Step 1: Finish the findings file (one screen)**
+- [x] **Step 1: Finish the findings file (one screen)**
 
 Add these sections:
 1. The run ID, the detached pin, the snapshot date, and the wall time, maximum RSS and
@@ -1543,7 +1567,7 @@ Add these sections:
 
 Fixture results are not benchmarks.
 
-- [ ] **Step 2: Amend `specs/embedding-evaluation-data-spec.md`**
+- [x] **Step 2: Amend `specs/embedding-evaluation-data-spec.md`**
 
 Item 5, R7.5. Replace:
 
@@ -1588,7 +1612,7 @@ R8.3 sentence (only because E2 passed in Task 5). Append to the R8.3 paragraph, 
 - BEA statement: ` BEA input–output tables are public under BEA's own statement. Tables derived from them may contain every published cell. They cite BEA.`
 - 17 U.S.C. § 105: ` BEA input–output tables are public as U.S. government works (17 U.S.C. § 105), and no BEA statement restricts their reuse. Tables derived from them may contain every published cell. They cite BEA.`
 
-- [ ] **Step 3: Amend `CLAUDE.md`**
+- [x] **Step 3: Amend `CLAUDE.md`**
 
 Replace
 ``and USAspending vendor links (roadmap Stage 14, `python -m embedding_data.usaspending_vendor_links`).``
@@ -1603,11 +1627,11 @@ findings file for the run, the non-headline status, no `size_gate_pending`, and 
 exclusion. Name no run ID, pin, snapshot or commit: run pins wait for the owner's
 decision on hardening (spec "Out of scope" and "Left to the builder").
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 Message: `docs(specs): record the Stage 15 BEA findings and source spec amendment`.
 
-- [ ] **Step 5: Plan Completion Protocol**
+- [x] **Step 5: Plan Completion Protocol**
 
 Run the writing-plans Plan Completion Protocol, including step 3a. The
 `## Handoff to later stages` section gives:
@@ -1619,6 +1643,26 @@ Run the writing-plans Plan Completion Protocol, including step 3a. The
 
 Retire the spec to `specs/completed/` and re-point moved links.
 
-- [ ] **Step 6: Integrate**
+- [x] **Step 6: Integrate**
 
 Run the Stage 9 `pgrep` check, then open the PR and follow the owner's PR-lifecycle rule.
+
+## Handoff to later stages
+
+- **The roadmap resume after Stage 15** has one verified bundle under
+  `data/derived/bea/input-output/stage15_bea_io_20261201_r1/`. Its detached
+  SHA-256 is `e2e439206066f77b5591ee2ba6c7413ffa731c3f351813daba34a135ff44c377`
+  and its raw snapshot is `2026-11-23`. A later hardening stage can use those
+  inputs and the accepted [Stage 15 findings](../../naics-evaluation-data-stage-15-findings.md).
+  Decision D3 keeps the first bundle and its original pin usable with the reviewed
+  verifier. The separate `compare-runs` command still compares the full reports
+  and software records. A different Parquet row-group boundary can change the
+  report's byte records even when all replayed values match.
+- **O19, the BEA protocol section**, consumes `report.json` for the input and
+  customer share distributions and code-table flag counts, and
+  `bea_io_totals.parquet` for the published denominators and totals. Use the
+  bundle universe and limits in the [Stage 15 findings](../../naics-evaluation-data-stage-15-findings.md#for-the-resume-and-o19)
+  and [stage spec](../../completed/bea-input-output-tables.md).
+  O9 and O10 use one non-headline evidence family. R8.4 excludes it from
+  training, curriculum, hard-negative mining, and model selection. Protocol VL6
+  still calls BEA tables “not built”. O19 carries that wording update.

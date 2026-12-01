@@ -1,12 +1,15 @@
 # BEA input–output tables
 
+**Status: COMPLETE (2026-12-01)** — implemented by [plan 22](../plans/completed/22-bea-input-output-tables.md).
+The [Stage 15 findings](../naics-evaluation-data-stage-15-findings.md) record the verified bundle.
+
 > Next step: writing-plans in a fresh session against this file. Do not fetch
 > any BEA file, and do not build, before the plan exists and the owner gives
 > the go-ahead for each write.
 
 Status: the owner approved this committed spec on 2026-11-23 ("Approve the
 spec"), including every call marked "My call". Stage 15 design session of
-[the roadmap](naics-evaluation-data-roadmap.md), 2026-11-23. The owner made the
+[the roadmap](../naics-evaluation-data-roadmap.md), 2026-11-23. The owner made the
 four decisions below in this session. Calls marked "My call" were made while
 writing this file. A builder check by a separate reviewer raised six questions
 on 2026-11-23. One became owner decision 4. The other five are answered in
@@ -16,7 +19,7 @@ public HTML pages read on 2026-11-23, or are marked *unverified*.
 ## Scope and governing contracts
 
 Stage 15 builds Source 1 of
-[the evidence-sources spec](uncovered-uses-evidence-sources.md) (the Stage 2
+[the evidence-sources spec](../uncovered-uses-evidence-sources.md) (the Stage 2
 spec) once on real data and verifies it. It serves two uses from one evidence
 family, read from one BEA table in two directions:
 
@@ -26,9 +29,9 @@ family, read from one BEA table in two directions:
   intermediate use that goes to each buying industry.
 
 The Stage 2 spec's "Rules for every new family" govern this stage. R5, R7.1,
-R7.4, R8 and R9 of [the source spec](embedding-evaluation-data-spec.md) govern
+R7.4, R8 and R9 of [the source spec](../embedding-evaluation-data-spec.md) govern
 codes, outputs, provenance, disclosure, leakage and offline operation. The TRI
-spec ([completed](completed/tri-parent-links.md)) is the model for the bundle,
+spec ([completed](tri-parent-links.md)) is the model for the bundle,
 the commands, the preflight and the acceptance steps.
 
 ### Owner decisions (2026-11-23)
@@ -245,7 +248,7 @@ build.
 ### Reading
 
 - The owner reopened Task 5 on December 1, 2026. Decision D2 in
-  [plan 22](plans/22-bea-input-output-tables.md) records the measured concordance
+  [plan 22](../plans/completed/22-bea-input-output-tables.md) records the measured concordance
   groups, two trailing totals, zero forms and rounding checks.
 - Sheets are read with `fastexcel` through Polars. Every cell is read as a
   string first. Codes stay strings (R9.1).
@@ -522,6 +525,13 @@ findings file records its detached checksum.
   candidates.
 - The distributions of `input_share` and `customer_share`, for O19.
 
+Under [plan 22 decision D3](../plans/completed/22-bea-input-output-tables.md#decisions),
+`verify` authenticates the published files from the detached inventory, compares
+the replayed schema, row order and values, and compares the complete report using
+the authenticated published size and SHA-256 for each Parquet. The reviewed
+verifier replacement can replay the pre-repair bundle with its original pin.
+Every other software record must match.
+
 ### Run boundary and failure
 
 - `build` stages into an exclusive `<RUN_ID>.part` and renames only after every
@@ -624,7 +634,7 @@ No replay build runs in this stage.
 ## Source spec amendment
 
 The plan applies this amendment to
-[the source spec](embedding-evaluation-data-spec.md) and `CLAUDE.md` when the
+[the source spec](../embedding-evaluation-data-spec.md) and `CLAUDE.md` when the
 stage ships. It follows the Stage 2 spec's amendment list. Items 1, 2, 4 and 7,
 and the wording change in item 3, are already applied. Stage 15 adds item 5 and
 its own rows.
@@ -683,5 +693,5 @@ Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 15 — on plan completion
     the R8.4 exclusion from training and model selection.
 
 After the owner approves this committed spec, use a fresh session with
-writing-plans against `specs/bea-input-output-tables.md`. This conversation is
+writing-plans against `specs/completed/bea-input-output-tables.md`. This conversation is
 not a dependency.

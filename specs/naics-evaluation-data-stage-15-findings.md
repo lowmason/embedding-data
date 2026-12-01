@@ -1,11 +1,12 @@
 # NAICS evaluation data — Stage 15 findings: BEA input-output tables
 
 Task 5 passed on December 1, 2026, after the owner adopted decision D2 in
-[plan 22](plans/22-bea-input-output-tables.md). The accepted bundle below supplies partial,
+[plan 22](plans/completed/22-bea-input-output-tables.md). The accepted bundle below supplies partial,
 non-headline evidence for O9 and O10.
 
 Stage 15 of `specs/naics-evaluation-data-roadmap.md` builds O9 and O10 from
-`specs/bea-input-output-tables.md` under `specs/plans/22-bea-input-output-tables.md`.
+`specs/completed/bea-input-output-tables.md` under
+`specs/plans/completed/22-bea-input-output-tables.md`.
 
 ## First verified bundle
 
