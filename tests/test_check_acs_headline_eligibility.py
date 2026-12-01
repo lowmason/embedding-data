@@ -17,7 +17,14 @@ from test_measure_acs_headline_eligibility import (
     SELECTED_IDS,
     SENSITIVITY_STAFFING,
 )
-from test_measure_acs_headline_minimum_count import OBSERVED, RUN_ID, SHARE, TOTAL, FixtureRows
+from test_measure_acs_headline_minimum_count import (
+    OBSERVED,
+    OUTPUTS,
+    RUN_ID,
+    SHARE,
+    TOTAL,
+    FixtureRows,
+)
 
 from embedding_data.acs_target_contract import PRODUCTS
 
@@ -241,7 +248,7 @@ def test_invalid_selected_cells(checker, tmp_path, capsys, field, bad_value):
 
 
 @pytest.mark.parametrize(('change', 'reason'), [
-    ('duplicate_pass', 'histogram_totals'), ('missing_target', 'target_rows'),
+    ('duplicate_pass', 'duplicate_target'), ('missing_target', 'target_rows'),
 ])
 def test_native_target_counts(checker, tmp_path, capsys, change, reason):
     rows = FixtureRows()
@@ -311,3 +318,34 @@ def test_reference_applies_to_matched_bundle(checker, sample, tmp_path, monkeypa
     captured = capsys.readouterr()
     assert captured.out == ''
     assert captured.err == 'ACS headline eligibility mismatch (published_reference)\n'
+
+
+@pytest.mark.parametrize(('first_se', 'second_se'), [
+    (0.4, 0.4), (0.1, 0.4), (0.4, 0.1),
+])
+def test_duplicate_typed_alternative_across_batches(
+    checker, tmp_path, monkeypatch, capsys, first_se, second_se,
+):
+    rows = FixtureRows()
+    rows.add_cell(OBSERVED_STAFFING, SHARE, 2, unit_a='fixture_repeat', se=first_se)
+    rows.add_cell(OBSERVED_STAFFING, SHARE, 7, unit_a='fixture_other')
+    rows.add_cell(OBSERVED_STAFFING, SHARE, 2, unit_a='fixture_repeat', se=second_se)
+    original = tmp_path / 'original'
+    _, original_pin = rows.publish(original)
+    receipt = measure(original, original_pin)
+
+    first, _, second = rows.targets['observed']
+    second.update(unit_b_type=first['unit_b_type'], unit_b=first['unit_b'])
+    altered = tmp_path / 'altered'
+    directory, pin = rows.publish(altered)
+    inventory = json.loads((directory / OUTPUTS).read_text())
+    receipt['inputs'].update(
+        outputs_sha256=pin,
+        files={name: {'size': record['size'], 'sha256': record['sha256']}
+               for name, record in inventory.items()},
+    )
+    monkeypatch.setattr(checker, 'BATCH_SIZE', 1)
+    assert checker.main(argv(altered, pin, write_receipt(altered, receipt))) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ''
+    assert captured.err == 'ACS headline eligibility refused (duplicate_target)\n'

@@ -4,7 +4,7 @@ import argparse
 import json
 import math
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -106,24 +106,36 @@ type Endpoint = tuple[str, str]
 
 
 @dataclass
+class GroupAlternatives:
+    published: set[Endpoint] = field(default_factory=set)
+    qualifying: set[Endpoint] = field(default_factory=set)
+
+
+@dataclass
 class TargetCounts:
-    alternatives: dict[Endpoint, set[Endpoint]] = field(default_factory=dict)
+    alternatives: defaultdict[Endpoint, GroupAlternatives] = field(
+        default_factory=lambda: defaultdict(GroupAlternatives),
+    )
     precision: Counter[str] = field(default_factory=Counter)
     support: int = 0
     retained_support: int = 0
 
     def add(self, cell: dict) -> None:
         group = (cell['unit_a_type'], cell['unit_a'])
-        alternatives = self.alternatives.setdefault(group, set())
+        alternatives = self.alternatives[group]
+        alternative = (cell['unit_b_type'], cell['unit_b'])
+        if alternative in alternatives.published:
+            raise Refused('duplicate_target')
+        alternatives.published.add(alternative)
         outcome = _classify(cell)
         self.precision[outcome] += 1
         self.support += cell['n_unweighted']
         if outcome == 'precision_passes':
-            alternatives.add((cell['unit_b_type'], cell['unit_b']))
+            alternatives.qualifying.add(alternative)
             self.retained_support += cell['n_unweighted']
 
     def summarize(self, product: Product) -> dict:
-        sizes = [len(choices) for choices in self.alternatives.values()]
+        sizes = [len(choices.qualifying) for choices in self.alternatives.values()]
         frequencies = Counter(sizes)
         histogram = [frequencies[k] for k in range(max(frequencies, default=0) + 1)]
         groups = len(sizes)
