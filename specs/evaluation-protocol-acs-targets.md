@@ -113,11 +113,10 @@ ordering needs the same numbered replicates for both cells from authenticated
 `replicate_estimates.parquet`. Classification and allocation uncertainty
 need separate evidence. [Denominator definitions](acs-targets.md#family-definitions-and-measures) · [r5 member schema](acs-targets.md#outputs-identities-and-publication)
 
-**Assigned method homes.** The staffing relatedness spec in
-labor-market-embeddings will own the staffing split and score. An independent
-workplace area-mix spec in the same repository will own the split and score
-for both workplace panels. Both are prospective and need owner-named admitting
-commits. Each consumer needs a compatible prediction mapping
+**Assigned method homes.** The [staffing relatedness spec](staffing-relatedness.md)
+in embedding-data owns the staffing split and score. The independent workplace
+area-mix spec in labor-market-embeddings owns the split and score for both workplace
+panels. Each needs an owner-named admitting commit and a compatible prediction mapping
 that respects the separate industry, occupation and geography embedding
 spaces. Direct cross-domain vector similarity would conflict with that
 contract. The existing NAICS relatedness spec leaves staffing unassigned
@@ -199,12 +198,14 @@ O21 for concurrent edits and reconcile numbering and cross-references.
 ## Owner review and decision homes
 
 The owner selected all four recommendations in interactive review on 2026-12-01.
+Later that day, the owner moved the staffing consumer and its implementation
+planning to embedding-data.
 
 | Decision | Owner ruling | Home for the eventual rule |
 | --- | --- | --- |
 | Comparisons | Carry forward four comparisons. Compare two retained alternatives for observed staffing, observed workplace industry and observed workplace occupation. Compare retained civilian-employed commuting forward shares by cell agreement. Defer flow destination ranking. | Family entries in `specs/evaluation-protocol.md`. If the owner later asks to measure a gap, record the result in a dated finding linked there. |
 | Panel roles | The four comparisons are judge-only under the read conditions above. Use supported-canonical staffing and workplace occupation and restricted migration for aggregate descriptive checks. The other eligible commuting strata remain unassigned. | Family assignments and read conditions in `specs/evaluation-protocol.md`. Any role needing an R8.4 amendment requires a separate owner decision in `specs/embedding-evaluation-data-spec.md`. |
-| Split and scoring ownership | Delegate to three prospective labor-market-embeddings specs. Staffing relatedness owns staffing, independent workplace area mix owns both workplace panels, and geography flow owns commuting. Each judging read waits for an approved consumer and its admitting commit. | `specs/evaluation-protocol.md` owns the assignments, roles and read conditions. Each admitting consumer owns the split and score for its use. |
+| Split and scoring ownership | [Staffing relatedness](staffing-relatedness.md) in embedding-data owns staffing. Independent workplace area mix and geography flow in labor-market-embeddings own the workplace panels and commuting, respectively. Each judging read waits for an approved consumer and its admitting commit. | `specs/evaluation-protocol.md` owns the assignments, roles and read conditions. Each admitting consumer owns the split and score for its use. |
 | Rule 2 layout | Give staffing, commuting and migration peer sections. Give ACS workplace a distinct subsection in Area mix with industry and occupation panel entries. Preserve the ITA conditions and links. | Headings and family entries in `specs/evaluation-protocol.md`. |
 
 The Stage 28 finding remains the home for the eligibility decisions. The roadmap
