@@ -1,18 +1,33 @@
 '''Shared coverage and paired agreement on the sealed, published commuting-flow panel.'''
 
+import json
+import os
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from itertools import groupby
 from operator import itemgetter
+from pathlib import Path
 
 import polars as pl
 
 from .acs_target_contract import STAT_KEY_COLUMNS
 from .acs_target_estimation import REPLICATE_COUNT, replicate_se
-from .geography_flow_evidence import EndpointKey, FlowRefused, PublishedPanel
-from .geography_flow_prediction import FrozenPredictors
+from .geography_flow_evidence import (
+    PRODUCT_ID,
+    REQUIRED_MEMBERS,
+    EndpointKey,
+    EvidenceSelection,
+    FlowRefused,
+    PublishedPanel,
+    authenticate_evidence,
+    read_panel,
+    read_replicates,
+    require_fixture_run,
+)
+from .geography_flow_prediction import FrozenPredictors, PredictionSelection, load_predictors
 
 COUNT_FLOOR = 32
 ORIGIN_FIELDS = ['unit_a_type', 'origin_state_fips', 'origin_area_code', 'origin_puma_vintage']
@@ -301,3 +316,100 @@ def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResu
     elif upper < 0:
         decision = 'reference_better'
     return ScoreResult(*losses_pp, float(100 * se), (lower, upper), decision, reasons)
+
+
+@dataclass(frozen=True)
+class EvaluationResult:
+    status: str
+    reason: str | None
+    coverage: dict | None
+    score: ScoreResult | None
+
+
+def _write_event(stream, event):
+    stream.write(json.dumps(event, allow_nan=False, sort_keys=True) + '\n')
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+def _rules(minimums):
+    return {
+        'measure': 'forward_share', 'policy': 'strict', 'view': 'observed',
+        'universe': 'civilian_employed', 'period': [2023, 2024], 'count_floor': COUNT_FLOOR,
+        'minimums': asdict(minimums), 'size_flag': 'size_gate_pending',
+        'denominator': 'original_published', 'frame': 'complete_2020_domestic_workplace_pumas',
+        'paired_coverage': 'shared_cells_complete_frame_both_models',
+        'reference': 'distance_jobs_gravity', 'candidate': 'reference_plus_directed_bilinear',
+        'loss': 'mean_origin_mean_absolute_share_error', 'scale': 'percentage_points',
+        'contrast': 'reference_minus_candidate', 'replicates': REPLICATE_COUNT,
+        'variance_factor': '4/80', 'interval_multiplier': 1.96, 'margin_pp': 0,
+        'undefined_replicate': 'point_only_inconclusive',
+    }
+
+
+def _log_pin(value):
+    # Only detached digests belong in the audit trail, including on a malformed selection.
+    return value if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{64}', value) else None
+
+
+def _member_digests(files):
+    return {name: record['sha256'] for name, record in files.records.items()}
+
+
+def _evaluate_opening(evidence, prediction, minimums, verified):
+    summary = None
+    try:
+        predictors = load_predictors(prediction)
+        verified['prediction'] = {
+            'package_sha256': prediction.package_sha256,
+            'package_id': predictors.files.manifest['package_id'],
+            'members': _member_digests(predictors.files),
+        }
+        authenticated = authenticate_evidence(evidence)
+        verified['evidence'] = {'outputs_sha256': evidence.outputs_sha256,
+                                'members': _member_digests(authenticated.files)}
+        panel = read_panel(authenticated)
+        coverage = build_coverage(panel, predictors, minimums)
+        summary = coverage.summary
+        replicates = read_replicates(authenticated, require_score_cells(coverage))
+        score = score_panel(coverage, replicates)
+        authenticated.files.recheck()
+        predictors.files.recheck()
+        return EvaluationResult('scored', None, summary, score)
+    except FlowRefused as error:
+        return EvaluationResult('refused', error.reason, summary, None)
+    except (OSError, ValueError, OverflowError, pl.exceptions.PolarsError):
+        # A decoder may discover malformed column pages only when reading the selected rows.
+        return EvaluationResult('refused', 'input_format', summary, None)
+
+
+def evaluate_fixture(evidence: EvidenceSelection, prediction: PredictionSelection, *,
+                     minimums: CoverageMinimums, log_path: Path) -> EvaluationResult:
+    '''Open one trusted synthetic selection and publish an aggregate after its terminal event.'''
+    try:
+        require_fixture_run(evidence.run_id)
+    except FlowRefused as error:
+        return EvaluationResult('refused', error.reason, None, None)
+
+    metadata = {
+        'purpose': 'fixture_software_check', 'spec': 'specs/geography-flow.md',
+        'spec_base': '24a8b250aafe6e5ad9fe5beef3a3befb03d5d1d1', 'product_id': PRODUCT_ID,
+        'run_id': evidence.run_id, 'source_attribution': 'IPUMS USA',
+    }
+    expected = {
+        'outputs_sha256': _log_pin(evidence.outputs_sha256),
+        'package_sha256': _log_pin(prediction.package_sha256),
+        'members': {name: _log_pin(evidence.member_pins[name]) for name in REQUIRED_MEMBERS
+                    if isinstance(evidence.member_pins, Mapping) and name in evidence.member_pins},
+    }
+    try:
+        with log_path.open('x', encoding='utf-8') as stream:
+            _write_event(stream, metadata | {'event': 'start', 'rules': _rules(minimums),
+                                             'expected': expected, 'status': 'started'})
+            verified = {}
+            result = _evaluate_opening(evidence, prediction, minimums, verified)
+            _write_event(stream, metadata | {'event': 'terminal', 'verified': verified,
+                                             **asdict(result)})
+    except (OSError, ValueError):
+        return EvaluationResult('refused', 'opening_log', None, None)
+    return result

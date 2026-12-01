@@ -1,8 +1,10 @@
 '''Shared-coverage checks on synthetic published flows and independent workplace frames.'''
 
+import json
 import math
 import random
-from dataclasses import replace
+from dataclasses import asdict, replace
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -10,8 +12,10 @@ from geography_flow_fixtures import (
     DEFAULT_FLOWS,
     PRODUCT_ID,
     SCORE_FLOWS,
+    repin_evidence,
     repin_predictors,
     write_evidence,
+    write_opening,
     write_predictors,
 )
 
@@ -656,3 +660,208 @@ def test_exact_nonbinary_origin_mean_touches_zero(scoring_panel, swap):
     assert score.se_pp == 2_500 / 384
     assert score.interval_pp == ((-far, 0.) if swap else (0., far))
     assert score.decision == 'inconclusive'
+
+
+def opening_events(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def evaluate(inputs, minimums=flow.CoverageMinimums(2, 3)):
+    evidence, package, path = inputs
+    return flow.evaluate_fixture(evidence, package, minimums=minimums, log_path=path)
+
+
+def test_logged_fixture_opens_in_order(tmp_path, monkeypatch):
+    inputs = write_opening(tmp_path)
+    evidence, package, path = inputs
+    stages = ['load_predictors', 'authenticate_evidence', 'read_panel', 'build_coverage',
+              'read_replicates', 'score_panel']
+    calls = []
+
+    def observed(stage, original):
+        def invoke(*args, **kwargs):
+            assert [event['event'] for event in opening_events(path)] == ['start']
+            calls.append(stage)
+            return original(*args, **kwargs)
+        return invoke
+
+    for stage in stages:
+        monkeypatch.setattr(flow, stage, observed(stage, getattr(flow, stage)))
+    result = evaluate(inputs)
+    assert calls == stages
+    assert result.status == 'scored' and result.reason is None
+    assert result.coverage['stages']['scored'] == counts(2, 3, 152)
+    start, terminal = opening_events(path)
+    assert [start['event'], terminal['event']] == ['start', 'terminal']
+    for event in (start, terminal):
+        assert event['purpose'] == 'fixture_software_check'
+        assert event['run_id'] == evidence.run_id
+        assert event['product_id'] == PRODUCT_ID
+        assert event['spec_base'] == '24a8b250aafe6e5ad9fe5beef3a3befb03d5d1d1'
+    assert start['expected'] == {'outputs_sha256': evidence.outputs_sha256,
+                                 'members': evidence.member_pins,
+                                 'package_sha256': package.package_sha256}
+    assert start['rules']['count_floor'] == 32
+    assert start['rules']['minimums'] == {'min_origins': 2, 'min_cells': 3}
+    assert start['rules']['replicates'] == 80
+    assert start['rules']['interval_multiplier'] == 1.96
+    assert start['rules']['margin_pp'] == 0
+    assert start['rules']['frame'] == 'complete_2020_domestic_workplace_pumas'
+    assert start['rules']['loss'] == 'mean_origin_mean_absolute_share_error'
+    assert terminal['verified']['evidence'] == {'outputs_sha256': evidence.outputs_sha256,
+                                                'members': evidence.member_pins}
+    manifest = json.loads((package.root / 'package.json').read_text())
+    assert terminal['verified']['prediction'] == {
+        'package_id': manifest['package_id'], 'package_sha256': package.package_sha256,
+        'members': {name: entry['sha256'] for name, entry in manifest['files'].items()}}
+    assert terminal['coverage'] == result.coverage
+    assert terminal['score'] == json.loads(json.dumps(asdict(result.score)))
+    assert terminal['status'] == 'scored' and terminal['reason'] is None
+    assert result.score.improvement_pp == pytest.approx(
+        result.score.reference_loss_pp - result.score.candidate_loss_pp)
+    published = json.dumps([start, terminal, asdict(result)], allow_nan=False)
+    for field in ['unit_a', 'unit_b', 'area_code', 'feature_id', 'vector', 'W', 'score_cells',
+                  'scored_destinations_by_origin', 'estimate', 'reference_share',
+                  'candidate_share']:
+        assert json.dumps(field) not in published
+    assert 'geography:2020:' not in published and str(tmp_path) not in published
+
+
+@pytest.mark.parametrize('failure,reason', [
+    ('member', 'member_identity'), ('frame', 'frame_compatibility'),
+    ('minimum', 'coverage_minimum'), ('package', 'detached_pin'), ('schema', 'prediction_receipt'),
+])
+def test_failed_opening_cannot_produce_score(tmp_path, monkeypatch, failure, reason):
+    flows = (*SCORE_FLOWS[:-1], ('02', '05', 31, '1', '4')) if failure == 'frame' else SCORE_FLOWS
+    evidence, package, path = write_opening(tmp_path, flows=flows)
+    if failure == 'member':
+        member = evidence.data_root / 'derived/acs/targets' / evidence.run_id / 'report.json'
+        member.write_text('changed')
+    elif failure == 'package':
+        package = replace(package, package_sha256='0' * 64)
+    elif failure == 'schema':
+        manifest = package.root / 'package.json'
+        wrong_schema = json.loads(manifest.read_text()) | {'schema_version': 'v2'}
+        manifest.write_text(json.dumps(wrong_schema))
+        package = repin_predictors(package)
+    monkeypatch.setattr(flow, 'score_panel', lambda *_: pytest.fail('scored after failed gate'))
+    monkeypatch.setattr(flow, 'read_replicates', lambda *_: pytest.fail('parsed replicate rows'))
+    minimums = flow.CoverageMinimums(3 if failure == 'minimum' else 2, 3)
+    result = evaluate((evidence, package, path), minimums)
+    assert (result.status, result.reason, result.score) == ('refused', reason, None)
+    start, terminal = opening_events(path)
+    assert [start['event'], terminal['event']] == ['start', 'terminal']
+    assert terminal['purpose'] == 'fixture_software_check'
+    assert (terminal['status'], terminal['reason'], terminal['score']) == ('refused', reason, None)
+    assert result.coverage == terminal['coverage']
+    assert (result.coverage is not None) == (failure == 'minimum')
+    if failure == 'minimum':
+        assert result.coverage['passed'] is False
+    assert ('prediction' in terminal['verified']) == (failure not in ('package', 'schema'))
+    assert ('evidence' in terminal['verified']) == (failure in ('frame', 'minimum'))
+
+
+@pytest.mark.parametrize('boundary,reason', [
+    ('production', 'admission_pending'), ('occupied', 'opening_log'),
+])
+def test_opening_boundary_precedes_input_lookup(tmp_path, monkeypatch, boundary, reason):
+    evidence, package, path = write_opening(tmp_path)
+    if boundary == 'production':
+        evidence = replace(evidence, run_id='stage9_acs_targets_20261126_r5')
+    else:
+        path.write_text('previous opening\n')
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail('unexpected filesystem lookup or input authentication')
+
+    with monkeypatch.context() as guard:
+        for method in ('stat', 'lstat'):
+            guard.setattr(Path, method, forbidden)
+        for method in ('load_predictors', 'authenticate_evidence'):
+            guard.setattr(flow, method, forbidden)
+        if boundary == 'production':
+            guard.setattr(Path, 'open', forbidden)
+        result = evaluate((evidence, package, path))
+    assert asdict(result) == dict(status='refused', reason=reason, coverage=None, score=None)
+    if boundary == 'production':
+        assert not path.exists()
+    else:
+        assert path.read_text() == 'previous opening\n'
+
+
+@pytest.mark.parametrize('source', ['evidence', 'prediction'])
+def test_opening_rechecks_verified_inputs_before_publication(tmp_path, monkeypatch, source):
+    inputs = write_opening(tmp_path)
+    evidence, package, path = inputs
+    member = (evidence.data_root / 'derived/acs/targets' / evidence.run_id / 'report.json'
+              if source == 'evidence' else package.root / 'features.parquet')
+    original = flow.score_panel
+
+    def change_after_scoring(*args):
+        score = original(*args)
+        member.write_bytes(b'changed')
+        return score
+
+    monkeypatch.setattr(flow, 'score_panel', change_after_scoring)
+    result = evaluate(inputs)
+    assert (result.status, result.reason, result.score) == ('refused', 'member_identity', None)
+    _, terminal = opening_events(path)
+    assert terminal['reason'] == result.reason and terminal['score'] is None
+
+
+@pytest.mark.parametrize('kind,reason', [('undefined', None), ('duplicate', 'replicate_key')])
+def test_opening_propagates_replicate_outcome(tmp_path, kind, reason):
+    evidence, package, path = write_opening(tmp_path)
+    directory = evidence.data_root / 'derived/acs/targets' / evidence.run_id
+    member = directory / 'replicate_estimates.parquet'
+    rows = pl.read_parquet(member)
+    first = rows.head(1)
+    if kind == 'undefined':
+        first = first.with_columns(estimate=pl.lit(None, pl.Float64),
+                                   reason=pl.lit('zero_denominator'),
+                                   status=pl.lit('zero_denominator'))
+        rows = pl.concat([first, rows.slice(1)])
+    else:
+        rows = pl.concat([rows, first])
+    rows.write_parquet(member)
+    result = evaluate((repin_evidence(evidence), package, path))
+    _, terminal = opening_events(path)
+    assert result.reason == terminal['reason'] == reason
+    if kind == 'undefined':
+        assert result.status == terminal['status'] == 'scored'
+        assert result.score.interval_pp is None and result.score.se_pp is None
+        assert math.isfinite(result.score.improvement_pp)
+        assert result.score.decision == 'inconclusive'
+        assert result.score.undefined_replicate_reasons == {'zero_denominator': 1}
+    else:
+        assert result.status == terminal['status'] == 'refused'
+        assert result.score is terminal['score'] is None
+
+
+def test_opening_logs_a_fixed_input_parse_refusal(tmp_path, monkeypatch):
+    inputs = write_opening(tmp_path)
+
+    def corrupt_page(*_args):
+        raise pl.exceptions.ComputeError('private page decoder diagnostic')
+
+    monkeypatch.setattr(flow, 'read_replicates', corrupt_page)
+    result = evaluate(inputs)
+    assert (result.status, result.reason, result.score) == ('refused', 'input_format', None)
+    _, terminal = opening_events(inputs[-1])
+    assert terminal['reason'] == 'input_format' and terminal['score'] is None
+    assert 'private page' not in inputs[-1].read_text()
+
+
+def test_terminal_log_failure_withholds_score(tmp_path, monkeypatch):
+    inputs = write_opening(tmp_path)
+    original = flow._write_event
+
+    def failing_terminal(stream, event):
+        if event['event'] == 'terminal':
+            raise OSError('disk full')
+        original(stream, event)
+
+    monkeypatch.setattr(flow, '_write_event', failing_terminal)
+    result = evaluate(inputs)
+    assert (result.status, result.reason, result.score) == ('refused', 'opening_log', None)
+    assert [event['event'] for event in opening_events(inputs[-1])] == ['start']

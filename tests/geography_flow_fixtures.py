@@ -203,3 +203,8 @@ SCORE_FLOWS = (
     ('01', '01', 32, '2', '4'), ('01', '04', 31, '2', '4'),
     ('02', '01', 40, '1', '4'), ('02', '02', 80, '2', '4'), ('02', '04', 31, '1', '4'),
 )
+
+
+def write_opening(root: Path, *, flows=SCORE_FLOWS):
+    return (write_evidence(root / 'evidence', flows=flows),
+            write_predictors(root / 'predictors'), root / 'opening.jsonl')
