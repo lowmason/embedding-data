@@ -36,8 +36,9 @@ The rule merges undersized bands upward using common boundaries. An undersized
 final band merges into its predecessor. Exactly 90% qualifies. A common cutoff
 would be the lowest band boundary whose band and all higher bands qualify.
 The script and tests were committed before the first real run. Both runs used
-rule commit `a63f42cab4f7c7b55fa2e5156e38fd695bf555d4`, implementing the design
-approved at `7f2ef85`. [Band rule](cps-headline-minimum-count.md#from-recurrence-to-one-cutoff)
+rule commit `a63f42cab4f7c7b55fa2e5156e38fd695bf555d4`. Design approval is recorded
+at `baf5be1`. Execution started at plan approval commit `7f2ef85`.
+[Band rule](cps-headline-minimum-count.md#from-recurrence-to-one-cutoff)
 
 ## 3. Inputs
 
