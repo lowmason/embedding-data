@@ -260,6 +260,22 @@ def _paired_se(point_contrast, replicate_losses):
     return scale * Fraction(replicate_se(0.0, scaled))
 
 
+def _interval_pp(point, se):
+    if not se:
+        point_pp = float(100 * point)
+        return point_pp, point_pp
+    half_width = Fraction(49, 25) * se
+    # Round center and radius at the same binary64 precision, even for subnormal shares.
+    largest = max(abs(point), half_width)
+    exponent = largest.numerator.bit_length() - largest.denominator.bit_length()
+    unit = Fraction(2) ** exponent
+    center, radius = float(point / unit), float(half_width / unit)
+    pp_per_unit = 100 * unit
+    lower = pp_per_unit * Fraction(center - radius)
+    upper = pp_per_unit * Fraction(center + radius)
+    return float(lower), float(upper)
+
+
 def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResult:
     '''Compare frozen predictions with the published shares on the same fixed panel.
 
@@ -277,12 +293,10 @@ def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResu
         return ScoreResult(*losses_pp, None, None, 'inconclusive', reasons)
 
     se = _paired_se(improvement, replicate_losses)
-    half_width = Fraction(1.96) * se
-    lower, upper = improvement - half_width, improvement + half_width
+    lower, upper = _interval_pp(improvement, se)
     decision = 'inconclusive'
     if lower > 0:
         decision = 'candidate_better'
     elif upper < 0:
         decision = 'reference_better'
-    interval_pp = float(100 * lower), float(100 * upper)
-    return ScoreResult(*losses_pp, float(100 * se), interval_pp, decision, reasons)
+    return ScoreResult(*losses_pp, float(100 * se), (lower, upper), decision, reasons)

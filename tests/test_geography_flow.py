@@ -592,3 +592,24 @@ def test_subnormal_se_is_preserved_in_percentage_points(scoring_panel):
     assert score.se_pp == (200 * math.sqrt(4 / 80)) * unit
     assert score.interval_pp == (-188 * unit, -12 * unit)
     assert score.decision == 'reference_better'
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['lower', 'upper'])
+@pytest.mark.parametrize('step', [0, -1, 1], ids=['touch', 'cross', 'clear'])
+def test_exact_decimal_interval_and_adjacent_points(scoring_panel, swap, step):
+    coverage, reps = scoring_panel
+    offset = step * math.ulp(177 / 256)
+    point = 177 / 256 + offset
+    perturbed = 152 / 256 + offset
+    cell = coverage.score_cells.head(1).with_columns(
+        value=pl.lit(point), reference_share=pl.lit(float(swap)),
+        candidate_share=pl.lit(float(not swap)))
+    reps = reps.head(80).with_columns(
+        pl.when(pl.col('replicate') <= 20).then(perturbed).otherwise(point).alias('estimate'))
+    score = flow.score_panel(replace(coverage, score_cells=cell), reps)
+    # The shared shift moves the contrast by 2 * offset and leaves the SE at 25/128.
+    assert score.se_pp == 100 * 25 / 128
+    lower, upper = 200 * offset, 100 * (98 / 128 + 2 * offset)
+    assert score.interval_pp == ((-upper, -lower) if swap else (lower, upper))
+    direction = 'reference_better' if swap else 'candidate_better'
+    assert score.decision == (direction if step > 0 else 'inconclusive')
