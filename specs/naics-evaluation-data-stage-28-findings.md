@@ -58,7 +58,9 @@ The script calibrates on defined pooled estimates and joins their published coun
 and standard errors to pooled support one-to-one. For each cell a precision pass
 requires a positive replicate SE and `se / value ≤ 0.30` at stored precision.
 Undefined SE, zero SE and positive SE above the RSE limit are separate failure
-classes. The approved rule commit is `90e7444f469ffeb8ab4acedc7e86d1b5d04947ba`.
+classes. The timed run used local rule commit `90e7444f469ffeb8ab4acedc7e86d1b5d04947ba`.
+The pull request carries the byte-identical script and tests in commit
+`fed87e7d16b413cb2b25eb66b8ff3ed1e9f632c1`.
 
 Within each family, start at count 1 with powers-of-two base bins. Close a
 consecutive band once every declared product-measure stratum has at least 50 cells.
