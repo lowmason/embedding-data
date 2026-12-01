@@ -3,7 +3,7 @@
 import math
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -254,9 +254,15 @@ class FrozenPredictors:
         return OriginPrediction(ref_shares, _shares(self.frame, candidate), None, None)
 
 
-def load_predictors(selection: PredictionSelection) -> FrozenPredictors:
+def load_predictors(
+    selection: PredictionSelection, *,
+    on_authenticated: Callable[[AuthenticatedFiles], None] | None = None,
+) -> FrozenPredictors:
+    '''Report verified file identities before validating the package contents.'''
     files = authenticate_files(selection.root, 'package.json', selection.package_sha256, MEMBERS,
                                inventory_key='files')
+    if on_authenticated is not None:
+        on_authenticated(files)
     _receipts(files.manifest)
     alpha, beta, matrix = _parameters(files.manifest)
     frame = _frame(files)

@@ -5,11 +5,13 @@ import os
 import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import polars as pl
 
@@ -332,6 +334,21 @@ def _write_event(stream, event):
     os.fsync(stream.fileno())
 
 
+def _publish_terminal(log_path, start, terminal):
+    # The public start survives a failed write, flush, fsync, close or replacement.
+    private = NamedTemporaryFile(mode='w', encoding='utf-8', dir=log_path.parent,
+                                prefix='.opening-', delete=False)
+    try:
+        with private:
+            _write_event(private, start)
+            _write_event(private, terminal)
+        os.replace(private.name, log_path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(private.name)
+        raise
+
+
 def _rules(minimums):
     return {
         'measure': 'forward_share', 'policy': 'strict', 'view': 'observed',
@@ -358,13 +375,14 @@ def _member_digests(files):
 
 def _evaluate_opening(evidence, prediction, minimums, verified):
     summary = None
+
+    def record_digests(files):
+        verified['prediction'] = {'package_sha256': prediction.package_sha256,
+                                  'members': _member_digests(files)}
+
     try:
-        predictors = load_predictors(prediction)
-        verified['prediction'] = {
-            'package_sha256': prediction.package_sha256,
-            'package_id': predictors.files.manifest['package_id'],
-            'members': _member_digests(predictors.files),
-        }
+        predictors = load_predictors(prediction, on_authenticated=record_digests)
+        verified['prediction']['package_id'] = predictors.files.manifest['package_id']
         authenticated = authenticate_evidence(evidence)
         verified['evidence'] = {'outputs_sha256': evidence.outputs_sha256,
                                 'members': _member_digests(authenticated.files)}
@@ -402,14 +420,15 @@ def evaluate_fixture(evidence: EvidenceSelection, prediction: PredictionSelectio
         'members': {name: _log_pin(evidence.member_pins[name]) for name in REQUIRED_MEMBERS
                     if isinstance(evidence.member_pins, Mapping) and name in evidence.member_pins},
     }
+    start = metadata | {'event': 'start', 'rules': _rules(minimums),
+                        'expected': expected, 'status': 'started'}
     try:
         with log_path.open('x', encoding='utf-8') as stream:
-            _write_event(stream, metadata | {'event': 'start', 'rules': _rules(minimums),
-                                             'expected': expected, 'status': 'started'})
-            verified = {}
-            result = _evaluate_opening(evidence, prediction, minimums, verified)
-            _write_event(stream, metadata | {'event': 'terminal', 'verified': verified,
-                                             **asdict(result)})
+            _write_event(stream, start)
+        verified = {}
+        result = _evaluate_opening(evidence, prediction, minimums, verified)
+        terminal = metadata | {'event': 'terminal', 'verified': verified, **asdict(result)}
+        _publish_terminal(log_path, start, terminal)
     except (OSError, ValueError):
         return EvaluationResult('refused', 'opening_log', None, None)
     return result

@@ -729,7 +729,8 @@ def test_logged_fixture_opens_in_order(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('failure,reason', [
     ('member', 'member_identity'), ('frame', 'frame_compatibility'),
-    ('minimum', 'coverage_minimum'), ('package', 'detached_pin'), ('schema', 'prediction_receipt'),
+    ('minimum', 'coverage_minimum'), ('minimum_cells', 'coverage_minimum'),
+    ('package', 'detached_pin'), ('schema', 'prediction_receipt'),
 ])
 def test_failed_opening_cannot_produce_score(tmp_path, monkeypatch, failure, reason):
     flows = (*SCORE_FLOWS[:-1], ('02', '05', 31, '1', '4')) if failure == 'frame' else SCORE_FLOWS
@@ -746,7 +747,8 @@ def test_failed_opening_cannot_produce_score(tmp_path, monkeypatch, failure, rea
         package = repin_predictors(package)
     monkeypatch.setattr(flow, 'score_panel', lambda *_: pytest.fail('scored after failed gate'))
     monkeypatch.setattr(flow, 'read_replicates', lambda *_: pytest.fail('parsed replicate rows'))
-    minimums = flow.CoverageMinimums(3 if failure == 'minimum' else 2, 3)
+    minimums = flow.CoverageMinimums(3 if failure == 'minimum' else 2,
+                                    4 if failure == 'minimum_cells' else 3)
     result = evaluate((evidence, package, path), minimums)
     assert (result.status, result.reason, result.score) == ('refused', reason, None)
     start, terminal = opening_events(path)
@@ -754,11 +756,19 @@ def test_failed_opening_cannot_produce_score(tmp_path, monkeypatch, failure, rea
     assert terminal['purpose'] == 'fixture_software_check'
     assert (terminal['status'], terminal['reason'], terminal['score']) == ('refused', reason, None)
     assert result.coverage == terminal['coverage']
-    assert (result.coverage is not None) == (failure == 'minimum')
-    if failure == 'minimum':
+    threshold_failure = failure in ('minimum', 'minimum_cells')
+    assert (result.coverage is not None) == threshold_failure
+    if threshold_failure:
         assert result.coverage['passed'] is False
-    assert ('prediction' in terminal['verified']) == (failure not in ('package', 'schema'))
-    assert ('evidence' in terminal['verified']) == (failure in ('frame', 'minimum'))
+        assert result.coverage['stages']['scored'] == counts(2, 3, 152)
+    assert ('prediction' in terminal['verified']) == (failure != 'package')
+    if failure == 'schema':
+        manifest = json.loads((package.root / 'package.json').read_text())
+        assert terminal['verified']['prediction'] == {
+            'package_sha256': package.package_sha256,
+            'members': {name: entry['sha256'] for name, entry in manifest['files'].items()},
+        }
+    assert ('evidence' in terminal['verified']) == (failure == 'frame' or threshold_failure)
 
 
 @pytest.mark.parametrize('boundary,reason', [
@@ -809,7 +819,10 @@ def test_opening_rechecks_verified_inputs_before_publication(tmp_path, monkeypat
     assert terminal['reason'] == result.reason and terminal['score'] is None
 
 
-@pytest.mark.parametrize('kind,reason', [('undefined', None), ('duplicate', 'replicate_key')])
+@pytest.mark.parametrize('kind,reason', [
+    ('undefined', None), ('duplicate', 'replicate_key'), ('absent', 'replicate_key'),
+    ('invalid', 'replicate_key'),
+])
 def test_opening_propagates_replicate_outcome(tmp_path, kind, reason):
     evidence, package, path = write_opening(tmp_path)
     directory = evidence.data_root / 'derived/acs/targets' / evidence.run_id
@@ -821,6 +834,11 @@ def test_opening_propagates_replicate_outcome(tmp_path, kind, reason):
                                    reason=pl.lit('zero_denominator'),
                                    status=pl.lit('zero_denominator'))
         rows = pl.concat([first, rows.slice(1)])
+    elif kind == 'absent':
+        rows = rows.slice(1)
+    elif kind == 'invalid':
+        invalid = first.with_columns(pl.lit(0, dtype=rows.schema['replicate']).alias('replicate'))
+        rows = pl.concat([invalid, rows.slice(1)])
     else:
         rows = pl.concat([rows, first])
     rows.write_parquet(member)
@@ -865,3 +883,47 @@ def test_terminal_log_failure_withholds_score(tmp_path, monkeypatch):
     result = evaluate(inputs)
     assert (result.status, result.reason, result.score) == ('refused', 'opening_log', None)
     assert [event['event'] for event in opening_events(inputs[-1])] == ['start']
+
+
+def test_terminal_fsync_failure_cannot_publish_a_score(tmp_path, monkeypatch):
+    inputs = write_opening(tmp_path)
+    path = inputs[-1]
+    fsync = flow.os.fsync
+    flushed_terminals = []
+
+    def fail_after_terminal_flush(fd):
+        inode = flow.os.fstat(fd).st_ino
+        for member in tmp_path.iterdir():
+            if member.is_file() and member.stat().st_ino == inode:
+                events = opening_events(member)
+                if len(events) == 2:
+                    assert [event['event'] for event in events] == ['start', 'terminal']
+                    assert events[1]['status'] == 'scored'
+                    flushed_terminals.append(events[1])
+                    raise OSError('terminal data could not be synchronized')
+        fsync(fd)
+
+    monkeypatch.setattr(flow.os, 'fsync', fail_after_terminal_flush)
+    result = evaluate(inputs)
+    assert len(flushed_terminals) == 1
+    assert (result.status, result.reason, result.score) == ('refused', 'opening_log', None)
+    assert [event['event'] for event in opening_events(path)] == ['start']
+    assert [member for member in tmp_path.iterdir() if member.is_file()] == [path]
+
+
+def test_opening_keeps_digests_on_predictor_frame_refusal(tmp_path, monkeypatch):
+    evidence, package, path = write_opening(tmp_path)
+    frame = package.root / 'frame.parquet'
+    pl.read_parquet(frame).head(0).write_parquet(frame)
+    package = repin_predictors(package)
+    monkeypatch.setattr(flow, 'authenticate_evidence', lambda *_: pytest.fail('opened evidence'))
+    result = evaluate((evidence, package, path))
+    _, terminal = opening_events(path)
+    assert (result.status, result.reason, result.score) == ('refused', 'prediction_frame', None)
+    assert (terminal['status'], terminal['reason'], terminal['score']) == (
+        'refused', 'prediction_frame', None)
+    manifest = json.loads((package.root / 'package.json').read_text())
+    assert terminal['verified'] == {'prediction': {
+        'package_sha256': package.package_sha256,
+        'members': {name: entry['sha256'] for name, entry in manifest['files'].items()},
+    }}
