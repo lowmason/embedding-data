@@ -271,6 +271,18 @@ Differences from the design
 - The primary measurement landed in `d25cbfc`. A separate regression test in `c499d33` checked that groups contributing to the same histogram bin are counted across partitions. [Plan 29, Task 1](plans/completed/29-acs-headline-eligibility.md#task-1-measure-per-product-coverage-from-authenticated-matched-cells)
 - Before the production reads, review found that the independent checker could miss duplicate alternatives and skip invalid native measures. Fixes in `0d222e8` and `49bdfd9` closed both gaps. [Plan 29, Task 2](plans/completed/29-acs-headline-eligibility.md#task-2-reproduce-the-histogram-from-the-published-target-files)
 
+## 22-bea-input-output-tables — 2026-12-01
+Plan: specs/plans/completed/22-bea-input-output-tables.md · Spec: specs/completed/bea-input-output-tables.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 15
+
+Differences from the design
+
+- Decision D2 reopened the November preflight on the same manifested files. It records the contiguous concordance groups, trailing totals, blank and numeric zero forms, and numeric-cell rounding bound. The original rounding review remains in the published report. [Plan 22 decisions](plans/completed/22-bea-input-output-tables.md#decisions)
+- The workbook reader uses a typed numeric pass alongside the original text pass and checks the shapes agree. A separate XML check refuses Excel errors and formulas that lack cached values. The two passes preserve the text signatures and stored numeric precision. [Plan 22, Task 3](plans/completed/22-bea-input-output-tables.md#task-3-layout-model-workbook-rows-and-readers)
+- The code-table test uses `9999` as the missing short code because the Stage 4 fixture includes `3399`. [Plan 22, Task 7](plans/completed/22-bea-input-output-tables.md#task-7-code-table)
+- The full suite passed 11,585 tests in an isolated checkout of the exact reconciler tree. [Plan 22, Task 12](plans/completed/22-bea-input-output-tables.md#task-12-independent-reconciler)
+- Decision D3 accepts the existing bundle with a reviewed verifier replacement. Replay compares actual table contents and uses the authenticated published file records for its full report comparison. The successful verification and independent reconciliation used the original detached pin. macOS reported the first build wall time and denied its peak-memory reading. [Stage 15 findings](naics-evaluation-data-stage-15-findings.md#first-verified-bundle)
+- Plan 22 closed the earlier BEA evidence deferral for O9 and O10. [Deferred items](deferred_items.md#22-bea-input-output-tables--2026-11-23)
+
 ## 31-staffing-relatedness — 2026-12-01
 Plan: specs/plans/completed/31-staffing-relatedness.md · Spec: specs/staffing-relatedness.md (live)
 

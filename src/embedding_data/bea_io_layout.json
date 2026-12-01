@@ -1,0 +1,143 @@
+{
+  "version": "bea-io-layout-v1",
+  "use": {
+    "member": "IOUse_Before_Redefinitions_PRO_2017_Detail.xlsx",
+    "sheet": "2017",
+    "header_rows": [
+      [
+        "Use Table, Before Redefinitions, Producers' Value, 2017"
+      ],
+      [
+        "[Millions of Dollars]"
+      ],
+      [
+        "Bureau of Economic Analysis"
+      ],
+      []
+    ],
+    "code_row": 5,
+    "title_row": 4,
+    "code_column": 0,
+    "title_column": 1,
+    "first_row": 6,
+    "first_column": 2,
+    "row_roles": {
+      "V00100": "value_added",
+      "V00200": "value_added",
+      "V00300": "value_added",
+      "T005": "total",
+      "T006": "total",
+      "T008": "total"
+    },
+    "column_roles": {
+      "F01000": "final_demand",
+      "F02E00": "final_demand",
+      "F02N00": "final_demand",
+      "F02R00": "final_demand",
+      "F02S00": "final_demand",
+      "F03000": "final_demand",
+      "F04000": "final_demand",
+      "F05000": "final_demand",
+      "F06C00": "final_demand",
+      "F06E00": "final_demand",
+      "F06N00": "final_demand",
+      "F06S00": "final_demand",
+      "F07C00": "final_demand",
+      "F07E00": "final_demand",
+      "F07N00": "final_demand",
+      "F07S00": "final_demand",
+      "F10C00": "final_demand",
+      "F10E00": "final_demand",
+      "F10N00": "final_demand",
+      "F10S00": "final_demand",
+      "T001": "total",
+      "T004": "total",
+      "T007": "total"
+    },
+    "intermediate_total_row": "T005",
+    "intermediate_total_column": "T001",
+    "footer": [],
+    "zero_marker": "",
+    "trailing_totals": [
+      {
+        "position": 425,
+        "source_code": null,
+        "title": "Total Final Uses (GDP)",
+        "code": "T004",
+        "provenance": [
+          "IOUse_Before_Redefinitions_PUR_2017_Detail.xlsx, sheet 2017, PJ5:PJ6",
+          "IOUse_After_Redefinitions_PRO_2017_Detail.xlsx, sheet 2017, PJ5:PJ6"
+        ]
+      },
+      {
+        "position": 426,
+        "source_code": null,
+        "title": "Total Commodity Output",
+        "code": "T007",
+        "provenance": [
+          "IOUse_Before_Redefinitions_PUR_2017_Detail.xlsx, sheet 2017, PK5:PK6",
+          "IOUse_After_Redefinitions_PRO_2017_Detail.xlsx, sheet 2017, PK5:PK6"
+        ]
+      }
+    ]
+  },
+  "concordance": {
+    "member": null,
+    "sheet": "NAICS Codes",
+    "header_rows": [
+      [
+        "BEA Industry and Commodity Codes and NAICS Concordance"
+      ],
+      [
+        "Estimates in the Industry Economic Accounts of the Bureau of Economic Analysis (BEA) may be published at five levels of detail: sector (21 industry groups), summary (71 industry groups), underlying summary (138 industry groups), detail (402 industry groups), and gross output detail (414 industry groups). This table shows the relationship between these five levels of detail as well as how each level relates to the 2017 North American Industry Classification System (NAICS) code structure. Availability of data at each level of detail varies by data product."
+      ],
+      [],
+      [],
+      [
+        "Sector",
+        "Description",
+        "Summary",
+        "Description",
+        "U. Summary",
+        "Description",
+        "Detail",
+        "Description",
+        "GO Detail",
+        "Description",
+        "Notes",
+        "Related 2017 NAICS Codes",
+        "Description"
+      ]
+    ],
+    "code_column": 6,
+    "naics_column": 11,
+    "first_row": 5,
+    "separators": [],
+    "partial_marker": "*",
+    "no_member": [
+      "n.a."
+    ],
+    "continuation": false,
+    "group_through_column": 7,
+    "footer": [
+      [
+        "n.a. Not applicable."
+      ],
+      [
+        "Note. An asterisk following a (NAICS) code indicates that the NAICS industry is included in more than one I-O industry."
+      ],
+      [
+        "† Construction data published by BEA at the detail level do not align with 2017 NAICS industries.  In NAICS, industries are classified based on their production processes, whereas BEA construction is classified by type of structure.  For example, activity by the 2017 NAICS Roofing contractors industry would be split among many BEA construction categories because roofs are built on many types of structures."
+      ],
+      [
+        "‡ Primary output of the \"secondary smelting and alloying of aluminum\" and \"alumina refining and primary aluminum production\" industries is treated as being identical and is reported as \"alumina refining and primary aluminum production\" for both industries.  As a result, \"secondary smelting and alloying of aluminum\" appears as an industry at the detail level but not as a commodity."
+      ],
+      [
+        "** Where possible, the output of government enterprises is classified into the same commodity as the primary output of a comparable private industry.  All output of federal government electric utilities; state and local government passenger transit; and state and local electric utilities is classified in this way, with the result that these government enterprise categories appear as industries at the detail level but not as commodities."
+      ],
+      [
+        "†† The scrap; used and secondhand goods; noncomparable imports; and rest of the world adjustment lines identify special commodities which may appear in the commodity dimension of the make and use tables but which do not appear in the industry dimension."
+      ]
+    ]
+  }
+}
