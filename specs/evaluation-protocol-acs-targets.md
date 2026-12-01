@@ -1,36 +1,36 @@
 # O20 ACS target protocol proposal
 
-**Proposed for owner review, 2026-12-01.** Based on the Stage 28 closeout
-at `428fbd1a6610568dbff333bdb02e67dcd17c9584`. The dated finding governs eligibility.
-O20 decides which eligible panels can judge embeddings, what each reader can
-claim, and which specification defines the method. [Plan 28 handoff](plans/completed/28-acs-headline-minimum-count.md#handoff-to-later-stages) · [Stage 28 owner decisions](naics-evaluation-data-stage-28-findings.md#1-decision)
+**Owner review complete, 2026-12-01.** The owner approved the comparisons,
+panel roles, method assignments and Rule 2 layout below. The protocol entries
+await a later edit. The design uses Stage 28 closeout commit
+`428fbd1a6610568dbff333bdb02e67dcd17c9584`, and the dated finding governs
+eligibility. [Plan 28 handoff](plans/completed/28-acs-headline-minimum-count.md#handoff-to-later-stages) · [Stage 28 owner decisions](naics-evaluation-data-stage-28-findings.md#1-decision)
 
 ## Where the method belongs
 
 | Approach | Scope and trade-off |
 | --- | --- |
-| **Recommended — delegate the method** | The shared protocol names the consuming specification, pins evidence and sets panel roles and read conditions. The consumer defines any split and its unit, candidate and reference, mappings, scores, uncertainty and decision rule. Each rule has one home. A reader consults both specs. |
-| **Alternative — define a named use's method in O20** | The shared protocol would own an explicitly agreed split and scoring method. Consumers could refer to a common method there. Review would need to settle the use and which parts of the split, scoring, reference and decision rule O20 would own. |
+| **Owner selected delegation** | The shared protocol names the consuming specification, pins evidence and sets panel roles and read conditions. The consumer defines any split and its unit, candidate and reference, mappings, scores, uncertainty and decision rule. Each rule has one home. A reader consults both specs. |
+| Considered defining a method in O20 | The shared protocol would own an explicitly agreed split and scoring method for a named use. Consumers could refer to a common method there. This approach would also put artifact-specific decisions about reference, mapping and scoring in the shared protocol. |
 
 Follow the text-to-code assignment and the later gate that requires the owner to
-name an admitting commit. The default here is a frozen judge with no selecting
-part. The chosen spec defines whether that use needs a split at all and, if so,
-how it handles reused origins, destinations, codes and other dependencies.
+name an admitting commit. The owner assigned a judging role on a frozen artifact
+for four comparisons. Each consuming spec defines whether its use needs a split
+and, if so, how it handles reused origins, destinations, codes and other dependencies.
 [Text-to-code precedent](evaluation-protocol.md#approaches) · [Admitting-commit precedent](evaluation-protocol.md#section-6-tri-parent-links)
 
 ## Read conditions for all four families
 
 1. **Approve the family and its role.** Each family needs its own approved
    entry in the shared protocol before scoring. Name the exact panels and
-   measures that may judge, serve as secondary checks, or be described. Open
+   measures assigned to judging or descriptive checks. Open
    a real scoring read only after the owner names the approved consuming
    spec and its admitting commit in that entry. Freeze the candidate,
    reference, prediction mapping and decision rules before judging. Log the
    opening and report fixture results as software checks. Descriptive checks
    report aggregates without artifact scores. Keep those results out of
    candidate and reference decisions for any judge using overlapping cells.
-   Cite IPUMS USA
-   when reporting ACS evidence. [Rules 1–3](evaluation-protocol.md#rules-for-every-family) · [Source spec R8](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage)
+   Cite IPUMS USA when reporting ACS evidence. [Rules 1–3](evaluation-protocol.md#rules-for-every-family) · [Source spec R8](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage)
 2. **Authenticate r5.** Use `stage9_acs_targets_20261126_r5` under
    `derived/acs/targets/` in the designated data root. Match `outputs.json`
    to the detached SHA-256 below before trusting its inventory. Check the
@@ -44,7 +44,7 @@ how it handles reused origins, destinations, codes and other dependencies.
    Omitted cells remain missing. A direct screen satisfies Rule 5 only for
    its adopted scope. Deferred headline scopes stay unscored. Migration
    inherits only the restricted secondary-panel eligibility. [Rule 5](evaluation-protocol.md#rules-for-every-family) · [Product and eligibility roster](naics-evaluation-data-stage-28-findings.md#1-decision)
-4. **Apply R8.4 and AM4 together.** The proposed roles grant no training,
+4. **Apply R8.4 and AM4 together.** The approved roles grant no training,
    curriculum construction, hard-negative mining or model selection for
    the embedder evaluated. This includes target-derived inputs and a
    decoder fit on the judging evidence. A role requiring an R8.4 amendment
@@ -52,7 +52,7 @@ how it handles reused origins, destinations, codes and other dependencies.
    specific to that file. AM4 bars ACS workplace area mix from judging an
    embedding trained on ITA area mix, including either workplace dimension,
    either code view and any split. Staffing and the flows measure distinct
-   relations as proposed below. Revisit AM4 if a consumer derives an
+   relations as scoped below. Revisit AM4 if a consumer derives an
    area-mix judge from them. [R8.4](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage) · [AM4](evaluation-protocol.md#section-4-2023-ita-area-mix)
 
 | r5 input | SHA-256 |
@@ -69,7 +69,7 @@ Stage 9 replay and `compare-runs` stay deferred. [Stage 26 finding](findings/sta
 
 ## Staffing pattern and workplace area mix
 
-Start with comparisons of two alternatives within a group. For staffing,
+Use comparisons of two retained observed alternatives within a group. For staffing,
 compare the relative ordering of two retained occupations within an industry.
 For workplace mix, compare two retained industries or two retained occupations
 within one workplace PUMA. Compare the frozen candidate's predictions with a
@@ -89,14 +89,14 @@ product, including groups with zero retained alternatives. The columns
 for three, five and ten alternatives show the cost in coverage of larger
 comparisons. [Full product IDs and decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Committed histograms](findings/stage-28-acs-headline-eligibility-result.json)
 
-| Product and group | ≥1 | ≥2 | ≥3 | ≥5 | ≥10 | Proposed role |
+| Product and group | ≥1 | ≥2 | ≥3 | ≥5 | ≥10 | Owner decision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Observed staffing `52407c90`, industry | 257/257 | 255/257 | 252/257 | 249/257 | 229/257 | First staffing judge, subject to compatible predictions |
-| Supported-canonical staffing `8e01bf27`, industry | 5/5 | 5/5 | 5/5 | 4/5 | 3/5 | Scoped secondary check for these five industries |
-| Observed workplace industry `62dc8d65`, PUMA | 1,004/1,004 | 1,004/1,004 | 1,004/1,004 | 970/1,004 | 645/1,004 | Workplace industry judge for an AM4-compatible artifact |
+| Observed staffing `52407c90`, industry | 257/257 | 255/257 | 252/257 | 249/257 | 229/257 | Judge-only at two alternatives, subject to a compatible consumer |
+| Supported-canonical staffing `8e01bf27`, industry | 5/5 | 5/5 | 5/5 | 4/5 | 3/5 | Aggregate descriptive check for these five industries |
+| Observed workplace industry `62dc8d65`, PUMA | 1,004/1,004 | 1,004/1,004 | 1,004/1,004 | 970/1,004 | 645/1,004 | Judge-only at two alternatives, subject to AM4 and a compatible consumer |
 | Supported-canonical workplace industry `b5e02fb1`, PUMA | 563/1,004 | 71/1,004 | 20/1,004 | 4/1,004 | 0/1,004 | Headline deferred, no score |
-| Observed workplace occupation `ae8af693`, PUMA | 997/1,004 | 971/1,004 | 930/1,004 | 829/1,004 | 566/1,004 | Workplace occupation judge for an AM4-compatible artifact |
-| Supported-canonical workplace occupation `03c4e852`, PUMA | 934/1,004 | 839/1,004 | 749/1,004 | 571/1,004 | 341/1,004 | Scoped secondary check for the supported-worker subset |
+| Observed workplace occupation `ae8af693`, PUMA | 997/1,004 | 971/1,004 | 930/1,004 | 829/1,004 | 566/1,004 | Judge-only at two alternatives, subject to AM4 and a compatible consumer |
+| Supported-canonical workplace occupation `03c4e852`, PUMA | 934/1,004 | 839/1,004 | 749/1,004 | 571/1,004 | 341/1,004 | Aggregate descriptive check for the supported-worker subset |
 
 Other deferred scopes include staffing and workplace totals, either measure
 for private wage-and-salary workers, sensitivity products and population-allocated
@@ -113,39 +113,37 @@ ordering needs the same numbered replicates for both cells from authenticated
 `replicate_estimates.parquet`. Classification and allocation uncertainty
 need separate evidence. [Denominator definitions](acs-targets.md#family-definitions-and-measures) · [r5 member schema](acs-targets.md#outputs-identities-and-publication)
 
-**Proposed method homes.** A staffing-relatedness panel spec in
-labor-market-embeddings or an explicit amendment to naics-embedder's
-`specs/completed/relatedness-artifact.md` would own the staffing method for
-the artifact it admits. The latter leaves staffing unassigned at `2b2029c`.
-For workplace mix, propose an independent workplace area-mix panel spec in
-labor-market-embeddings. Each consumer needs a compatible prediction mapping
+**Assigned method homes.** The staffing relatedness spec in
+labor-market-embeddings will own the staffing split and score. An independent
+workplace area-mix spec in the same repository will own the split and score
+for both workplace panels. Both are prospective and need owner-named admitting
+commits. Each consumer needs a compatible prediction mapping
 that respects the separate industry, occupation and geography embedding
 spaces. Direct cross-domain vector similarity would conflict with that
-contract. The existing NAICS relatedness spec treats workplace mix as a
-possible future training family through a separate amendment. Its planned
+contract. The existing NAICS relatedness spec leaves staffing unassigned
+and treats workplace mix as a possible future training family through a
+separate amendment. Its planned
 ITA-area-mix-trained artifact is ineligible for ACS workplace judging.
 [NAICS relatedness assignments](https://github.com/lowmason/naics-embedder/blob/2b2029c9fb6c6a6b10b994ae9f1e99b2b6fc57e9/specs/completed/relatedness-artifact.md#41-families-and-roles) · [Domain-space ADR](https://github.com/lowmason/labor-market-embeddings/blob/832b0312c69fc3f83f0a3a3c33e997b9558d7a49/specs/adr/0001-keep-embedding-spaces-separate-by-domain.md)
 
 ## Commuting and restricted secondary migration
 
-Start with agreement between a frozen geography artifact's predicted flow
-values and matched r5 estimates, compared with a frozen reference on the
-same retained directed origin–destination cells. One retained destination
-lets an origin contribute. Recommend civilian-employed commuting forward
-share as the first judge. Consider other eligible commuting strata
-separately. Keep migration descriptive initially. If the owner wants a
-restricted secondary judge, start with civilian-employed forward shares.
+Judge agreement between a frozen geography artifact's predictions and r5
+civilian-employed commuting forward shares, compared with a frozen reference
+on the same retained directed origin–destination cells. One retained destination
+lets an origin contribute. The other eligible commuting strata remain unassigned.
+Restricted migration serves as aggregate descriptive evidence.
 
-| Panel | Measure | Origins with ≥1 retained destination | Retained cells | Proposed role |
+| Panel | Measure | Origins with ≥1 retained destination | Retained cells | Owner decision |
 | --- | --- | ---: | ---: | --- |
-| Commuting civilian employed `8d38d5d4` | Forward share | 2,462/2,462 | 6,449/45,273 | First geography judge |
-| Commuting civilian employed `8d38d5d4` | Annual average total | 2,462/2,462 | 6,449/45,273 | Optional separate judge |
-| Commuting private wage and salary `150b962c` | Forward share | 2,462/2,462 | 5,640/39,608 | Optional separate judge |
-| Commuting private wage and salary `150b962c` | Annual average total | 2,462/2,462 | 5,640/39,608 | Optional separate judge |
-| Migration civilian employed `6dba2820` | Forward share | 897/1,004 | 1,964/31,652 | Restricted description or first secondary judge |
-| Migration civilian employed `6dba2820` | Annual average total | 718/1,004 | 1,720/31,652 | Restricted description or separate secondary judge |
-| Migration private wage and salary `9c1a4689` | Forward share | 820/1,004 | 1,630/27,027 | Restricted description or separate secondary judge |
-| Migration private wage and salary `9c1a4689` | Annual average total | 556/1,004 | 1,300/27,027 | Restricted description or separate secondary judge |
+| Commuting civilian employed `8d38d5d4` | Forward share | 2,462/2,462 | 6,449/45,273 | Judge-only, subject to a compatible consumer |
+| Commuting civilian employed `8d38d5d4` | Annual average total | 2,462/2,462 | 6,449/45,273 | Unassigned |
+| Commuting private wage and salary `150b962c` | Forward share | 2,462/2,462 | 5,640/39,608 | Unassigned |
+| Commuting private wage and salary `150b962c` | Annual average total | 2,462/2,462 | 5,640/39,608 | Unassigned |
+| Migration civilian employed `6dba2820` | Forward share | 897/1,004 | 1,964/31,652 | Restricted aggregate description |
+| Migration civilian employed `6dba2820` | Annual average total | 718/1,004 | 1,720/31,652 | Restricted aggregate description |
+| Migration private wage and salary `9c1a4689` | Forward share | 820/1,004 | 1,630/27,027 | Restricted aggregate description |
+| Migration private wage and salary `9c1a4689` | Annual average total | 556/1,004 | 1,300/27,027 | Restricted aggregate description |
 
 Commuting uses `n_unweighted ≥ 32` for both measures in strict observed
 2023–2024. It retains 92.70% of unweighted support for civilian employed and
@@ -163,7 +161,7 @@ of eligible identified moves in an origin. County or metro flows, overall
 migration rates, stayer outcomes and prior jobs need other evidence.
 [Flow and denominator definitions](acs-targets.md#family-definitions-and-measures)
 
-**Evidence gap for destination ranking.** The committed aggregates give no
+**Destination ranking is deferred.** The committed aggregates give no
 count of origins with two retained destinations in either flow family. They
 also give no exact support for larger rankings, shared cells across strata,
 or subsets based on endpoint mapping, a held-out split or exclusion of
@@ -177,15 +175,15 @@ typed cells for an intersection. Add authenticated `target_units.parquet`
 if endpoint compatibility needs the registry. Verify post-mapping coverage
 before opening a comparison. [Stage 28 input checks](naics-evaluation-data-stage-28-findings.md#3-inputs) · [r5 member schema](acs-targets.md#outputs-identities-and-publication)
 
-**Proposed method home.** A geography-relatedness or directed-flow panel
-spec in labor-market-embeddings would own the native-PUMA predictions, any
-split and scoring. Name the approved spec and its admitting commit in each
-family entry. The geography consumer is prospective.
+**Assigned method home.** The geography flow spec in labor-market-embeddings
+will own the native-PUMA predictions, any split and scoring for the commuting
+judge. The consumer is prospective. Name the approved spec and its admitting
+commit in the commuting entry when the owner approves it.
 [Labor-market-embeddings scope](https://github.com/lowmason/labor-market-embeddings/blob/832b0312c69fc3f83f0a3a3c33e997b9558d7a49/README.md)
 
 ## Rule 2 organization
 
-Recommend three peer family sections for staffing, commuting and migration,
+The owner chose three peer family sections for staffing, commuting and migration,
 plus a distinctly scoped ACS workplace subsection in the Area mix family
 section. R7.2 groups ITA and ACS workplace evidence under Area mix. Scope
 the existing ITA conditions, including AM3, to the ITA subsection and
@@ -193,21 +191,21 @@ retain the AM4 restriction on later families. Preserve incoming links
 to the existing ITA section and AM4 conditions if headings move. Give
 industry and occupation their own panel entries within ACS workplace mix.
 All four ACS entries can point to the common r5 evidence and read conditions.
-The alternative is four peer ACS sections, with the ACS and ITA Area mix
-sections distinguished by source. Record that interpretation of Rule 2
-explicitly if the owner prefers it. Before a later protocol change, check
+The review also considered four peer ACS sections, with the ACS and ITA
+Area mix sections distinguished by source. Before the protocol change, check
 O21 for concurrent edits and reconcile numbering and cross-references.
 [Source family roster](embedding-evaluation-data-spec.md#r7--benchmark-targets-and-outputs) · [Rule 2](evaluation-protocol.md#rules-for-every-family) · [O20 and O21 roadmap](naics-evaluation-data-roadmap.md#ranked-list--track-f)
 
 ## Owner review and decision homes
 
-| Decision for owner review | Recommended default | Home after decision |
-| --- | --- | --- |
-| Which comparisons should O20 carry forward, and which evidence gaps should be measured? | Two-alternative observed staffing and AM4-compatible observed workplace panels, plus cell agreement on civilian-employed commuting forward shares. Defer flow destination rankings pending support counts. | O20 design decision record and corresponding family entries in `specs/evaluation-protocol.md`. Record any newly measured support in a dated finding linked there. |
-| What role may each eligible panel serve? | Judge for the proposed headline panels. Use supported-canonical staffing and occupation as descriptive secondary checks unless the owner admits separate judging. Keep restricted migration descriptive unless the owner approves secondary judging for named strata. Decide the other commuting strata separately. | Family assignments and read conditions in `specs/evaluation-protocol.md`. Any role needing an R8.4 amendment goes to a separate decision in `specs/embedding-evaluation-data-spec.md`. |
-| Which specification owns each split and score? | The admitting domain panel spec or staffing amendment named above. If O20 should own the method for a use, agree on its scope at this review. | Protocol assignment for each use. The named consumer owns the method by default. An explicitly reassigned method belongs in the O20 family entry. |
-| How should the four ACS families sit under Rule 2? | Three peer sections and a distinct ACS workplace subsection in Area mix. | O20 design decision record and protocol headings. |
+The owner selected all four recommendations in interactive review on 2026-12-01.
 
-Record the owner's choices after review. The Stage 28 finding remains the
-home for the eligibility decisions. The roadmap records O20 completion
-when the approved protocol entries are in place.
+| Decision | Owner ruling | Home for the eventual rule |
+| --- | --- | --- |
+| Comparisons | Carry forward four comparisons. Compare two retained alternatives for observed staffing, observed workplace industry and observed workplace occupation. Compare retained civilian-employed commuting forward shares by cell agreement. Defer flow destination ranking. | Family entries in `specs/evaluation-protocol.md`. If the owner later asks to measure a gap, record the result in a dated finding linked there. |
+| Panel roles | The four comparisons are judge-only under the read conditions above. Use supported-canonical staffing and workplace occupation and restricted migration for aggregate descriptive checks. The other eligible commuting strata remain unassigned. | Family assignments and read conditions in `specs/evaluation-protocol.md`. Any role needing an R8.4 amendment requires a separate owner decision in `specs/embedding-evaluation-data-spec.md`. |
+| Split and scoring ownership | Delegate to three prospective labor-market-embeddings specs. Staffing relatedness owns staffing, independent workplace area mix owns both workplace panels, and geography flow owns commuting. Each judging read waits for an approved consumer and its admitting commit. | `specs/evaluation-protocol.md` owns the assignments, roles and read conditions. Each admitting consumer owns the split and score for its use. |
+| Rule 2 layout | Give staffing, commuting and migration peer sections. Give ACS workplace a distinct subsection in Area mix with industry and occupation panel entries. Preserve the ITA conditions and links. | Headings and family entries in `specs/evaluation-protocol.md`. |
+
+The Stage 28 finding remains the home for the eligibility decisions. The roadmap
+records O20 completion when the approved protocol entries are in place.
