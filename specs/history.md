@@ -282,3 +282,10 @@ Differences from the design
 - The full suite passed 11,585 tests in an isolated checkout of the exact reconciler tree. [Plan 22, Task 12](plans/completed/22-bea-input-output-tables.md#task-12-independent-reconciler)
 - Decision D3 accepts the existing bundle with a reviewed verifier replacement. Replay compares actual table contents and uses the authenticated published file records for its full report comparison. The successful verification and independent reconciliation used the original detached pin. macOS reported the first build wall time and denied its peak-memory reading. [Stage 15 findings](naics-evaluation-data-stage-15-findings.md#first-verified-bundle)
 - Plan 22 closed the earlier BEA evidence deferral for O9 and O10. [Deferred items](deferred_items.md#22-bea-input-output-tables--2026-11-23)
+
+## 31-staffing-relatedness — 2026-12-01
+Plan: specs/plans/completed/31-staffing-relatedness.md · Spec: specs/staffing-relatedness.md (live)
+
+Differences from the design:
+- Deviation (Tasks 1–4): The initial coverage hook was interrupted. Code commits used the standard file hooks and scripted verification. Source: plan, Tasks 1–4.
+- Deviation (Task 4): The complete offline suite used the locked xdist overlay and a fresh bytecode cache for the relocated checkout. Source: plan, Task 4.
