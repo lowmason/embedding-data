@@ -1101,6 +1101,8 @@ All 12 independent checks passed on the replay. The owner adopted descriptive-on
 all ten groups of these two runs after the recurrence rule yielded no headline minimum.
 [CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md) · [CPS headline-use decision](specs/naics-evaluation-data-stage-29-findings.md#1-decision)
 
+Descriptive reads follow the [CPS job-change flows protocol](specs/evaluation-protocol.md#cps-job-change-flows).
+
 | Run ID | Detached `outputs.json` SHA-256 |
 | --- | --- |
 | `stage11_cps_job_flows_20261124_r1` | `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e` |

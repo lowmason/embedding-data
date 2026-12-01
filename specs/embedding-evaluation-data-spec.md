@@ -760,6 +760,9 @@ bullet here.
   Sections 3 and 4 cover ITA co-ownership and the 2023 ITA area mix. *(owner,
   2026-11-23)* Section 5 covers the USAspending vendor links. *(owner,
   2026-11-23)* Section 6 covers the TRI parent links. *(owner, 2026-11-23)*
+  The [CPS job-change flows section](evaluation-protocol.md#cps-job-change-flows)
+  governs descriptive reporting for the selected Stage 11 bundle and replay.
+  *(owner, O21, 2026-12-01)*
 - **Sources considered and not adopted** (D):
   - SBA Paycheck Protection Program loans: borrower-level, a 2020–21 snapshot,
     with applicant-reported job counts.

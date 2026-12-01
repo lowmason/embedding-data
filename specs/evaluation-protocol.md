@@ -13,6 +13,9 @@ owner: "Approve"). Section 6 added with the owner's approval of its design (2026
 owner: "Approve the design"). Section 7 added with the owner's approval of its design
 (2026-12-01, owner: "Yes").
 
+The owner approved the descriptive-only CPS job-change flows section (Section 8) on
+2026-12-01 ("Approve the O21 design").
+
 This is the successor evaluation-protocol spec that the
 [source spec](embedding-evaluation-data-spec.md) requires "before any embedder
 is scored" (Out of scope, "Evaluation protocol"). It has one section for each
@@ -22,6 +25,8 @@ person-level analysis file *(owner, 2026-11-23)*. Sections 3 and 4 cover ITA
 co-ownership and the 2023 ITA area mix (roadmap Stage 16). Section 5 covers the
 USAspending vendor links (roadmap Stage 23). Section 6 covers the TRI parent links
 (roadmap Stage 25). Section 7 covers the BEA input–output tables (roadmap Stage 30).
+[Section 8](#cps-job-change-flows) covers descriptive reporting
+for CPS job-change flows (O21).
 
 ## Design provenance
 
@@ -36,6 +41,9 @@ Section 6 has its design in
 [completed/evaluation-protocol-tri-parent-links.md](completed/evaluation-protocol-tri-parent-links.md).
 Section 7 has its design in
 [completed/evaluation-protocol-bea-input-output.md](completed/evaluation-protocol-bea-input-output.md).
+
+Section 8 has its design in
+[completed/evaluation-protocol-cps-job-change-flows.md](completed/evaluation-protocol-cps-job-change-flows.md).
 
 A brainstorming session with the owner on 2026-11-18. The inputs read were:
 
@@ -139,6 +147,11 @@ not design a scoring method.
    decision applies only to that panel. A deferred headline scope remains
    unscored. Scoring within an eligible scope requires its own approved O20
    section, authenticated evidence and the role permitted by R8.4.
+
+   For the selected Stage 11 CPS job-change flow bundle and verified replay,
+   the owner-adopted V9 descriptive-only disposition satisfies the prerequisite
+   for a descriptive section. The disposition confers no scoring eligibility.
+   [CPS job-change flows](#cps-job-change-flows)
 
 ## Section 1: ITA text–code pairs
 
@@ -899,13 +912,109 @@ commit here before evaluation opens (BEA5).
   single-candidate reports. Keep published bundle coverage separate from
   the consumer's actual eligibility counts.
 
+<a name="cps-job-change-flows"></a>
+
+## Section 8: CPS job-change flows
+
+### Evidence
+
+The R7.2 family “Job-change flows” uses the two pinned Stage 11 runs below.
+Stage 29 measured the original twice and recorded `no_cutoff`, reason
+`top_band_below_level`, with `cutoff` and `coverage` both null. The owner adopted
+descriptive-only use for all ten groups in both runs. Stage 27 authenticated the
+runs separately, matched all six tables in schema, values and row order, and
+passed all 12 independent checks on the replay.
+[Stage 29 decision](naics-evaluation-data-stage-29-findings.md#1-decision) ·
+[Stage 27 acceptance](findings/stage-11-cps-job-change-flows.md#verified-equality-and-provenance)
+
+Use the original by default or the verified replay under its own detached pin.
+Use one run per report from `derived/cps/job-flows/<RUN_ID>/` under the designated
+data root. Both runs represent the same evidence.
+
+| Run ID | Detached `outputs.json` SHA-256 |
+| --- | --- |
+| `stage11_cps_job_flows_20261124_r1` | `0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e` |
+| `stage11_cps_job_flows_20261124_r1_replay` | `ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe` |
+
+| Product | Directed population | Policies in each of industry and occupation |
+| --- | --- | --- |
+| `monthly_ee` | Adjacent-month employed-to-employed links with a reported change under the dimension’s guard. Includes same-category moves. | `strict`, `sensitivity` |
+| `monthly_ue` | Adjacent-month unemployed-to-employed links from the last-job category to the destination category. Includes same-category flows. | `strict`, `sensitivity` |
+| `asec_retro` | Last year’s longest-job category to the current-job category for currently employed respondents with a category difference. | `sensitivity` |
+
+Strict monthly rows use mapped ends and documented nonallocation. Sensitivity
+admits additional evidence, including specials `9890` and `9840` where eligible.
+Both specials carry `special_military` and have empty candidate sets. The meaning
+of ASEC 2026 `9890` remains unresolved. Report directed estimates at their
+published grain, Census industry 2022 or Census occupation 2018 categories. Use
+NAICS and SOC candidates as mapping evidence.
+[Stage 11 products and policies](completed/cps-job-change-flows.md#products) ·
+[Stage 11 unit identity](completed/cps-job-change-flows.md#unit-identity) ·
+[Specials and evidence limits](findings/stage-11-cps-job-change-flows.md#methodological-limits)
+
+### Assignment
+
+Readers may describe CPS flow estimates, counts, uncertainty, sensitivity and
+pooled diagnostics for the two named runs. CPS has no selector, judge, consuming
+embedder specification or evaluation split. The descriptive role excludes
+embedder comparisons, artifact rankings, and scores of any kind. R8.4 bars using
+the tables or quantities derived from them for training, curriculum construction,
+hard-negative mining and model selection.
+[Owner amendment](completed/cps-descriptive-disposition.md#adoption-and-later-scoring) ·
+[R8.4](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage)
+
+### Conditions this repository keeps
+
+1. **Authenticate the aggregate read.** Compare `outputs.json` with the selected
+   run’s detached pin before parsing the inventory. Check the byte size and
+   SHA-256 of `report.json` against the inventory before parsing the report.
+   Check its run ID and contracts (`cps-job-flows-v1`, `targets-v1`). The report
+   supplies pooled diagnostics and distributions. Check the byte size and SHA-256
+   of each selected table before parsing it. Use `cps_job_flows.parquet` for
+   estimates, `cps_category_units.parquet` for labels, and
+   `cps_flow_support.parquet` for support and denominators. Stop on a missing
+   required member or mismatch. Raw CPS, `cps_linked_pairs.parquet` and replicate
+   rows are outside this read. Use an approved amendment for another run or
+   bundle member. [Bundle contract](completed/cps-job-change-flows.md#bundle) ·
+   [Stage 29 authentication](naics-evaluation-data-stage-29-findings.md#3-inputs)
+2. **Preserve the published estimates.** Identify product, dimension, policy,
+   period coverage and direction. `average_total` divides weighted cell mass by
+   18 adjacent-month pairs spanning January 2025 to September 2026 for monthly
+   flows, or by two years (2025 and 2026) for ASEC. `forward_share` divides that
+   average total by the weighted average total of all eligible flows from that
+   origin in the same product, dimension and policy. Preserve the published
+   denominator in subsets. Interpret shares as conditional destination shares
+   among eligible flows. Leave absent cells and undefined shares missing. The
+   September to November 2025 two-month link contributes only to diagnostics.
+   The eight matched month pairs per year apply to Stage 29 recurrence.
+   [Stage 11 estimation](completed/cps-job-change-flows.md#estimation) ·
+   [Stage 29 windows](naics-evaluation-data-stage-29-findings.md#7-coverage-and-interpretation)
+3. **Report support and limits.** Label the report descriptive-only, give
+   the run ID and pin, and cite IPUMS CPS under R8.2. Share only aggregates
+   under R8.1. Disclose the scope of any subset. For each estimate give `n_unweighted`
+   (positive-weight links for monthly flows, positive-weight person records
+   for ASEC), the SE and its method. Preserve null SEs, `size_gate_pending` and
+   other applicable flags. Monthly bootstrap SEs omit strata and primary
+   sampling units and can be too small. Guard and dependent-interviewing errors
+   affect monthly flows. The labor-force extract excludes movements into and
+   out of the labor force. The industry guard misses same-employer transfers.
+   ASEC’s unguarded category-difference proxy carries `unguarded_upper_bound`,
+   is subject to coding noise and misses same-category changes. SEs are
+   conditional on mapping and linkage. Published funnels are pooled
+   (`period=all`, null policy). Period support describes contributions to the
+   aggregates. Per-period funnels remain deferred.
+   [Stage 11 limitations](completed/cps-job-change-flows.md#methodological-limits) ·
+   [Deferred funnels](deferred_items.md#23-cps-job-change-flows--2026-11-24)
+4. **Keep scoring gated.** Report Stage 29’s cutoff and coverage as null.
+   Recurrence describes reappearance across the matched windows. Before any
+   scored read, including for a secondary panel, the owner must reopen use in
+   a separate decision, adopt an eligibility rule supported by evidence for the
+   exact proposed scope, and approve a protocol amendment assigning the role
+   under R8.4. [Stage 29 interpretation](naics-evaluation-data-stage-29-findings.md#7-coverage-and-interpretation)
+
 ## Families with no section
 
-The selected Stage 11 CPS job-change flow bundle and its verified replay serve descriptive
-reporting only. Reopening headline use requires a separate owner decision, evidence
-for an eligibility rule and an approved O21 section before scoring. [CPS headline-use decision](naics-evaluation-data-stage-29-findings.md#1-decision)
-
-Each remaining ACS family, every CPS family and each new family in
+Each remaining ACS or CPS family and each new family in
 `specs/uncovered-uses-evidence-sources.md` requires its own section before
 scoring. The USAspending vendor links, TRI parent links and BEA input–output
 family have Sections 5, 6 and 7, respectively. The owner names the consuming
@@ -979,7 +1088,7 @@ Findings, retired specs and retired plans are records and are not edited.
   BEA reporting panel and cites Section 7. The owner names the consuming spec
   and commit under BEA5 before opening the evidence *(Stage 30)*.
 - **Later families.** Each adds a section here through its own design session,
-  after its build and any applicable count gate.
+  after its build and its applicable Rule 5 decision.
 - **R8.4.** A separate owner decision, after naics-embedder's relatedness spec
   names the families that train. That spec now names one, the 2023 ITA area
   mix. G1 stays closed until the owner decides (Section 4, AM2).

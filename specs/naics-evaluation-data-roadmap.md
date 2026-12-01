@@ -483,11 +483,11 @@ Stage 26, and O29 joined it ahead of O20. O29 left the list as Stage 28 (owner, 
 At the resume after Stages 9 and 11 (owner, 2026-11-28), O28 joined the list and left it as
 Stage 27, and O30 joined it ahead of O21. O30 left the list as Stage 29 (owner, 2026-11-30).
 
-1. O21 — CPS protocol section. Design sessions only. Use the accepted bundle and replay
-   finding (Stage 27, Produces) and `specs/findings/naics-evaluation-data-stage-11-findings.md` for
-   product counts and methodological limits. Published funnels are pooled. The per-period
-   funnels item is in `specs/deferred_items.md`, section `23-cps-job-change-flows`
-   (plan 26, Handoff) (Resolved at resume, 2026-11-30).
+O21 is complete (owner, 2026-12-01). The [CPS job-change flows section](evaluation-protocol.md#cps-job-change-flows)
+applies Stage 29’s descriptive-only decision to the selected Stage 11 run and its verified
+replay. [Approved design](completed/evaluation-protocol-cps-job-change-flows.md)
+
+The ranked list is empty.
 
 ## Ranked list — Track H
 
