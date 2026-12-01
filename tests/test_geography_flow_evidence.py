@@ -436,3 +436,56 @@ def test_empty_score_keys_project_no_replicates(bundle):
     selected = evidence.authenticate_evidence(selection)
     empty_keys = evidence.read_panel(selected).cells.select(STAT_KEY_COLUMNS).head(0)
     assert evidence.read_replicates(selected, empty_keys).is_empty()
+
+
+def test_select_two_scored_keys_preserves_both_replicate_sets(bundle):
+    selection, _ = bundle
+    selected = evidence.authenticate_evidence(selection)
+    panel = evidence.read_panel(selected).cells
+    keys = panel.filter(pl.col('n_unweighted').is_in([31, 40])).select(STAT_KEY_COLUMNS)
+    assert keys.height == 2 and panel.height == 3
+    result = evidence.read_replicates(selected, keys)
+    expected = {key: list(range(1, 81)) for key in keys.iter_rows()}
+    actual = result.group_by(STAT_KEY_COLUMNS).agg(pl.col('replicate').sort())
+    assert {row[:-1]: row[-1] for row in actual.iter_rows()} == expected
+
+
+def test_four_digit_area_code_refused_with_consistent_unit_ids(bundle):
+    selection, directory = bundle
+    original = 'geography:2020:residence_puma:0100001'
+    shortened = 'geography:2020:residence_puma:010001'
+
+    def change_registry(rows):
+        for row in rows:
+            if row['unit'] == original:
+                row.update(unit=shortened, area_code='0001')
+
+    def change_references(rows):
+        for row in rows:
+            if row['unit_a'] == original:
+                row['unit_a'] = shortened
+
+    edit_rows(directory / UNITS, change_registry)
+    for table in (TARGETS, SUPPORT):
+        edit_rows(directory / table, change_references)
+    selected = evidence.authenticate_evidence(repin_evidence(selection))
+    with pytest.raises(evidence.FlowRefused, match='^unit_identity$'):
+        evidence.read_panel(selected)
+
+
+def test_zero_cell_mass_refused_despite_exact_origin_closure(bundle):
+    selection, directory = bundle
+
+    def transfer_target_mass(rows):
+        rows[0].update(n_weighted=0., value=0.)
+        rows[2].update(n_weighted=64., value=1.)
+
+    def transfer_support_mass(rows):
+        rows[0].update(cell_weight_sum_exact='0', cell_mass=0.)
+        rows[4].update(cell_weight_sum_exact='128', cell_mass=64.)
+
+    edit_rows(directory / TARGETS, transfer_target_mass)
+    edit_rows(directory / SUPPORT, transfer_support_mass)
+    selected = evidence.authenticate_evidence(repin_evidence(selection))
+    with pytest.raises(evidence.FlowRefused, match='^denominator_reconciliation$'):
+        evidence.read_panel(selected)
