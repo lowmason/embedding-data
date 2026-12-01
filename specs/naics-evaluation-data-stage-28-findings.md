@@ -197,11 +197,12 @@ commit `49bdfd99bc3f938cf3c034a7d7e851a4e11c282b`, a descendant of
 `25836dc`. All 66 frozen r5 software files matched `b42a8de`. Both host
 checks were clear before each command. Each read authenticated the detached
 inventory and the four members listed in section 3, and rechecked input
-identity at the end. Timings include authentication.
+identity at the end. Timings include authentication. The private receipt
+directory for this run was `/tmp/acs-eligibility.xXrqOcLs`.
 
 ```bash
 umask 077
-stage28_receipts=/tmp/acs-eligibility.xXrqOcLs
+stage28_receipts=$(mktemp -d /tmp/acs-eligibility.XXXXXXXX)
 stage28_args=(--data-dir /Users/lowell/Projects/embedding-data/data
               --run stage9_acs_targets_20261126_r5
               --outputs-sha256 674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26)
