@@ -240,3 +240,21 @@ def test_distinct_origin_areas_in_one_state(tmp_path):
     assert state['stages']['published'] == counts(2, 3, 103)
     assert state['stages']['scored'] == counts(1, 1, 32)
     assert state['losses'] == {'below_floor': loss(1, 31), 'origin_missing': loss(1, 40)}
+
+
+@pytest.mark.parametrize('count', [31, 32], ids=['below-floor', 'at-floor'])
+def test_unframed_area_in_a_registered_state(tmp_path, monkeypatch, count):
+    # Each state's published unit is 00001. State 01 is in the registry with a different area.
+    flows = (('01', '01', count, '32', '128'), DEFAULT_FLOWS[1],
+             ('02', '02', 40, '0.2', '0.2'))
+    panel = panel_at(tmp_path / 'evidence', flows)
+    package = write_predictors(tmp_path / 'predictors')
+    frame = package.root / 'frame.parquet'
+    pl.read_parquet(frame).with_columns(
+        pl.when(pl.col('state_fips') == '01').then(pl.lit('00002')).otherwise(pl.col('area_code'))
+        .alias('area_code')).write_parquet(frame)
+    predictors = load_predictors(repin_predictors(package))
+    monkeypatch.setattr(FrozenPredictors, 'predict_origin',
+                        lambda *_: pytest.fail('predicted on an incompatible area registry'))
+    with pytest.raises(FlowRefused, match='^frame_compatibility$'):
+        flow.build_coverage(panel, predictors, flow.CoverageMinimums(1, 1))
