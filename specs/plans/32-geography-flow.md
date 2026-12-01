@@ -21,7 +21,7 @@
 - Apply R8.1, R8.4 and AM4 as scoped by the spec and O20. Use aggregate evidence, keep the panel sealed for judging, and cite IPUMS USA in ACS reporting. Keep all judging and overlapping descriptive evidence out of training, curriculum, hard-negative mining, model selection and calibration.
 - Use synthetic files generated under pytest temporary roots for all six tasks. Use the Python fixture entry point in Task 6. The later opening gate in this plan governs every production access, including inventory authentication and post-mapping coverage.
 - Keep the producer, its frozen software and dependency closure, Stage 28 eligibility, and the evaluation protocol outside the file map. Scope covers directed cell agreement on the covered panel. Other consumers and strata, ranking, totals, new splits, and unseen-place claims need independent decisions.
-- Before commits and the full test suite, follow the host checks in [CLAUDE.md](../../CLAUDE.md). Stop on a real hit from either `pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'` or `pgrep -fl 'embedding_data|embedding-data'`. Use the explicit isolated checkout and the existing lock.
+- Before commits and the full test suite, run `pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'` and `pgrep -fl 'embedding_data|embedding-data'` with host process visibility as in [CLAUDE.md](../../CLAUDE.md). For fixture execution, D2 permits overlap with a test job in a separate isolated checkout once its command, working directory and selected test inputs establish fixture-only use. Inspect child-process ancestry when needed. Stop on a real Stage 9 operation, a job using production data, an unidentified job or inconclusive process visibility. Use the explicit isolated checkout and the existing lock.
 
 ## Review Focus
 
@@ -34,6 +34,7 @@
 ## Decisions
 
 - **D1** (owner, plan review, 2026-12-01): “Plan approved.” Proceed with Tasks 1–6 and the provisional synthetic input contract. Apply the separate admission gate before any real r5 access. Applied in: Global Constraints and Tasks 1–6.
+- **D2** (owner, plan review, 2026-12-01): Permit confirmed fixture-only tests in separate isolated checkouts to overlap during Plan 32 fixture execution. Apply the original host stop rule to any later operational opening. Applied in: Global Constraints and Later Opening Gate.
 
 ---
 
@@ -166,7 +167,7 @@ This is the operational dependency and acceptance sequence for the consumer. The
 
 1. Freeze the actual artifact, approved endpoint map, frame, points, jobs, reference parameters, matrix, code and calibration receipts in their decision homes. Verify calibration independence, including overlapping descriptive evidence. Revisit the provisional contract against those inputs. Freeze rules, thresholds and publication scope before reading evidence.
 2. Require the approved operational commuting entry to bind the exact role, product, measure, named consumer spec and admitting commit, run, detached hash and all five members, including replicates. Pending, missing or mismatched authority stops the opening before any r5 filesystem access. Document the reviewed production call and its data root as part of the admitting package.
-3. After these approvals and the host checks, log the opening and use `stage9_acs_targets_20261126_r5` under `derived/acs/targets/` in the designated data root. Use these committed O20 pins with authenticated inventory byte sizes.
+3. After these approvals, run both host checks in Global Constraints with host process visibility. Stop on a real hit from either check. When clear, log the opening and use `stage9_acs_targets_20261126_r5` under `derived/acs/targets/` in the designated data root. Use these committed O20 pins with authenticated inventory byte sizes.
 
    | File | SHA-256 |
    | --- | --- |
