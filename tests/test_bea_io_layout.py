@@ -100,7 +100,7 @@ def test_grouped_registration_requires_one_member_per_row_and_explicit_notes(fie
 def test_trailing_total_registration_requires_distinct_positions_titles_codes_and_sources(fields):
     value = grouped_layout_value()
     value['use']['trailing_totals'][1].update(fields)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='trailing total'):
         bea_io_layout.parse_layout(value)
 
 

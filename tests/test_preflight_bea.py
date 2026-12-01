@@ -1015,7 +1015,22 @@ def test_measure_counts_a_negative_zero_as_its_own_zero_form(script, capsys, env
     rows = known_rows(extra={('2122B0', '2122A0'): Stored('-0')})
     report = staged_measure(script, capsys, env, rows)
     assert report['use']['zero_forms'] == {'': 13, '-0.0': 1}
-    assert report['asks'][1]['reason'] == 'several_zero_forms'
+    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK]
+
+
+@pytest.mark.parametrize('keep_blanks, expected_forms', [
+    (True, {'': 12, '0.0': 1, '-0.0': 1}), (False, {'0.0': 13, '-0.0': 1}),
+], ids=['with-blanks', 'without-blanks'])
+def test_measure_preserves_both_numeric_zero_signs_without_an_ask(
+        keep_blanks, expected_forms, script, capsys, env):
+    rows = known_rows(extra={('2122B0', '2122A0'): Stored('-0'), ('111CA', 'S00102'): 0})
+    if not keep_blanks:
+        for row in rows[USE.first_row:]:
+            row[USE.first_column:] = [0 if value is None else value
+                                      for value in row[USE.first_column:]]
+    report = staged_measure(script, capsys, env, rows)
+    assert report['use']['zero_forms'] == expected_forms
+    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK]
 
 
 def test_measure_reads_a_nonempty_zero_marker(script, capsys, env):
@@ -1029,13 +1044,16 @@ def test_measure_reads_a_nonempty_zero_marker(script, capsys, env):
     assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK]
 
 
-def test_measure_asks_for_a_numeric_zero_beside_a_nonempty_marker(script, capsys, env):
+@pytest.mark.parametrize('zero, spelling', [(0, '0.0'), (Stored('-0'), '-0.0')],
+                         ids=['positive-zero', 'negative-zero'])
+def test_measure_asks_for_a_numeric_zero_beside_a_nonempty_marker(zero, spelling, script,
+                                                                 capsys, env):
     layout = replace(LAYOUT, use=replace(USE, zero_marker='...'))
-    rows = known_rows(layout.use, extra={('2122B0', '2122A0'): 0})
+    rows = known_rows(layout.use, extra={('2122B0', '2122A0'): zero})
     report = staged_measure(script, capsys, env, rows, layout=layout)
-    assert report['use']['zero_forms'] == {'...': 13, '0.0': 1}
-    assert report['asks'][1] == {'reason': 'several_zero_forms',
-                                 'forms': {'...': 13, '0.0': 1}}
+    assert report['use']['zero_forms'] == {'...': 13, spelling: 1}
+    assert [ask['reason'] for ask in report['asks']] == [SHARE_ASK, 'several_zero_forms']
+    assert report['asks'][1]['forms'] == {'...': 13, spelling: 1}
 
 
 def test_measure_counts_an_empty_cell_as_unknown_when_the_marker_is_not_empty(

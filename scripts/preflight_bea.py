@@ -22,8 +22,8 @@ registry fields. The controller supplies companion identifiers and grouping meta
 concordance, then `stops`, `asks` and `ok`. A stop is any scan problem (error and uncached
 formula cells included), any unknown cell text, any unknown NAICS token form, any NAICS code
 that is not a NAICS 2017 node and any line whose total gap is outside the rounding bound. An
-ask is a no-member share above 5% of the Use codes or a combination of zero forms other
-than the adopted blank and unsigned numeric zero. The report also lists every computable
+ask is a no-member share above 5% of the Use codes or multiple zero forms that include a
+nonnumeric, nonblank marker. The report also lists every computable
 gap that exceeds the separate nonzero-only rounding screen. The NAICS edition and the
 table's existence are document checks that the controller reads from the output.
 
@@ -51,7 +51,7 @@ from embedding_data import bea_io_layout, bea_io_raw, bea_io_reader, bea_io_sele
 
 OUTSIDE_LISTED = 20
 SHARE_LIMIT_PERCENT = 5
-APPROVED_ZERO_FORMS = frozenset(('', '0.0'))
+APPROVED_ZERO_FORMS = frozenset(('', '0.0', '-0.0'))
 WORKBOOK_SUFFIX = '.xlsx'
 USE_TO_FILL = ('column_roles', 'intermediate_total_column', 'intermediate_total_row',
                'row_roles', 'zero_marker')
@@ -495,8 +495,9 @@ def judge(use: dict, concordance: dict, cross: dict) -> tuple[list[dict], list[d
         asks.append({'reason': f'no_member_share_above_{SHARE_LIMIT_PERCENT}_percent',
                      'no_member': cross['no_member_use_codes'],
                      'use_codes': cross['use_code_count']})
-    if len(use['zero_forms']) > 1 and set(use['zero_forms']) != APPROVED_ZERO_FORMS:
-        asks.append({'reason': 'several_zero_forms', 'forms': use['zero_forms']})
+    zero_forms = use['zero_forms']
+    if len(zero_forms) > 1 and zero_forms.keys() - APPROVED_ZERO_FORMS:
+        asks.append({'reason': 'several_zero_forms', 'forms': zero_forms})
     return sorted(stops, key=lambda item: item['reason']), asks
 
 
