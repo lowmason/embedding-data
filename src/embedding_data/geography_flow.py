@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from fractions import Fraction
 from itertools import groupby
 from operator import itemgetter
 
@@ -223,11 +224,30 @@ def _undefined_reasons(replicates):
     return dict(replicates.filter(undefined).group_by('reason').len().iter_rows())
 
 
-def _panel_losses(panel, truth):
-    models = ('reference_share', 'candidate_share')
-    errors = [(pl.col(model) - pl.col(truth)).abs().mean().alias(model) for model in models]
-    return (panel.group_by('replicate', *ORIGIN_FIELDS).agg(errors)
-            .group_by('replicate').agg(pl.col(*models).mean()).sort('replicate'))
+def _origin_losses(rows):
+    '''Average each model's errors over this origin for the point and each replicate.'''
+    _, references, candidates, cell_samples = zip(*rows, strict=True)
+    predictions = tuple(map(Fraction, references)), tuple(map(Fraction, candidates))
+    for sample in zip(*cell_samples, strict=True):
+        truths = tuple(map(Fraction, sample))
+        yield tuple(sum(abs(pred - truth) for pred, truth in zip(model, truths, strict=True))
+                    / len(truths) for model in predictions)
+
+
+def _panel_losses(panel, include_replicates):
+    # Exact binary fractions keep even extreme signed estimates and avoid artificial sampling
+    # variance when identical numbers are reduced in a different order across replicates.
+    sample_columns = ['value', 'estimate'] if include_replicates else ['value']
+    rows = panel.select(pl.struct(ORIGIN_FIELDS).alias('origin'), 'reference_share',
+                        'candidate_share', pl.concat_list(sample_columns).alias('samples'))
+    rows = rows.sort('origin').iter_rows()
+    sample_count = 1 + REPLICATE_COUNT if include_replicates else 1
+    sums = [[Fraction(), Fraction()] for _ in range(sample_count)]
+    for origin_count, (_, group) in enumerate(groupby(rows, key=itemgetter(0)), start=1):
+        for total, (reference, candidate) in zip(sums, _origin_losses(group), strict=True):
+            total[0] += reference
+            total[1] += candidate
+    return [(reference / origin_count, candidate / origin_count) for reference, candidate in sums]
 
 
 def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResult:
@@ -239,16 +259,15 @@ def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResu
     '''
     panel = _attach_replicates(require_score_cells(coverage), replicates)
     reasons = _undefined_reasons(replicates)
-    point = _panel_losses(panel.with_columns(replicate=pl.lit(0)), 'value')
-    _, reference, candidate = point.row(0)
-    improvement = reference - candidate
-    losses_pp = (100 * reference, 100 * candidate, 100 * improvement)
+    point, *replicate_losses = _panel_losses(panel, include_replicates=not reasons)
+    reference, candidate = point
+    improvement = float(reference - candidate)
+    losses_pp = (float(100 * reference), float(100 * candidate), 100 * improvement)
     if reasons:
         return ScoreResult(*losses_pp, None, None, 'inconclusive', reasons)
 
-    losses = _panel_losses(panel.explode('replicate', 'estimate'), 'estimate')
-    contrasts = losses['reference_share'] - losses['candidate_share']
-    se = replicate_se(improvement, tuple(contrasts))
+    contrasts = tuple(float(ref - cand) for ref, cand in replicate_losses)
+    se = replicate_se(improvement, contrasts)
     half_width = 1.96 * se
     lower, upper = improvement - half_width, improvement + half_width
     decision = 'inconclusive'

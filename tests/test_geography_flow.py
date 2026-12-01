@@ -1,6 +1,7 @@
 '''Shared-coverage checks on synthetic published flows and independent workplace frames.'''
 
 import math
+import random
 from dataclasses import replace
 
 import polars as pl
@@ -390,7 +391,7 @@ def test_two_scored_origins_in_one_state_receive_equal_weight(scoring_panel):
     coverage, reps = scoring_panel
     # Move the second fixture origin to another area in the first origin's state.
     promoted = coverage.score_cells['unit_a'][-1]
-    area = 'residence_puma:0100002'
+    area = 'geography:2020:residence_puma:0100002'
     renamed = pl.when(pl.col('unit_a') == promoted).then(pl.lit(area)).otherwise('unit_a')
     cells = coverage.score_cells.with_columns(
         renamed.alias('unit_a'), origin_state_fips=pl.lit('01'),
@@ -493,3 +494,61 @@ def test_above_one_replicate_is_a_defined_estimate(scoring_panel):
     # The point is 0.5. A value above both frozen predictions has the same contrast.
     score = flow.score_panel(one_cell, changed_row(reps.head(80), 0, estimate=1.125))
     assert (score.improvement_pp, score.se_pp, score.decision) == (25., 0., 'candidate_better')
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['positive-point', 'negative-point'])
+def test_nonzero_point_with_crossing_interval(scoring_panel, swap):
+    coverage, reps = scoring_panel
+    cell = coverage.score_cells.head(1)
+    if swap:
+        cell = cell.with_columns(pl.col('reference_share').alias('candidate_share'),
+                                 pl.col('candidate_share').alias('reference_share'))
+    reps = reps.head(80).with_columns(estimate=pl.lit(0.25))
+    score = flow.score_panel(replace(coverage, score_cells=cell), reps)
+    assert score.improvement_pp == (-25. if swap else 25.)
+    assert score.se_pp == 100.
+    assert score.interval_pp == pytest.approx((-221., 171.) if swap else (-171., 221.))
+    assert score.decision == 'inconclusive'
+
+
+@pytest.mark.parametrize('status', ['zero_denominator', 'nonfinite_ratio'])
+def test_one_undefined_estimate_keeps_point(scoring_panel, status):
+    coverage, reps = scoring_panel
+    reps = changed_row(reps, 239, status=status, estimate=None, reason=status)
+    score = flow.score_panel(coverage, reps)
+    assert (score.reference_loss_pp, score.candidate_loss_pp, score.improvement_pp) == (
+        18.75, 6.25, 12.5)
+    assert (score.se_pp, score.interval_pp, score.decision) == (None, None, 'inconclusive')
+    assert score.undefined_replicate_reasons == {status: 1}
+
+
+def test_identical_replicates_have_zero_se_on_many_origins(scoring_panel):
+    coverage, reps = scoring_panel
+    # Different stored shares exercise the two levels of floating-point averaging.
+    rng = random.Random(803)
+    origins = pl.DataFrame({
+        'origin_area_code': [f'{i:05d}' for i in range(1, 101)],
+        'value': [0.75 + rng.random() / 4 for _ in range(100)],
+        'reference_share': [2. ** -60] * 100, 'candidate_share': [2. ** -59] * 100,
+    })
+    cells = (coverage.score_cells.head(1).drop(origins.columns).join(origins, how='cross')
+             .with_columns(pl.concat_str(pl.lit('geography:2020:residence_puma:01'),
+                                         'origin_area_code').alias('unit_a')))
+    ids = reps.head(80).select('replicate', 'status', 'reason')
+    identical = (cells.select(*STAT_KEY_COLUMNS, 'product_id', pl.col('value').alias('estimate'))
+                 .join(ids, how='cross').sample(fraction=1, shuffle=True, seed=803))
+    score = flow.score_panel(replace(coverage, score_cells=cells), identical)
+    assert score.se_pp == 0.
+    assert score.improvement_pp == 100 * 2. ** -60
+    assert score.interval_pp == (score.improvement_pp, score.improvement_pp)
+
+
+@pytest.mark.parametrize('estimate', [1e308, -1e308], ids=['positive', 'negative'])
+def test_extreme_finite_replicates_preserve_the_paired_difference(scoring_panel, estimate):
+    coverage, reps = scoring_panel
+    # Above both probabilities the pointwise contrast is candidate minus reference.
+    # Below both, it has the opposite sign. The equal-origin mean is +/-0.1875.
+    reps = reps.with_columns(estimate=pl.lit(estimate))
+    score = flow.score_panel(coverage, reps)
+    expected_contrast = math.copysign(0.1875, estimate)
+    assert score.se_pp == pytest.approx(200 * abs(expected_contrast - 0.125))
