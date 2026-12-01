@@ -258,3 +258,42 @@ def test_unframed_area_in_a_registered_state(tmp_path, monkeypatch, count):
                         lambda *_: pytest.fail('predicted on an incompatible area registry'))
     with pytest.raises(FlowRefused, match='^frame_compatibility$'):
         flow.build_coverage(panel, predictors, flow.CoverageMinimums(1, 1))
+
+
+def test_counts_both_workplace_areas_in_one_state(tmp_path):
+    flows = (('01', '01', 32, '1', '3'), ('01', '02', 40, '2', '3'))
+    panel = panel_at(tmp_path / 'evidence', flows)
+    second_area = pl.col('destination_state_fips') == '02'
+    panel = replace(panel, cells=panel.cells.with_columns(
+        pl.lit('01').alias('destination_state_fips'),
+        pl.when(second_area).then(pl.lit('00002')).otherwise('destination_area_code')
+        .alias('destination_area_code'),
+        pl.when(second_area).then(pl.lit('geography:2020:work_migration_puma:0100002'))
+        .otherwise('unit_b').alias('unit_b'),
+    ))
+
+    package = write_predictors(tmp_path / 'predictors')
+    workplace = (pl.col('unit_type') == 'work_migration_puma') & (pl.col('state_fips') == '02')
+    for name in ('frame.parquet', 'endpoint_map.parquet', 'features.parquet'):
+        path = package.root / name
+        pl.read_parquet(path).with_columns(
+            pl.when(workplace).then(pl.lit('01')).otherwise('state_fips').alias('state_fips'),
+            pl.when(workplace).then(pl.lit('00002')).otherwise('area_code').alias('area_code'),
+        ).write_parquet(path)
+    result = flow.build_coverage(panel, load_predictors(repin_predictors(package)),
+                                 flow.CoverageMinimums(1, 2))
+    assert result.passed
+    assert result.scored_destinations_by_origin == {EndpointKey('residence_puma', '01',
+                                                                '00001', 2020): 2}
+    assert result.summary['scored_destinations_histogram'] == {'2': 1}
+
+
+def test_origin_minimum_uses_scored_origins_when_cell_minimum_is_met(tmp_path):
+    panel = panel_at(tmp_path / 'evidence', FOUR_ORIGINS)
+    predictors = load_predictors(write_predictors(tmp_path / 'predictors', extra_origins=('04',)))
+    result = flow.build_coverage(panel, predictors, flow.CoverageMinimums(3, 3))
+    assert result.summary['stages']['floor'] == counts(3, 4, 136)
+    assert result.summary['stages']['scored'] == counts(2, 3, 104)
+    assert not result.passed
+    with pytest.raises(FlowRefused, match='^coverage_minimum$'):
+        flow.require_score_cells(result)
