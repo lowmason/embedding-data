@@ -14,6 +14,7 @@ from test_measure_acs_headline_eligibility import (
     CANONICAL_STAFFING,
     OBSERVED_STAFFING,
     PRIVATE_STAFFING,
+    PRODUCT_BY_ID,
     SELECTED_IDS,
     SENSITIVITY_STAFFING,
 )
@@ -94,6 +95,15 @@ def write_receipt(root, receipt):
     path = root / 'receipt.json'
     path.write_text(json.dumps(receipt), encoding='utf-8')
     return path
+
+
+def receipt_inputs(directory, pin):
+    inventory = json.loads((directory / OUTPUTS).read_text())
+    return {
+        'run_id': RUN_ID, 'outputs_sha256': pin,
+        'files': {name: {'size': record['size'], 'sha256': record['sha256']}
+                  for name, record in inventory.items()},
+    }
 
 
 def test_target_batches_and_physical_views(checker, tmp_path, monkeypatch):
@@ -338,14 +348,66 @@ def test_duplicate_typed_alternative_across_batches(
     second.update(unit_b_type=first['unit_b_type'], unit_b=first['unit_b'])
     altered = tmp_path / 'altered'
     directory, pin = rows.publish(altered)
-    inventory = json.loads((directory / OUTPUTS).read_text())
-    receipt['inputs'].update(
-        outputs_sha256=pin,
-        files={name: {'size': record['size'], 'sha256': record['sha256']}
-               for name, record in inventory.items()},
-    )
+    receipt['inputs'] = receipt_inputs(directory, pin)
     monkeypatch.setattr(checker, 'BATCH_SIZE', 1)
     assert checker.main(argv(altered, pin, write_receipt(altered, receipt))) == 2
     captured = capsys.readouterr()
     assert captured.out == ''
     assert captured.err == 'ACS headline eligibility refused (duplicate_target)\n'
+
+
+@pytest.mark.parametrize('bad_measure', ['unknown', None])
+@pytest.mark.parametrize('measure_name', [TOTAL, SHARE])
+@pytest.mark.parametrize('product', [OBSERVED_STAFFING, CANONICAL_STAFFING, PRIVATE_STAFFING],
+                         ids=['observed', 'canonical', 'private'])
+def test_refuse_invalid_native_measure(
+    checker, tmp_path, capsys, product, measure_name, bad_measure,
+):
+    rows = FixtureRows()
+    rows.add_cell(product, measure_name, 3)
+    original = tmp_path / 'original'
+    _, original_pin = rows.publish(original)
+    receipt = measure(original, original_pin)
+
+    rows.targets[product.view][0]['measure'] = bad_measure
+    altered = tmp_path / 'altered'
+    directory, pin = rows.publish(altered)
+    receipt['inputs'] = receipt_inputs(directory, pin)
+    assert checker.main(argv(altered, pin, write_receipt(altered, receipt))) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ''
+    assert captured.err == 'ACS headline eligibility refused (target_measure)\n'
+
+
+def test_workplace_strata_and_one_record_boundary(checker, tmp_path):
+    # Each entry gives the group, unweighted support, point and SE of a published share.
+    cells = (
+        [('A', 1, 0.5, 0.15), ('B', 11, 1.0, 0.4)],
+        [('A', 3, 1.0, 0.1), ('A', 4, 1.0, 0.2), ('A', 8, 1.0, 0.4)],
+        [('A', 2, 1.0, 0.1), ('B', 7, 1.0, 0.2), ('C', 3, 1.0, None)],
+        [('A', 8, 1.0, 0.1), ('A', 9, 1.0, 0.1), ('A', 10, 1.0, 0.2), ('B', 4, 1.0, 0.3)],
+    )
+    expected = (
+        ('industry', 'observed', [1, 1], 1, 1),
+        ('industry', 'canonical', [0, 0, 1], 2, 7),
+        ('occupation', 'observed', [1, 2], 2, 9),
+        ('occupation', 'canonical', [0, 1, 0, 1], 4, 31),
+    )
+    workplace_ids = SELECTED_IDS[2:]
+    rows = FixtureRows()
+    for product_id, shares in zip(workplace_ids, cells, strict=True):
+        for group, count, value, se in shares:
+            rows.add_cell(
+                PRODUCT_BY_ID[product_id], SHARE, count, unit_a=group, value=value, se=se,
+            )
+    _, pin = rows.publish(tmp_path)
+    receipt = measure(tmp_path, pin)
+    for product_id, (dimension, view, histogram, n_cells, support) in zip(
+        workplace_ids, expected, strict=True,
+    ):
+        row = receipt['products'][product_id]
+        assert (row['family'], row['dimension'], row['view']) == ('area_mix', dimension, view)
+        assert row['histogram'] == histogram
+        assert row['cells']['retained'] == n_cells
+        assert row['unweighted_support']['retained'] == support
+    assert checker.check(tmp_path, RUN_ID, pin, receipt) is None

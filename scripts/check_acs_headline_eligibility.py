@@ -13,7 +13,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from embedding_data.acs_mapping_inputs import _read_json
-from embedding_data.acs_target_contract import PRODUCTS, Product
+from embedding_data.acs_target_contract import MEASURES, PRODUCTS, Product
 from scripts.measure_acs_headline_minimum_count import (
     TARGET_FILES,
     Bundle,
@@ -175,6 +175,9 @@ def _scan_targets(bundle: Bundle, selected: dict[str, Product]) -> dict:
             for batch in parquet.iter_batches(
                 batch_size=BATCH_SIZE, columns=[*SCOPE_COLUMNS, 'measure', *CELL_COLUMNS],
             ):
+                measures = batch.column('measure').unique().to_pylist()
+                if any(measure not in MEASURES for measure in measures):
+                    raise Refused('target_measure')
                 scopes = pa.Table.from_batches([batch.select(SCOPE_COLUMNS)]).group_by(
                     SCOPE_COLUMNS, use_threads=False,
                 ).aggregate([([], 'count_all')])
