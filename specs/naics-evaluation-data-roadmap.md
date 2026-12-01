@@ -463,6 +463,21 @@ Stage 26, and O29 joined it ahead of O20. O29 left the list as Stage 28 (owner, 
 
 1. O20 — ACS protocol section. Design sessions only
 
+   **Workplace area mix (2026-12-01).** [Plan 30](plans/30-independent-workplace-area-mix.md)
+   Tasks 1–4 merged in [PR #93](https://github.com/lowmason/embedding-data/pull/93).
+   The qualification findings leave both panels waiting, and the fixture checks passed.
+   [PR #95](https://github.com/lowmason/embedding-data/pull/95) records the public 2024 county
+   QCEW feasibility check. All 1,004 workplace PUMAs aligned geographically. For at least two
+   of the four mapped industries, 691 PUMAs had every required county row, 412 had fully disclosed
+   counts, and 438 met the sensitivity rule that lets absent rows contribute zero while excluding
+   suppressed counts. These are source coverage counts.
+
+   Tasks 5–9 remain pending. Task 5 needs consumer-owner acceptance of each panel's representation
+   lineage, independent development outcome and place covariates, and mapping evidence before fitting.
+   Tasks 7 and 8 each require panel qualification and separate shared-protocol owner admission naming
+   the exact admitting commit before locating or reading r5.
+   [Consumer decision home](independent-workplace-area-mix.md#owner-review-and-decision-homes)
+
 ## Ranked list — Track G
 
 At the resume after Stages 9 and 11 (owner, 2026-11-28), O28 joined the list and left it as
