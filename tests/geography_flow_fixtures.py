@@ -1,6 +1,7 @@
 '''Synthetic Stage 9 aggregate files with independently supplied selection pins.'''
 
-from dataclasses import asdict
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import polars as pl
@@ -13,6 +14,7 @@ from embedding_data.acs_target_contract import (
     SUPPORT_SCHEMA,
     UNIT_SCHEMA,
 )
+from embedding_data.acs_target_units import puma_unit
 from embedding_data.geography_flow_evidence import EvidenceSelection
 from embedding_data.manifest import sha256_file
 from embedding_data.target_contract import TARGET_SCHEMA
@@ -26,21 +28,86 @@ TABLE_SCHEMAS = {
 }
 
 
+PRODUCT_ID = '8d38d5d4875b7d3082d94d3d1e442153feb841e1a66bc852dd64598b4ca7116a'
+PRODUCT = next(product for product in PRODUCTS if product.product_id == PRODUCT_ID)
+
+
+def _unit(area_type, state):
+    kind, unit = puma_unit(area_type, state, '00001')
+    return {
+        'unit_type': kind, 'unit': unit, 'kind': 'native_area', 'area_type': area_type,
+        'state_fips': state, 'area_code': '00001', 'puma_vintage': 2020,
+        'roles': ['residence'] if area_type == 'residence' else ['migration', 'workplace'],
+        'area_lookup_ids': ['fixture-lookup'], 'factor_keys': ['fixture-factor'],
+    }
+
+
+def _aggregate_rows():
+    units = [_unit(area, state) for area in ('residence', 'work_migration')
+             for state in ('01', '02')]
+    observed, support, replicates = [], [], []
+    for origin, dest, count, exact, denominator in [
+        (0, 2, 31, '32', '128'), (0, 3, 32, '96', '128'), (1, 2, 40, '0.2', '0.2'),
+    ]:
+        for measure in ('forward_share', 'annual_average_total'):
+            key = {
+                'view': 'observed', 'source': 'acs', 'family': 'commuting_flow',
+                'sample_set': PRODUCT.sample_set, 'vintage': PRODUCT.vintage,
+                'universe': 'civilian_employed:strict', 'measure': measure,
+                'unit_a_type': units[origin]['unit_type'], 'unit_a': units[origin]['unit'],
+                'unit_b_type': units[dest]['unit_type'], 'unit_b': units[dest]['unit'],
+            }
+            mass, denom = float(exact) / 2, float(denominator) / 2
+            value = mass / denom if measure == 'forward_share' else mass
+            common = {'n_unweighted': count, 'flags': ['size_gate_pending']}
+            observed.append(key | common | {'value': value, 'se': 0., 'se_method': 'replicate',
+                                             'n_weighted': mass})
+            pooled = key | common | {
+                'point_status': 'defined', 'record_kind': 'cell', 'component_year': 0,
+                'product_id': PRODUCT_ID, 'pool_divisor': 2, 'denominator_mass': denom,
+                'cell_mass': mass, 'cell_weight_sum_exact': exact,
+                'denominator_weight_sum_exact': denominator,
+            }
+            support.extend([pooled, pooled | {'component_year': 2023}])
+            replicates.extend(key | {'product_id': PRODUCT_ID, 'replicate': k, 'estimate': value,
+                                     'status': 'defined', 'pool_divisor': 2}
+                              for k in range(1, 81))
+    sibling = next(p for p in PRODUCTS if p.family == PRODUCT.family
+                   and p.base_universe == PRODUCT.base_universe
+                   and p.evidence_policy == 'sensitivity')
+    other = {'universe': 'civilian_employed:sensitivity'}
+    observed.append(observed[0] | other)
+    support.append(support[0] | other | {'product_id': sibling.product_id})
+    replicates.append(replicates[0] | other | {'product_id': sibling.product_id})
+    return dict(zip(TABLE_SCHEMAS, (observed, support, units, replicates), strict=True))
+
+
+def repin_evidence(selection: EvidenceSelection, *, update_tables: bool = True):
+    directory = selection.data_root / 'derived/acs/targets' / selection.run_id
+    inventory = {name: target_io.file_record(directory / name) for name in TABLE_SCHEMAS}
+    if update_tables:
+        report = json.loads((directory / 'report.json').read_text())
+        report['tables'] = {
+            Path(name).stem: {key: record[key] for key in ('rows', 'columns', 'schema')}
+            for name, record in inventory.items()
+        }
+        target_io.write_json(directory / 'report.json', report)
+    inventory['report.json'] = target_io.file_record(directory / 'report.json')
+    manifest_path = directory / 'outputs.json'
+    target_io.write_json(manifest_path, inventory)
+    return replace(selection, outputs_sha256=sha256_file(manifest_path),
+                   member_pins={name: record['sha256'] for name, record in inventory.items()})
+
+
 def write_evidence(root: Path) -> EvidenceSelection:
     root = root.resolve()
     directory = root / 'derived/acs/targets' / FIXTURE_RUN
     directory.mkdir(parents=True)
+    rows = _aggregate_rows()
     for name, schema in TABLE_SCHEMAS.items():
-        pl.DataFrame(schema=schema).write_parquet(directory / name)
-    inventory = {name: target_io.file_record(directory / name) for name in TABLE_SCHEMAS}
+        pl.DataFrame(rows[name], schema=schema).write_parquet(directory / name)
     target_io.write_json(directory / 'report.json', {
-        'schema_version': SCHEMA_VERSION,
-        'run_id': FIXTURE_RUN,
-        'products': [{'product': asdict(product), 'target_rows': 0} for product in PRODUCTS],
-        'tables': {Path(name).stem: record for name, record in inventory.items()},
+        'schema_version': SCHEMA_VERSION, 'run_id': FIXTURE_RUN,
+        'products': [{'product': asdict(PRODUCT), 'target_rows': 6}],
     })
-    inventory['report.json'] = target_io.file_record(directory / 'report.json')
-    manifest_path = directory / 'outputs.json'
-    target_io.write_json(manifest_path, inventory)
-    member_pins = {name: record['sha256'] for name, record in inventory.items()}
-    return EvidenceSelection(root, FIXTURE_RUN, sha256_file(manifest_path), member_pins)
+    return repin_evidence(EvidenceSelection(root, FIXTURE_RUN, '', {}))
