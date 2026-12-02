@@ -28,6 +28,7 @@ def _unit_table(selected, out):
     table = pl.read_parquet(selected.members['acs_code_lookup'])
     validate_table('code', table)
     registry = {axis: [] for axis in AXES}
+    special_refs = {axis: set() for axis in AXES}
     for row in table.iter_rows(named=True):
         kind, unit = observed_unit(row['system'], row['code_lookup_id'])
         out.add('units', {'unit_type': kind, 'unit': unit, 'kind': 'observed_code',
@@ -35,7 +36,11 @@ def _unit_table(selected, out):
                           **{'code_' + k: v for k, v in row.items()}})
         axis = 'industry' if row['system'] == 'naics' else 'occupation'
         registry[axis].append((row['code_lookup_id'], unit, row['mapping_status']))
-    return registry
+        if row['mapping_status'] == 'documented_special':
+            record = 'acs_code_lookup.parquet#code_lookup_id=' + row['code_lookup_id']
+            special_refs[axis].add(record)
+            special_refs[axis].update(row['reference_locators'])
+    return registry, special_refs
 
 
 def _age_bin(age):
@@ -82,8 +87,11 @@ def _feature_expressions(rules, field):
     statuses = {int(code): value_status(rules, field, int(code))
                 for code in [*spec['categories'], *spec['sentinels']]}
     default = 'unavailable' if spec['categories'] else 'valid'
-    status = pl.when(raw.is_null() | source_value.is_null()).then(pl.lit('unavailable')).otherwise(
+    status = pl.when(raw.is_null()).then(pl.lit('unavailable')).otherwise(
         raw.replace_strict(statuses, default=default, return_dtype=pl.String))
+    if spec['applicability_field'] != field:
+        status = pl.when((status == 'valid') & source_value.is_null()).then(
+            pl.lit('adjusted_value_unavailable')).otherwise(status)
     if field in QUANTILES:
         value = source_value
     else:
@@ -157,7 +165,38 @@ def _membership(source, rules, axis, base, policy, field):
     return frame.with_columns(reason=_reason(tests, 'selected')), [*base_flags, *feature_flags]
 
 
-def _diagnostics(rows, out, meta, flags, rules, field):
+def _decision_locators(meta, flags, rules, field, special_refs):
+    axis = meta['axis']
+    code = AXES[axis][1]
+    axis_refs = {f'dataDscr/var[@name="{code}"]',
+                 f'acs_core_canonical.parquet#{axis}_code_lookup_id',
+                 'acs_code_lookup.parquet#code_lookup_id,mapping_status'}
+    locators = {k: item['locator'] for k, item in (rules['evidence'] | rules['flags']).items()}
+    base = axis_refs | {locators['EMPSTATD']}
+    feature_flags = rules['fields'][field]['flags']
+    if meta['base_universe'] == 'private_wage_salary':
+        base.add(locators['CLASSWKRD'])
+    if meta['policy'] == 'strict':
+        base.update(locators[f] for f in flags if f not in feature_flags)
+    raw = rules['fields'][field]['applicability_field']
+    value_refs = {locators[raw], locators[field]}
+    selected = base | value_refs
+    if meta['policy'] == 'strict':
+        selected.update(locators[f] for f in flags)
+    return {
+        'eligible_base': base, 'selected': selected,
+        'outside_civilian_universe': {locators['EMPSTATD']},
+        'outside_private_universe': {locators['CLASSWKRD']},
+        'unusable_' + axis + '_category': axis_refs,
+        'special_military': axis_refs | special_refs[axis],
+        'adjusted_value_unavailable': {locators[field]}, 'valid_zero_wage': value_refs,
+        **{status: {locators[raw]} for status in
+           {'unavailable', *rules['fields'][field]['sentinels'].values()}},
+        **{name: {locators[name]} for name in flags},
+    }
+
+
+def _diagnostics(rows, out, meta, flags, rules, field, special_refs):
     # One aggregate scan per product configuration. These keys have finite DDI domains:
     # two components, the fixed partitions, and the statuses of this feature's flags.
     tags = [pl.concat_str(pl.lit('base/'), pl.col('base_reason')),
@@ -172,14 +211,14 @@ def _diagnostics(rows, out, meta, flags, rules, field):
     summary = rows.select('component', 'PERWT', pl.concat_list(tags).list.drop_nulls().alias(
         'tag')).explode('tag').group_by('component', 'tag').agg(pl.len().alias('n'),
                                                                 pl.col('PERWT').sum())
+    locators = _decision_locators(meta, flags, rules, field, special_refs)
     for component, tag, n, mass in summary.collect(engine='streaming').iter_rows():
         kind, reason = tag.split('/', 1)
         variable = reason.split(':', 1)[0]
-        evidence = rules['flags'].get(variable, rules['fields'][field])
         out.add('diagnostics', {**meta, 'source': 'acs', 'family': 'worker_profile',
                 'component': component, 'unit_a': 'all', 'partition_kind': kind, 'reason': reason,
                 'n_unweighted': n, 'weight_sum_exact': str(mass), 'weighted_mass': float(mass) / 2,
-                'reference_locators': [evidence['locator']]})
+                'reference_locators': sorted(locators[variable])})
 
 
 def write_acs_profiles(selected: SelectedInputs, scratch: Path) -> dict[str, Path]:
@@ -189,7 +228,7 @@ def write_acs_profiles(selected: SelectedInputs, scratch: Path) -> dict[str, Pat
     with TemporaryDirectory(dir=scratch) as tmp, closing(estimation.disk_store(
             Path(tmp) / 'fragments.sqlite')) as db:
         out = estimation.Fragments(db, estimation.SCHEMAS)
-        registry = _unit_table(selected, out)
+        registry, special_refs = _unit_table(selected, out)
         _feature_registry(rules, out)
         source = _source_file(selected, rules, registry, Path(tmp))
         for axis, base, policy, field in product(AXES, BASES, POLICIES, rules['fields']):
@@ -197,7 +236,7 @@ def write_acs_profiles(selected: SelectedInputs, scratch: Path) -> dict[str, Pat
             meta = dict(unit_a_type='acs_' + axis + '_category', axis=axis, base_universe=base,
                         policy=policy, feature='acs_' + field.lower(),
                         kind='quantile' if field in QUANTILES else 'share')
-            _diagnostics(rows, out, meta, flags, rules, field)
+            _diagnostics(rows, out, meta, flags, rules, field, special_refs)
             members = rows.filter(pl.col('population') == 'usable_axis').select(
                 'unit_a', 'component', pl.when(pl.col('reason') == 'selected').then(
                     pl.col('released_value')).alias('value'), pl.col('PERWT').alias('point'),
