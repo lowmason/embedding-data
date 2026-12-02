@@ -3,13 +3,13 @@
 > For agentic workers: REQUIRED NEXT SKILL: derive-roadmap — do not plan this
 > spec directly and do not split it into per-subsystem plans.
 
-This specification defines the evaluation data for `naics-embedder` and its
-planned SOC and geography siblings: what is downloaded, from where, and how it
-is transformed into benchmark targets that measure how industries, occupations,
-and places relate in practice. It covers three sources — OSHA Injury Tracking
-Application establishment summaries, American Community Survey microdata through
-IPUMS USA, and Current Population Survey microdata through IPUMS CPS — plus the
-code harmonization, geography hierarchy, and output tables they share. Evidence
+This specification defines the evaluation data for industry (NAICS),
+occupation (SOC), and U.S. geography embeddings. Its benchmark targets measure
+how industries, occupations, and places relate in practice. It covers three
+core sources — OSHA Injury Tracking Application establishment summaries,
+American Community Survey microdata through IPUMS USA, and Current Population
+Survey microdata through IPUMS CPS — plus the code harmonization, geography
+hierarchy, and output tables they share. Evidence
 sources admitted by [the evidence-sources spec](uncovered-uses-evidence-sources.md)
 add further families, each adopted by its own roadmap stage. The
 *evaluation protocol* that scores embeddings against these targets is
@@ -17,9 +17,10 @@ deliberately excluded and belongs to a successor spec (see Out of scope), which
 is [evaluation-protocol.md](evaluation-protocol.md) *(owner, 2026-11-18)*. Its Sections 3
 and 4 cover ITA co-ownership and the 2023 ITA area mix *(owner, 2026-11-23)*. Its Section 5
 covers the USAspending vendor links *(owner, 2026-11-23)*. Its Section 6 covers the TRI
-parent links *(owner, 2026-11-23)*. Every
-input is free to access and every output is an aggregate; no paid data and no
-microdata release is required to run, test, or reproduce any requirement here.
+parent links *(owner, 2026-11-23)*. Sections 7 and 8 cover BEA input–output
+tables and descriptive CPS job-change flows. R1.2 governs free access. R8.1
+limits shared IPUMS outputs to aggregates, and R8.3 covers the public
+record-level outputs.
 
 ## Design provenance
 
@@ -55,9 +56,14 @@ request can confirm carries an *(open)* marker discharged in Verification.
 **Scripts and spec.** XA and XC implement R3.5 and R4.5. Where a script and this
 spec disagree, this spec governs and the script is corrected.
 
-**Relationship to `naics-embedder`.** This spec adds evaluation data only. It
-changes nothing about the embedder's architecture, curriculum, or training data,
-and R8.4 keeps its tables out of all three.
+**Relationship to training corpora.** On 2026-12-01 the owner restored all three
+evaluation domains to the active roadmap and added independently sourced text
+paired with NAICS or SOC codes as a training-data deliverable. A separate
+corpus specification will govern source admission, permitted uses, and the
+exclusion of held-out entities and duplicate evaluation text from training. The sources
+inventory supplies candidates for that work. R8.4 governs the evaluation
+tables and ITA descriptions in this specification. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work) ·
+[Candidate sources](embedding-eval-training-sources.md)
 
 **Naming.** Filed as `embedding-evaluation-data.md` rather than
 `naics-benchmark.md`: the same tables evaluate the SOC and geography embedders,
@@ -747,9 +753,9 @@ bullet here.
 
 ## Out of scope
 
-- **Embedder training and methods.** Architecture, curriculum, hard-negative
-  mining, and training data are unaffected; R8.4 keeps evaluation data out of
-  them.
+- **Embedder training and methods.** Each embedder owns its architecture,
+  curriculum, hard-negative mining, and model fitting. Preparing independent
+  NAICS and SOC training corpora belongs to the separate corpus specification.
 - **Evaluation protocol.** Distance measures, rank correlations, hierarchical
   scoring of text–code pairs, data splits, and acceptance thresholds are a
   distinct subsystem. **Successor spec required before any embedder is scored.**
