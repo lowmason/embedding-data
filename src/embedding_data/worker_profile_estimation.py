@@ -67,6 +67,14 @@ DESIGNS = {'acs': (80, 2, 'annual-core-2023-2024', 'acs-native', 'replicate'),
 QUARTILES = ('quantile_25', 'quantile_50', 'quantile_75')
 
 
+def scaled_mass(value, divisor):
+    '''Round once on publication, after dividing the exact pooled weight.'''
+    with localcontext() as context:
+        # The exact accumulator holds up to 58 digits. Divisors 1, 2 and 20 terminate.
+        context.prec = 64
+        return float(Decimal(value) / divisor)
+
+
 def _write_rows(path, schema, rows):
     arrow = pl.DataFrame(schema=schema).to_arrow().schema
     with pq.ParquetWriter(path, arrow, compression='zstd') as writer:
@@ -327,8 +335,9 @@ def _emit_stat(out, key, meta, design, parts, series):
         out.add('support', {**stat, 'frame': 'native', 'component': component,
                 'record_kind': record_kind, 'pool_divisor': divisor, 'n_unweighted': n,
                 'denominator_n_unweighted': denom_n, 'cell_weight_sum_exact': str(cell),
-                'denominator_weight_sum_exact': str(denom), 'cell_mass': float(cell) / divisor,
-                'denominator_mass': float(denom) / divisor,
+                'denominator_weight_sum_exact': str(denom),
+                'cell_mass': scaled_mass(cell, divisor),
+                'denominator_mass': scaled_mass(denom, divisor),
                 'point_status': 'defined' if point is not None else 'undefined',
                 'point_reason': None if point is not None else reason,
                 'se_status': 'defined' if se is not None else 'undefined', 'se_reason': se_reason,
@@ -338,7 +347,7 @@ def _emit_stat(out, key, meta, design, parts, series):
             'bootstrap_approximate', 'size_gate_pending']
         out.add('targets', {**stat, 'value': point, 'se': se, 'se_method': method if se is not None
                             else 'none', 'flags': flags, 'n_unweighted': pool[0],
-                            'n_weighted': float(pool[1]) / divisor})
+                            'n_weighted': scaled_mass(pool[1], divisor)})
         out.add_replicates({**stat, 'frame': 'native'}, (
             {'replicate': i, 'pool_divisor': divisor,
              'numerator_sum_exact': n if measure == 'share' else None,

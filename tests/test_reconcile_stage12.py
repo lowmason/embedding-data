@@ -22,7 +22,18 @@ def releases(tmp_path_factory):
 
 
 def build_fixture_releases(home):
+    import cps_flow_fixtures
+
+    monthly_row = cps_flow_fixtures.monthly_row
+
+    def fractional_earner(**fields):
+        if 400000 <= fields.get('CPSIDP', 0) < 400040:
+            fields.update(EARNWT='0.0700', WTFINL='0.0700')
+        return monthly_row(**fields)
+
     with pytest.MonkeyPatch.context() as patch:
+        # Adjust the synthetic originals before manifesting them and measuring any upstream.
+        patch.setattr(cps_flow_fixtures, 'monthly_row', fractional_earner)
         case = seed_stage12_chain(home, patch)
         result = {}
         for survey in ('acs', 'cps'):
@@ -287,3 +298,184 @@ def test_position_alignment_uses_independent_monthly_original(releases, tmp_path
             audit.prepare(root, 'cps/monthly', record, files, tmp_path)
     finally:
         converted.write_bytes(before)
+
+
+@pytest.mark.parametrize('defect', ['unregistered', 'receipt_hash', 'receipt_size', 'empty',
+                                    'unrelated', 'negated', 'hidden', 'wrong_rule', 'duplicate'])
+def test_earnings_receipt_requires_registered_affirmative_evidence(releases, tmp_path, defect):
+    root, selection, directory, _ = releases['cps']
+    selected = json.loads(selection.read_bytes())
+    manifest = root / 'raw/manifest.jsonl'
+    snapshot = root / 'raw/references/stage12-cps-earnings' / selected['earnings']['id']
+    receipt = snapshot / 'receipt.json'
+    document = snapshot / 'hourly_topcodes.html'
+    index, inputs = directory / 'outputs.json', directory / 'inputs.json'
+    files = [manifest, receipt, document, inputs, index]
+    saved = {p: p.read_bytes() for p in files}
+    try:
+        records = [json.loads(line) for line in saved[manifest].splitlines()]
+        receipt_name = receipt.relative_to(root / 'raw').as_posix()
+        if defect == 'unregistered':
+            records = [r for r in records if r['path'] != receipt_name]
+        elif defect in ('receipt_hash', 'receipt_size'):
+            registration, = [r for r in records if r['path'] == receipt_name]
+            if defect == 'receipt_hash':
+                registration['sha256'] = '0' * 64
+            else:
+                registration['size'] += 1
+        else:
+            data = json.loads(saved[receipt])
+            original = data['originals']['hourly_topcodes']
+            rule, = [r for r in original['rules'] if r['rule'] == 'common_ceiling']
+            locator = rule['locator']
+            if defect in ('negated', 'hidden'):
+                replacement = ('Never use ' + locator if defect == 'negated' else
+                               '<script>' + locator + '</script>')
+                document.write_text(document.read_text().replace(locator, replacement))
+                original['citation'].update(target_io.file_record(document))
+            elif defect == 'duplicate':
+                original['rules'].append(rule.copy())
+            elif defect == 'wrong_rule':
+                rule['locator'] = next(r['locator'] for r in original['rules']
+                                       if r['rule'] == 'monthly_cap')
+            else:
+                rule['locator'] = '' if defect == 'empty' else 'IPUMS'
+            receipt.write_text(json.dumps(data))
+            for r in records:
+                if r['path'] == receipt_name:
+                    r.update(target_io.file_record(receipt))
+                if r['path'] == original['citation']['path']:
+                    r.update(original['citation'])
+            pin = hashlib.sha256(receipt.read_bytes()).hexdigest()
+            selected['earnings']['sha256'] = pin
+            child = json.loads(saved[inputs])
+            child['selection'] = selected
+            child['receipts']['earnings']['receipt_sha256'] = pin
+            inputs.write_text(json.dumps(child))
+            inventory = json.loads(saved[index])
+            inventory['inputs.json'] = target_io.file_record(inputs)
+            index.write_text(json.dumps(inventory))
+        manifest.write_text(''.join(json.dumps(r) + '\n' for r in records))
+        file = tmp_path / 'selection.json'
+        file.write_text(json.dumps(selected))
+        current = (root, file, directory, hashlib.sha256(index.read_bytes()).hexdigest())
+        outcome = check(current, tmp_path / 'check', 'cps')
+        assert outcome['status'] == 'invalid'
+        assert outcome['reasons'] == {'earnings_evidence': 1}
+    finally:
+        for p, data in saved.items():
+            p.write_bytes(data)
+
+
+@pytest.mark.parametrize('tamper', ['selected_pin', 'inventory_bytes'])
+def test_wrong_upstream_pin_prevents_scientific_comparison(releases, tmp_path, tamper):
+    root, file, directory, pin = releases['cps']
+    selection = json.loads(file.read_bytes())
+    inventory = root / 'derived/codes' / selection['codes']['id'] / 'outputs.json'
+    previous = inventory.read_bytes()
+    try:
+        if tamper == 'selected_pin':
+            selection['codes']['sha256'] = '0' * 64
+        else:
+            # Keep all members, embedded lineage and selected identity logically identical.
+            inventory.write_bytes(previous + b'\n')
+        wrong = tmp_path / 'wrong.json'
+        wrong.write_text(json.dumps(selection))
+        result = check((root, wrong, directory, pin), tmp_path / 'audit', 'cps')
+        assert result == {'status': 'invalid', 'reasons': {'input_pin': 1}}
+    finally:
+        inventory.write_bytes(previous)
+
+
+@pytest.mark.parametrize('damaged', ['extra_state_pair', 'missing_replicate'])
+def test_migration_key_union_and_intermediate_replicate(releases, tmp_path, damaged):
+    release = releases['cps']
+    directory = release[2]
+    table = 'targets' if damaged == 'extra_state_pair' else 'replicates'
+    file, index = directory / (table + '.parquet'), directory / 'outputs.json'
+    old, old_index = file.read_bytes(), index.read_bytes()
+    try:
+        frame = pl.read_parquet(file)
+        migration = frame.filter(family='migration_flow', sample_set='asec-2025',
+                                 measure='forward_share', universe='interstate_movers:strict')
+        if damaged == 'extra_state_pair':
+            # A new well-typed edge within the 51-state frame, under a previously absent origin.
+            extra = migration[:1].with_columns(pl.lit('geography:2025:state:56').alias('unit_a'))
+            assert frame.filter(unit_a='geography:2025:state:56').is_empty()
+            changed = pl.concat([frame, extra]).sort(audit.ORDER[table])
+        else:
+            stat = migration.filter(replicate=77).row(0, named=True)
+            changed = frame.filter(~pl.all_horizontal(pl.col(k) == stat[k]
+                                                      for k in audit.ORDER[table]))
+        changed.write_parquet(file)
+        inventory = json.loads(old_index)
+        inventory[file.name] = target_io.file_record(file)
+        index.write_text(json.dumps(inventory))
+        pin = hashlib.sha256(index.read_bytes()).hexdigest()
+        result = check(release, tmp_path / 'check', 'cps', pin)
+        assert result['status'] == 'unequal'
+        assert result['extra_rows'] == (damaged == 'extra_state_pair')
+        assert result['missing_keys'] == result['missing_rows'] == (damaged == 'missing_replicate')
+        assert result['reasons'] == {('extra_key' if damaged == 'extra_state_pair'
+                                      else 'missing_key'): 1}
+    finally:
+        file.write_bytes(old)
+        index.write_bytes(old_index)
+
+
+def test_negative_total_quantile_replicate_remains_undefined():
+    frame = pl.DataFrame({'v': [10, 30], 'component': ['2023', '2023'],
+                          'PERWT': [1, 2], 'REPWTP1': [2, -3]})
+    meta = dict(source='acs', count=1, point='PERWT', components=['2023', '2024'])
+    parts, series = estimates.profile_mass(frame.lazy(), meta, 'UHRSWORK', [])
+    assert series['quantile_50'] == [(3, 3, 30.0), (-1, -1, None)]
+    stat = dict(frame='native', measure='quantile_50')
+    records = list(estimates.emit(stat, parts['quantile_50'], series['quantile_50'],
+                                  divisor=2, method='replicate', flags=[]))
+    replicate, = [r for t, r in records if t == 'replicates']
+    assert (replicate['estimate'], replicate['reason']) == (None, 'nonpositive_total')
+
+
+def test_float_tolerance_absolute_boundary_and_relative_term(tmp_path):
+    import math
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(tmp_path / 'fields.sqlite')) as db:
+        book = audit.Book(db, ('2023', '2024'))
+        book.fields_equal({'se': 1_000_000.0}, {'se': 1_000_000.0000005}, 'share')
+        book.fields_equal({'se': 0.0}, {'se': 1e-8}, 'share')
+        assert not book.fields
+        book.fields_equal({'se': 0.0}, {'se': math.nextafter(1e-8, math.inf)}, 'share')
+        assert book.fields == {'se': 1}
+
+
+def test_fresh_fractional_monthly_publication_rounds_mass_once(releases, tmp_path):
+    from decimal import Decimal
+
+    root, file, _, _ = releases['cps']
+    # Always invoke the real producer here, including during repeated mutation probes.
+    result = worker_profile_bundle.build(root, 'cps', 'fractional', json.loads(file.read_bytes()))
+    directory = Path(result['directory'])
+    pin = result['outputs_sha256']
+    targets = pl.read_parquet(directory / 'targets.parquet')
+    support = pl.read_parquet(directory / 'support.parquet')
+    for family in ('worker_profile', 'staffing_pattern'):
+        stats = support.filter(family=family, source='cps', frame='native', component='pool',
+                               cell_weight_sum_exact='2.8000',
+                               denominator_weight_sum_exact='2.8000')
+        assert stats.height and stats['n_unweighted'].min() == 40
+        assert set(stats['cell_mass']) == set(stats['denominator_mass']) == {0.14}
+        public = targets.join(stats.select(audit.STAT), on=audit.STAT, how='semi')
+        assert public.height == stats.height and set(public['n_weighted']) == {0.14}
+    monthly = pl.read_parquet(directory / 'diagnostics.parquet').filter(
+        pl.col('family').is_in(['worker_profile', 'staffing_pattern']),
+        pl.col('weight_sum_exact').is_not_null(), source='cps')
+    assert monthly.filter(weight_sum_exact='0.1400').height
+    for mass, weighted in monthly.select('weight_sum_exact', 'weighted_mass').iter_rows():
+        assert weighted == float(Decimal(mass) / 20)
+    selection = json.loads(file.read_bytes())
+    verified = worker_profile_bundle.verify(root, 'cps', 'fractional', selection,
+                                            outputs_sha256=pin)
+    assert verified['status'] == 'verified'
+    assert check((root, file, directory, pin), tmp_path / 'checked', 'cps')['status'] == 'equal'

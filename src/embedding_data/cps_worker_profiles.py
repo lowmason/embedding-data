@@ -338,7 +338,8 @@ def _diagnose(rows, meta, field, flags, rules, refs, ceiling, units, out):
         out.add('diagnostics', {**meta, 'family': family, 'source': 'cps',
                 'component': period, 'unit_a': 'all', 'partition_kind': kind,
                 'reason': reason, 'n_unweighted': n, 'weight_sum_exact': str(weight),
-                'weighted_mass': float(weight) / DIVISOR, 'reference_locators': sorted(evidence)})
+                'weighted_mass': estimation.scaled_mass(weight, DIVISOR),
+                'reference_locators': sorted(evidence)})
     # The earner base precedes feature validity and allocation. Compute the three documented
     # absences once on that base, including a component with no eligible strict respondents.
     if field == 'EDUC':
@@ -351,7 +352,7 @@ def _diagnose(rows, meta, field, flags, rules, refs, ceiling, units, out):
                     'source': 'cps', 'component': period, 'unit_a': 'all',
                     'partition_kind': 'coverage', 'reason': 'source_feature_unavailable',
                     'n_unweighted': n, 'weight_sum_exact': str(weight),
-                    'weighted_mass': float(weight) / DIVISOR,
+                    'weighted_mass': estimation.scaled_mass(weight, DIVISOR),
                     'reference_locators': sorted(evidence)})
 
 
@@ -412,8 +413,9 @@ def _staff_stat(out, key, meta, design, parts, series):
                     'component': period, 'pool_divisor': DIVISOR, 'n_unweighted': n,
                     'denominator_n_unweighted': dn, 'cell_weight_sum_exact': str(mass),
                     'denominator_weight_sum_exact': str(denominator),
-                    'cell_mass': float(mass) / DIVISOR,
-                    'denominator_mass': float(denominator) / DIVISOR, 'point_status': 'defined',
+                    'cell_mass': estimation.scaled_mass(mass, DIVISOR),
+                    'denominator_mass': estimation.scaled_mass(denominator, DIVISOR),
+                    'point_status': 'defined',
                     'se_status': 'defined' if se is not None else 'undefined',
                     'se_reason': ','.join(f'{i}:zero_denominator' for i in undefined) or None,
                     'undefined_replicates': undefined})

@@ -56,12 +56,36 @@ SAMPLES = {'acs/core': {'us2023a', 'us2024a'}, 'cps/asec': {'cps2025_03s', 'cps2
                cps2025_06s cps2025_07b cps2025_08s cps2025_09s cps2025_11s cps2025_12s
                cps2026_01s cps2026_02b cps2026_03b cps2026_04s cps2026_05s cps2026_06s
                cps2026_07s cps2026_08s cps2026_09s""".split())}
+# Documentary anchors for the independently applied eligibility, pay, and hours rules.
+# The receipt selects original bytes; it does not get to define the meaning of a named rule.
 REFERENCE_RULES = {
-    'earner_study': {'outgoing_months', 'earner_weight', 'positive_weight_universe'},
-    'hourly_topcodes': {'common_ceiling', 'monthly_cap'},
-    'hourwage2': {'hourly_rounded', 'hourly_niu', 'paid_hourly'},
-    'earnweek2': {'weekly_rounded', 'weekly_niu', 'weekly_reference'},
-    'uhrswork1': {'usual_main_job_hours', 'maximum_hours_band', 'hours_vary_or_niu'}}
+    'earner_study': ('cps/outgoing_rotation_notes.shtml', {
+        'outgoing_months': 'month-in-sample 4 or 8',
+        'earner_weight': 'Researchers should use the earnings weight EARNWT',
+        'positive_weight_universe': 'employed persons in outgoing rotation groups '
+                                    'age 16 and older',
+    }),
+    'hourly_topcodes': ('cps/hourly_earnings_topcodes.shtml', {
+        'common_ceiling': 'IPUMS recommends using the lowest topcode value from HOURWAGE2 '
+                          'across all months being analyzed',
+        'monthly_cap': 'identified by taking the maximum of HOURWAGE2 values, '
+                       'excluding NIU records',
+    }),
+    'hourwage2': ('cps-action/variables/hourwage2', {
+        'hourly_rounded': 'Hourly wage (rounded)', 'hourly_niu': '999.99 = N.I.U.',
+        'paid_hourly': 'for those workers paid an hourly wage (and coded as "2" in PAIDHOUR)',
+    }),
+    'earnweek2': ('cps-action/variables/EARNWEEK2', {
+        'weekly_rounded': 'Weekly earnings (rounded)', 'weekly_niu': '999999.99 = N.I.U.',
+        'weekly_reference': 'usually earned per week at their current job, before deductions',
+    }),
+    'uhrswork1': ('cps-action/variables/UHRSWORK1', {
+        'usual_main_job_hours': 'Hours usually worked per week at main job',
+        'maximum_hours_band': '99 = 99 hours per week or more',
+        'hours_vary_or_niu': '1994-onward basic monthly and ASEC: 999 = NIU '
+                             '(Not in universe), 997 = Hours vary',
+    }),
+}
 
 
 class DocumentText(HTMLParser):
@@ -142,6 +166,45 @@ def manifest(root):
     return records
 
 
+def affirms(text, phrase):
+    normalized = ' '.join(phrase.lower().split())
+    found = list(re.finditer(r'(?<!\w)' + re.escape(normalized) + r'(?!\w)', text))
+    negated = re.compile(r'\b(?:not|never|no longer)(?: (?:use|apply|accept|the))* $')
+    return bool(found) and all(not negated.search(text[:m.start()]) for m in found)
+
+
+def earnings_receipt(root, file, item, raw):
+    reason = 'earnings_evidence'
+    receipt = read(file)
+    relative = file.relative_to(root / 'raw').as_posix()
+    registered = raw.get(relative)
+    require(registered and registered['sha256'] == item['sha256'] and
+            registered['size'] == file.stat().st_size and registered['client'] == 'embedding-data'
+            and registered['source_url'] is None and not registered['proxies'], reason)
+    require(not file.parent.with_name(file.parent.name + '.part').exists() and
+            not (file.parent / '.registration.json').exists(), reason)
+    require(receipt['reference_id'] == item['id'] and
+            receipt['version'] == 'stage12-cps-earnings-v1' and
+            set(receipt['originals']) == REFERENCE_RULES.keys(), reason)
+    for kind, (url, evidence) in REFERENCE_RULES.items():
+        entry = receipt['originals'][kind]
+        citation = entry['citation']
+        name = file.parent.relative_to(root / 'raw').as_posix() + '/' + kind + '.html'
+        require(citation == raw.get(name) and citation['path'] == name and
+                citation['source_url'] == 'https://cps.ipums.org/' + url and
+                citation['client'] == 'httpx' and not citation['proxies'], reason)
+        original = member(root / 'raw', name, citation)
+        claimed = entry['rules']
+        require(len(claimed) == len(evidence) and
+                {r['rule']: r['locator'] for r in claimed} == evidence, reason)
+        doc = DocumentText()
+        doc.feed(original.read_text())
+        doc.close()
+        text = ' '.join(''.join(doc.words).lower().split())
+        require(all(affirms(text, locator) for locator in evidence.values()), reason)
+    return dict(reference_id=item['id'], receipt_sha256=item['sha256'])
+
+
 def read_inputs(root, survey, selection):
     require(set(selection) == set(KEYS[survey]), 'input_selection')
     files, records, inventories = {}, {}, {}
@@ -154,26 +217,10 @@ def read_inputs(root, survey, selection):
     raw = manifest(root)
     receipts = {}
     for key, file in inventories.items():
-        inventory = read(file)
         if key == 'earnings':
-            require(inventory['reference_id'] == selection[key]['id'])
-            require(set(inventory['originals']) ==
-                    {'earner_study', 'hourly_topcodes', 'hourwage2', 'earnweek2', 'uhrswork1'})
-            require(inventory['version'] == 'stage12-cps-earnings-v1')
-            receipts['earnings'] = dict(reference_id=selection[key]['id'],
-                                        receipt_sha256=selection[key]['sha256'])
-            for kind, entry in inventory['originals'].items():
-                citation = entry['citation']
-                require(citation == raw[citation['path']] and
-                        citation['path'] == file.parent.relative_to(root / 'raw').as_posix()
-                        + '/' + kind + '.html' and entry['rules'])
-                original = member(root / 'raw', citation['path'], citation)
-                require({r['rule'] for r in entry['rules']} == REFERENCE_RULES[kind])
-                doc = DocumentText()
-                doc.feed(original.read_text())
-                text = ' '.join(''.join(doc.words).lower().split())
-                require(all(r['locator'].lower() in text for r in entry['rules']))
+            receipts[key] = earnings_receipt(root, file, selection[key], raw)
             continue
+        inventory = read(file)
         records[key] = read(member(file.parent, 'inputs.json', inventory['inputs.json']))
         require(records[key]['run_id'] == selection[key]['id'])
         for name in MEMBERS[key]:
