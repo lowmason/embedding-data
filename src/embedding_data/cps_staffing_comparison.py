@@ -47,9 +47,9 @@ COMPARABILITY = {
               'September 2026. October 2025 is absent.',
     'age': 'CPS requires age 16 or older. ACS uses the Stage 9 current civilian employment '
            'universe without a separate age cutoff.',
-    'coverage': 'ACS annual core person weights and monthly basic CPS final person weights '
-                'describe distinct survey samples. CPS staffing includes eligible workers '
-                'across rotations.',
+    'coverage': 'ACS samples housing units and group quarters. Monthly basic CPS covers the '
+                'civilian noninstitutional population. Staffing uses eligible workers across '
+                'rotations with the final person weight.',
     'native_codes': 'ACS uses observed industry and occupation lookup categories. CPS uses '
                     'Census 2022 industry and 2018 occupation categories. Each entire candidate '
                     'set must have one NAICS 2022 sector or SOC 2018 major group.',
@@ -70,7 +70,7 @@ def _money(text):
     except (InvalidOperation, TypeError, ValueError):
         raise ValueError('invalid native exact weight') from None
     _require(isinstance(text, str) and value.is_finite()
-             and -38 <= value.as_tuple().exponent <= 0 and value.adjusted() < 38,
+             and -38 <= value.as_tuple().exponent <= 0 and value.adjusted() < 58,
              'invalid native exact weight')
     return value
 
@@ -483,9 +483,9 @@ def write_staffing_comparison(selected: SelectedInputs, monthly: dict[str, Path]
     scratch.mkdir(parents=True, exist_ok=True)
     with localcontext() as context, TemporaryDirectory(dir=scratch) as tmp, closing(
             fragments.disk_store(Path(tmp) / 'staffing.sqlite')) as db:
-        # Both source formats bound individual Decimal coefficients to 38 digits. Leave
-        # enough additional digits to combine different scales and UInt64 support counts.
-        context.prec = 100
+        # A native aggregate can sum UInt64 positions with 38-digit weights. Keep room
+        # for their differing decimal scales and the second aggregation on the shared frame.
+        context.prec = 120
         for policy, product in products.items():
             for key, cell in _acs_cells(selected, report, product):
                 rolls['acs', policy].add(key, cell, registry)
@@ -510,6 +510,8 @@ def write_staffing_comparison(selected: SelectedInputs, monthly: dict[str, Path]
             pl.DataFrame(records, schema=schema).write_parquet(paths[name])
         paths['staffing_design'] = scratch / 'staffing_design.json'
         ids = {p: entry['product']['product_id'] for p, entry in products.items()}
-        design = dict(acs_product_ids=ids, comparability=COMPARABILITY, one_sided=coverage)
+        design = dict(acs_product_ids=ids, comparability=COMPARABILITY, one_sided=coverage,
+                      interpretation=('Descriptive cross-period comparison with no '
+                                      'agreement threshold.'))
         paths['staffing_design'].write_text(json.dumps(design, indent=2, allow_nan=False) + '\n')
         return paths

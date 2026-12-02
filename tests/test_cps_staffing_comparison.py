@@ -424,3 +424,53 @@ def test_documented_military_code_cannot_claim_civilian_leaves(editable, tmp_pat
     editable.repin('cps_units', file.name)
     with pytest.raises(ValueError):
         _run(editable, tmp_path / 'military')
+
+
+def test_report_documents_population_coverage_and_observed_products(result):
+    design = result['staffing_design']
+    assert design['acs_product_ids'] == {
+        'strict': '52407c90b0462ad4ea53b53139303d9c13837cfc2402fc763787ae8e7b7bdf79',
+        'sensitivity': 'fd42a6de23643e114b08850122a66e0c50dcadcbdb2633354da0d72fdc660d6a'}
+    coverage = design['comparability']['coverage'].lower()
+    assert 'group quarters' in coverage and 'noninstitutional' in coverage
+    assert design['interpretation'] == (
+        'Descriptive cross-period comparison with no agreement threshold.')
+
+
+def test_exact_aggregated_monthly_mass_can_exceed_single_person_precision(editable, tmp_path):
+    path = tmp_path / 'native_pair_masses.parquet'
+    cells = pl.read_parquet(path).with_columns(
+        weight_sum_exact=pl.when(pl.col('unit_b') == 'feature:cps_occupation_category:0010')
+        .then(pl.lit('110000000000000000000000000000000000000')).otherwise('weight_sum_exact'))
+    cells.write_parquet(path)
+    out = _run(editable, tmp_path / 'large')
+    evidence = pl.read_parquet(out['support']).filter(source='cps', unit_b=MAJORS[0],
+        measure='forward_share', universe='civilian_employed:strict').row(0, named=True)
+    assert evidence['cell_weight_sum_exact'] == '110000000000000000000000000000000000012'
+    assert evidence['denominator_weight_sum_exact'] == '110000000000000000000000000000000000032'
+
+
+def test_pair_series_cross_batch_boundaries_without_collecting(base, tmp_path, monkeypatch):
+    original_batches = pl.LazyFrame.collect_batches
+    original_collect = pl.LazyFrame.collect
+    seen = set()
+
+    def batches(frame, *args, **kwargs):
+        columns = frame.collect_schema().names()
+        if {'unit_a', 'unit_b'} <= set(columns):
+            seen.add(tuple(columns))
+            assert kwargs['chunk_size'] == 17 and kwargs['engine'] == 'streaming'
+        return original_batches(frame, *args, **kwargs)
+
+    def collect(frame, *args, **kwargs):
+        columns = frame.collect_schema().names()
+        assert not {'unit_a', 'unit_b', 'replicate'} <= set(columns)
+        return original_collect(frame, *args, **kwargs)
+
+    monkeypatch.setattr(comparison.fragments, 'IO_ROWS', 17)
+    monkeypatch.setattr(pl.LazyFrame, 'collect_batches', batches)
+    monkeypatch.setattr(pl.LazyFrame, 'collect', collect)
+    paths = _run(base, tmp_path / 'stream')
+    assert len(seen) == 4
+    count = pl.scan_parquet(paths['replicates']).select(pl.len()).collect().item()
+    assert count == (80 + 200) * 2 * 2 * 2
