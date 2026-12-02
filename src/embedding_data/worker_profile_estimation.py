@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 from embedding_data.acs_mapping_contract import CODE_SCHEMA
 from embedding_data.acs_target_estimation import replicate_se
 from embedding_data.cps_flow_estimation import bootstrap_se
+from embedding_data.cps_flow_units import UNIT_SCHEMA as CPS_UNIT_SCHEMA
 from embedding_data.target_contract import TARGET_KEY_COLUMNS, TARGET_SCHEMA
 from embedding_data.worker_profile_inputs import SAMPLE_IDS
 
@@ -45,7 +46,9 @@ DIAGNOSTIC_KEYS = ['source', 'family', 'component', 'axis', 'base_universe', 'po
 DIAGNOSTIC_SCHEMA = {**dict.fromkeys(DIAGNOSTIC_KEYS, S), 'n_unweighted': U, 'weight_sum_exact': S,
                      'weighted_mass': F, 'reference_locators': pl.List(S)}
 UNIT_SCHEMA = {'unit_type': S, 'unit': S, 'kind': S, 'label': S,
-               **{'code_' + n: dtype for n, dtype in CODE_SCHEMA.items()}}
+               **{'code_' + n: dtype for n, dtype in CODE_SCHEMA.items()},
+               **{'cps_' + n: dtype for n, dtype in CPS_UNIT_SCHEMA.items()
+                  if n not in ('unit_type', 'unit', 'label')}}
 FEATURE_SCHEMA = {
     'source': S, 'feature': S, 'source_field': S, 'label': S, 'value_kind': S,
     'categories_json': S, 'released_categories_json': S, 'probabilities': pl.List(F),
@@ -353,7 +356,7 @@ def _emit_stat(out, key, meta, design, parts, series):
                     'reason': label, 'n_unweighted': n, 'reference_locators': []})
 
 
-def estimate_into(rows, *, design, scratch, out, meta):
+def estimate_into(rows, *, design, scratch, out, meta, emit_stat=_emit_stat):
     '''One fixed configuration. Null values retain the base group with zero eligible support.'''
     count = DESIGNS[design][0]
     if (not 1 <= SOURCE_BATCH <= 16_384 or not 1 <= REPLICATE_BLOCK <= 8
@@ -383,7 +386,7 @@ def estimate_into(rows, *, design, scratch, out, meta):
                     if first_id == 0:
                         parts = json.loads(components)
                     series.extend(json.loads(block))
-                _emit_stat(out, key, meta, design, parts, series)
+                emit_stat(out, key, meta, design, parts, series)
 
 
 def write_distributions(rows: pl.LazyFrame, *, design: str, scratch: Path) -> dict[str, Path]:
