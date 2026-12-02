@@ -1,13 +1,18 @@
 # embedding-data
 
-Evaluation data for embeddings of industries, occupations, and U.S. geography.
-The project supports `naics-embedder` and planned SOC and geography embedders by
-building aggregate measures of observed relationships: who industries employ,
-where people work, and how workers move between jobs and places.
+This project builds evaluation data for industry (NAICS), occupation (SOC), and
+U.S. geography embeddings. The targets measure which occupations industries
+employ, where people work, and how workers move between jobs and places.
+The project also plans to prepare independently sourced text paired with NAICS
+or SOC codes for training. The embedder projects fit their models.
+[Current scope and roadmap](specs/naics-evaluation-data-roadmap.md#current-scope-and-work)
 
-The [evaluation-data specification](specs/embedding-evaluation-data-spec.md)
-defines the sources, samples, transformations, and planned outputs. Embedding
-training and the protocol for scoring embeddings are separate from this project.
+The evaluation-data specification defines the sources, samples and target
+tables. The evaluation protocol sets the conditions for using each family.
+A separate corpus specification will govern training pairs and their source
+admission. Benchmark tables and OSHA ITA descriptions stay out of training
+under R8.4. [Evaluation-data specification](specs/embedding-evaluation-data-spec.md) ·
+[Evaluation protocol](specs/evaluation-protocol.md)
 
 ## Current state
 
@@ -28,9 +33,14 @@ the [Stage 8 finding](specs/findings/stage-8-acs-codes-area-allocation.md) recor
 the three profile companions in each of two full-data bundles, replay and independent
 reconciliation. Repository completion is recorded in that finding, the
 [retired plan](specs/plans/completed/8-acs-codes-area-allocation.md) and the
-[roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md). CPS code parsing,
-person-month linkage and other target families remain planned. Raw downloads are
-recorded in `data/raw/manifest.jsonl`.
+[archived roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md).
+Stage 9 produced ACS staffing, workplace area mix, commuting and migration targets.
+Stage 11 mapped CPS industry and occupation codes, linked person-months and
+built job-change flows. The selected CPS bundle and its replay support
+descriptive reporting only. [ACS target finding](specs/findings/naics-evaluation-data-stage-9-findings.md) ·
+[CPS job-change flows protocol](specs/evaluation-protocol.md#cps-job-change-flows)
+
+Raw downloads are recorded in `data/raw/manifest.jsonl`.
 The OSHA case-detail files are acquired but feed no target; the specification's
 establishment data are the Form 300A summaries.
 

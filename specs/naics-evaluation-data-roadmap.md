@@ -1,10 +1,182 @@
-# NAICS evaluation data — roadmap
+# Embedding data roadmap for NAICS, SOC and U.S. geography
 
 > For agentic workers: REQUIRED SKILL: derive-roadmap — resume via its
 > reconcile step; route each unticked stage per its ROUTING line; never plan
 > this document wholesale.
 
+## Current scope and work
+
+**Owner decision, 2026-12-01.** Evaluate industry, occupation and geography embeddings. Build
+training code–text pairs for NAICS 2022 and SOC 2018 from independently sourced public text.
+This supersedes the November 16 NAICS-only priority and the November 18 limitation of SOC and
+geography to two tracks. The filename stays stable because completed plans, findings and the
+ongoing ACS work cite it. The earlier decisions and all 24 completion stamps follow below.
+
+The evaluation specification and family protocol govern existing evidence, including ITA's
+reserved text. The source review supplies candidate products, access routes and field definitions.
+Each product needs its own admission decision. This repository prepares corpora for the NAICS and
+SOC embedders. The consuming projects fit those models. Geography evaluation uses observed
+relationships between places with explicit types and vintages.
+[Evaluation specification](embedding-evaluation-data-spec.md) · [Family protocol](evaluation-protocol.md) · [Source review](embedding-eval-training-sources.md)
+
+### Starting point on December 1
+
+| Work to carry forward | Evidence on hand | Consequence for the next stage |
+| --- | --- | --- |
+| Shared codes and places | The parked roadmap delivered Stages 1–8, including the NAICS 2022 and SOC 2018 graphs, county inventory, CBSA membership, and ACS code and area mapping. [Foundation stamps](completed/embedding-evaluation-data-spec-roadmap.md#stages) | Reuse the pinned references. Keep residence, workplace and prior-residence PUMAs typed. Preserve geographic vintages and ambiguous classification mappings. |
+| NAICS evaluation | ITA text pairs, co-ownership and area mix, TRI parent links, USAspending/SAM vendor links and BEA use tables are built. The ACS wage file is a pinned, local person-level judging input. [Family protocol](evaluation-protocol.md) | Preserve each family's assignment, validation and sealed roles. BEA is partial, non-headline evidence. Its next dependency is the consuming-spec commit under BEA5. ITA descriptions stay evaluation-only. |
+| ACS evidence across the three domains | Stage 9 r5 produced 50 products across staffing, workplace composition, commuting and migration. Stage 26 independently reconciled 1,492 sampled groups. Stage 28 admitted five forward-share products under a direct screen, a commuting floor of 32 and restricted secondary migration. [Reconciliation](findings/stage-26-acs-targets-sampled-reconciliation.md) · [Eligibility decisions](naics-evaluation-data-stage-28-findings.md#1-decision) | Keep nationwide migration deferred. O20 still needs its shared protocol entries for the four approved judging comparisons. Supported-canonical checks and restricted migration have descriptive roles. [O20 owner decisions](evaluation-protocol-acs-targets.md#owner-review-and-decision-homes) |
+| CPS industry and occupation flows | Stage 11 delivered linked monthly/ASEC evidence, Stage 27 replayed it and Stage 29 found no headline cutoff. O21 is complete for all ten descriptive groups. [CPS protocol](evaluation-protocol.md#cps-job-change-flows) | Reuse the mapping, weights and estimator work for the distinct worker-profile, staffing-check and ASEC state-migration gaps. The job-change groups provide no model score. |
+| O20 consumers | Staffing fixtures are on main. Workplace plan 30 Tasks 1–4 and its county QCEW feasibility finding are on main. Geography plan 32 has a fixture implementation at `08ca428` on `codex/o20-geography-flow-fixtures`. The owner reported its session was waiting on the pre-push hook at this reconciliation. [Staffing](staffing-relatedness.md) · [Workplace](independent-workplace-area-mix.md) · [Commuting](geography-flow.md) | Let that session own its PR and reconcile its merged result once. Each live opening still needs its own frozen candidate and reference, independent development evidence, compatible mappings and exact admission in the shared protocol. Workplace Tasks 5–9 depend on panel qualification and admission at their respective steps. |
+| Training pairs | ITA already provides a NAICS retrieval benchmark. The source review identifies public text products for both codes. No independently sourced training release for either axis is recorded. [Text-source inventory](embedding-eval-training-sources.md#3-public-real-world-codetext-sources) | Measure the usable texts, entities and exact labels in real releases. Keep each source's native code, vintage, text author and assignment authority. |
+
+### Stage order
+
+The owner approved this stage order for publication on 2026-12-01.
+Stage 33 is the first step for training. Its source-role decision opens the two pilots
+in parallel. Reconciliation of O20, worker profiles and the public SOC and geography comparisons
+can proceed independently of the training work. The full verification stage waits for the missing core
+families. This order brings forward the requested training work from the source review's §9
+rollout and reuses the measured ACS, CPS, BEA and QCEW work. Existing rules still serialize
+raw-manifest acquisition and full-data builds. Separate worktrees can progress on design and fixtures.
+
+| Outcome | Deliverable | Dependency |
+| --- | --- | --- |
+| O20, carried | Shared ACS family entries reflecting the four approved comparisons | Approved O20 design. Record the method homes in this repository. Each operational read has its own later admission. |
+| O31 · Stage 12 | Worker profiles for industry and occupation, CPS staffing check and ASEC migration between states | Selected Stage 9 and 11 helpers available |
+| O32 · Stage 13 | Remaining core-family eligibility, comparators, citations and eight-family offline verification | Stage 12 and existing family decisions |
+| O33 · Stage 33 | Corpus specification, source roles and exclusion contract for both classifications | Existing protocols, public release layouts and terms |
+| O34/O35 · Stages 34/35 | Separate measured decisions on NAICS business descriptions and SOC job titles | Stage 33, then parallel source pilots |
+| O36/O37 · Stages 36/37 | Reproducible NAICS and SOC training pairs with per-code coverage | Each axis's admitted source and cross-source overlap audit |
+| O38 · Stage 38 | Public SOC staffing evidence at published industry and occupation resolution | OEWS release and eligible mappings |
+| O39 · Stage 39 | Independent geographic-flow evidence at published county/state resolution | IRS migration release and compatible geography |
+| O40 · Stage 40 | Held-out, respondent-language retrieval evidence for NAICS and SOC | Reserved release and frozen cross-source exclusions |
+
+**Source choices.** Start with the New York Disadvantaged Business Enterprise (DBE) directory and one U.S. Department of Labor (DOL) disclosure because
+their dictionaries identify both the text field and its associated codes. Pilot Census public-use
+write-in samples as a common source of respondent language. Reserve a whole release for testing before example selection. A different release can supply
+training pairs where the mapping, terms and cross-release duplicate checks support it. Additional state DBE exports,
+OFLC programs, USAJOBS announcements and public procurement narratives are fallback or expansion
+candidates. For USAJOBS, federal series require a documented SOC mapping. For procurement,
+the unit is the requirement or transaction and related modifications travel together. O*NET,
+OOH and coding indexes supply reference language for copy checks. SBS and TCEQ still need
+evidence on export, rights or authorship. [Source review §§3 and 7–8](embedding-eval-training-sources.md)
+
+### December 1 stage entries
+
+Stages 12 and 13 retain the reserved numbers from the parked roadmap. New work starts at 33
+so plan 32 and its geography fixture handoff remain easy to identify. Stages 12–13 continue the
+core evaluation track, Stages 33–37 and 40 cover text, and Stages 38–39 are independent evaluation
+investigations. If a primary text pilot fails, use its finding to select an alternative for that
+axis from the source review. A permitted development write-in release can be tested in the same
+pilot, with its own respondent authorship, native Census codes and separate coverage counts.
+The bounded pilots measure cost before bulk acquisition. The two production releases can proceed
+separately once each has an admitted source and its exclusions are verified.
+Each proposed evaluation family from a new publisher needs a source decision under R1.1 and a
+record of which published fields are available under R7.5. A source used to fit a predictor
+must have its overlap assessed before it can serve as evidence for judging that predictor.
+
+- [ ] Stage 12: Worker profiles, staffing check and state migration
+      Objective: Fill the remaining worker-profile and CPS cross-sectional gaps in R7.2.
+      Outcomes: O31
+      Consumes: The selected ACS and CPS helpers. [Plan 24 handoff](plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages) · [Plan 23 handoff](plans/completed/23-cps-job-change-flows.md#handoff-to-later-stages)
+      Produces: ACS and CPS worker profiles by industry and occupation, the CPS staffing check and ASEC state-to-state migration with its job-related subset.
+      Exit: Verified real-data profiles and flows follow the R4 earnings, weights, geography and uncertainty rules. Report their universes and support.
+      Leaves out: Remaining family eligibility decisions and cross-family verification go to Stage 13.
+      ROUTING: brainstorming
+
+- [ ] Stage 13: Verify the remaining core evaluation families
+      Objective: Close the remaining verification obligations of the original eight-family specification.
+      Outcomes: O32
+      Consumes: Stage 12, existing pinned targets and family decisions. [Original stage](completed/embedding-evaluation-data-spec-roadmap.md#stages) · [Remaining items](deferred_items.md)
+      Produces: V9 decisions for the remaining families, eight-family offline V12, R3.2 five-year comparisons, an R3.3 vintage-comparator disposition and R8.2 citations.
+      Exit: All eight families pass the offline contract, comparators have a measured result or documented applicability decision, and output manifests and README carry IPUMS citations.
+      Leaves out: Each new public evaluation family has its own admission and protocol.
+      ROUTING: brainstorming
+
+- [ ] Stage 33: Decide source roles and protect the text benchmarks
+      Objective: Establish which public observations can enter training, development and held-out evaluation.
+      Outcomes: O33
+      Consumes: R5, R8, the existing protocol, publisher terms and the [Census public write-in releases](https://www.census.gov/topics/employment/industry-occupation/guidance/indexes.html).
+      Produces: A sibling corpus specification and a register of products, releases, roles, rights, entity groups, duplicate rules and cutoffs. Consider the 2009, 2019 and 2024 public write-in samples independently of the five IPUMS extracts.
+      Exit: The register assigns roles before example selection. The specification defines how to verify protected-entity and exact/near-copy exclusions under existing read permissions, and how to handle unknown rights, vintage or linkage. Held-out groups are excluded from fitting, prompt examples, negative mining, tuning and selection.
+      Leaves out: Actual per-code yield is measured in Stages 34 and 35.
+      ROUTING: brainstorming
+
+- [ ] Stage 34: Measure NAICS business-description pairs
+      Objective: Establish how often a firm's own description supports an exact six-digit NAICS 2022 label.
+      Outcomes: O34
+      Consumes: Stage 33 and the published New York DBE export route and dictionary. [New York directory and distributions](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program)
+      Produces: A pinned export and a pilot finding that separates the firm's description of its primary activity from the full set of certified work types. Multiple certified codes require independent evidence for any exact pair.
+      Exit: Record the source hash, edition, permitted uses, usable texts and distinct firms per code, ambiguous and unmapped counts, taxonomy copies, near duplicates and run cost. Admit the source, hold it for missing evidence, or reject it.
+      Leaves out: The training release is Stage 36.
+      ROUTING: brainstorming
+
+- [ ] Stage 35: Measure SOC job-title pairs
+      Objective: Establish coverage of detailed SOC 2018 by employer or representative job titles.
+      Outcomes: O35
+      Consumes: Stage 33 and the public OFLC LCA disclosure route with its matching layout. [DOL releases](https://www.dol.gov/agencies/eta/foreign-labor/performance) · [FY2025 LCA layout](https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/LCA_Record_Layout_FY2025_Q4.pdf)
+      Produces: A pinned release and a pilot finding pairing application `JOB_TITLE` with `SOC_CODE`. Use `SOC_TITLE` for copy checks. Retain the original code and establish its edition, including the appropriate crosswalk for O*NET-SOC codes.
+      Exit: Record the Stage 34 coverage, rights, duplication and cost measures for this visa-program population, including concentration by case and employer. Admit, hold or reject this product.
+      Leaves out: The training release is Stage 37.
+      ROUTING: brainstorming
+
+- [ ] Stage 36: Release NAICS training pairs
+      Objective: Deliver a reproducible corpus of independently sourced NAICS text.
+      Outcomes: O36
+      Consumes: Stage 33 specification, its protected-source register and an admitted Stage 34 source.
+      Produces: Versioned pairs with original text and codes, canonical exact or candidate labels, source and assignment provenance, permitted use and split groups. Count distinct texts per code and firms where identifiable. Count respondent write-ins in their released units and record unresolved entity linkage.
+      Exit: Replay verifies the deliverable. The audit accounts for cross-source entity and duplicate conflicts, including ITA, and reports excluded, broader and ambiguous observations. The distributable fields match source terms.
+      Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
+      ROUTING: writing-plans
+
+- [ ] Stage 37: Release SOC training pairs
+      Objective: Deliver a reproducible corpus of independently sourced SOC text.
+      Outcomes: O37
+      Consumes: Stage 33 specification, its protected-source register and an admitted Stage 35 source. Neither corpus release depends on the other.
+      Produces: Versioned pairs with text type and authorship, native system and edition, exact or candidate SOC labels, frozen splits and per-code coverage. Report identifiable cases and employers for OFLC. Report respondent observations and available exclusion groups for write-ins, including unresolved entity linkage.
+      Exit: Replay verifies the deliverable. The audit accounts for entity and text overlap with protected sources, including reserved write-ins, and reports mapping and exclusion losses. The distributable fields match source terms.
+      Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
+      ROUTING: writing-plans
+
+- [ ] Stage 38: Evaluate SOC staffing with a public industry table
+      Objective: Test whether one published OEWS release supports a benchmark for occupations' observed industry staffing patterns.
+      Outcomes: O38
+      Consumes: A national industry-by-occupation release, its methodology and compatible code mappings. [BLS OEWS tables](https://www.bls.gov/oes/tables.htm)
+      Produces: A verified panel under R7.5 or a finding identifying the unsupported comparison.
+      Exit: Specify source role, period, population, model-based uncertainty, suppression, published resolution, measured coverage and cost. An adopted evaluation panel needs a family-specific protocol before scoring.
+      Leaves out: The open workplace-PUMA occupation panel requires its own development evidence.
+      ROUTING: brainstorming
+
+- [ ] Stage 39: Evaluate geography with published migration flows
+      Objective: Establish independent evidence on links between places at the resolution the IRS publishes.
+      Outcomes: O39
+      Consumes: One IRS county-to-county or state-to-state release and compatible geography references. [IRS migration files](https://www.irs.gov/statistics/soi-tax-stats-migration-data-2023-2024)
+      Produces: A verified directed flow table or a finding identifying the unsupported comparison.
+      Exit: Report years, return and exemption units, suppression, unmatched county vintages including Connecticut, observed coverage and cost. Name the supported geographic claim and its protocol before scoring.
+      Leaves out: Plan 32 owns the native-PUMA commuting judge. LODES is a possible later commuting source. Census published ACS flows share survey provenance with r5.
+      ROUTING: brainstorming
+
+- [ ] Stage 40: Establish held-out text retrieval evidence
+      Objective: Measure transfer to respondent language for each axis with a release reserved before model development.
+      Outcomes: O40
+      Consumes: Stage 33 release roles, the relevant corpus exclusion manifest from Stage 36 or 37, and [official Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html).
+      Produces: A sealed panel for each supported axis with native Census labels, verified exact mappings and a mixed-depth or candidate stratum.
+      Exit: Report independent texts, supported codes, release overlap, mapping losses and cost. Record the evaluation-only read and reporting unit, or a finding on insufficient support.
+      Leaves out: The consuming project scores its frozen model.
+      ROUTING: brainstorming
+
+QCEW's 2024 county files have already been checked for the workplace industry panel. All 1,004
+workplace PUMAs aligned geographically, and 412 had fully disclosed counts for at least two of
+the four mapped industries. Both workplace panels still need qualified development evidence.
+The next evidence needed for each is recorded in the
+[industry](findings/workplace-area-mix-industry-qualification.md) and
+[occupation](findings/workplace-area-mix-occupation-qualification.md) findings.
+
 ## Outcomes
+
+The following records the earlier partition, decisions and measured exits. Use the
+[current scope and work](#current-scope-and-work) for the December 1 priorities.
 
 Source: the owner, 2026-11-16: "I need NAICS evaluation data only for now: the
 targets that evaluate the NAICS embedder. SOC and geography targets can wait."
@@ -514,8 +686,8 @@ completion ticks Stage 4.
 
 ## Completion
 
-Retire this roadmap only after a conformance audit of the accumulated system: re-run
-the gap rubric over every outcome O1–O30, with evidence for each verdict (implementing
+Retire this roadmap only after a conformance audit of the accumulated system. Re-run
+the gap rubric over O1–O30 and each adopted outcome in the December 1 partition, with evidence for each verdict (implementing
 stage and plan, `> Deviation:` notes, `specs/deferred_items.md` entries). Ranked-list
 items that the owner never promoted park as deferred items. Each unmet outcome either
 becomes a new stage, keeping this roadmap live, or is deferred consciously with a

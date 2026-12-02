@@ -109,7 +109,7 @@
       → done 2026-11-24 (plan 23): `9890` and `9840` are explicit specials, with original values and every row kept and no node, in `specs/findings/naics-evaluation-data-stage-11-findings.md`; the ASEC 2026 meaning stays unresolved by owner decision
 
 ## embedding-evaluation-data-spec-roadmap — 2026-11-16
-- [ ] ACS targets (old Stage 9): ACS staffing-pattern, workplace area-mix,
+- [x] ACS targets (old Stage 9): ACS staffing-pattern, workplace area-mix,
       commuting and migration targets in the shared schema (spec R3.6–R3.8,
       R3.10, R3.11 and the ACS rows of R7.2). Parked with the roadmap on
       2026-11-16, because the owner chose the ITA NAICS targets as the first
@@ -126,6 +126,12 @@
       allocation-flag helpers, is published and verified on real data, or the
       owner retires plan 9.
       → planned 2026-11-18: specs/naics-evaluation-data-roadmap.md
+      → reconciled 2026-12-01. Stage 9 completed on 2026-11-28. Plan 24
+      published and verified all four families in `stage9_acs_targets_20261126_r5`.
+      Stage 26 subsequently reconciled a sample across all 50 products. The
+      separate full replay remains deferred under `24-acs-targets-first-build`.
+      [First-build finding](findings/naics-evaluation-data-stage-9-findings.md) ·
+      [Sampled reconciliation](findings/stage-26-acs-targets-sampled-reconciliation.md)
 - [x] CPS panel linkage and job-change flows (old Stage 11): CPS codes mapped
       to NAICS and SOC, linked person-month pairs, and occupation→occupation and
       industry→industry job-change flows (spec R4.3, R4.6–R4.9, R4.11, R5.1, the
@@ -150,6 +156,10 @@
       → revisited 2026-11-28 (owner): Stages 9 and 11 of
       `specs/naics-evaluation-data-roadmap.md` ticked, so the ACS and CPS helpers exist.
       It stays deferred, because no outcome of that roadmap asks for it.
+      → revisited 2026-12-01. The owner restored SOC and geography to scope.
+      Stage 12 of the revised roadmap resumes the worker-profile, CPS staffing
+      and state-migration work with the existing ACS and CPS helpers. The
+      deliverables remain open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
 - [ ] Full build, size gate and comparators (old Stage 13): the V9 headline
       minimum count for all families, the complete eight-family V12 offline
       contract test, the five-year and 2022 vintage comparators, and IPUMS
@@ -164,6 +174,10 @@
       → revisited 2026-11-28 (owner): the minimum counts for the ACS targets and the
       CPS job-change flows moved to `specs/naics-evaluation-data-roadmap.md` as O29 and
       O30. The rest stays deferred, because no outcome of that roadmap asks for it.
+      → revisited 2026-12-01. Stage 13 of the revised roadmap restores the
+      remaining family decisions, all-family V12 check, comparator runs and
+      IPUMS citations. Reuse the ACS and CPS decisions from Stages 28 and 29.
+      The remaining deliverables are open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
 
 ## naics-evaluation-data-roadmap — 2026-11-16
 - [ ] Co-visitation evidence (Track B, O11): no free source records visit
