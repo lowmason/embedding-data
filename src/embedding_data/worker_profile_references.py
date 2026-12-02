@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, replace
@@ -156,32 +157,50 @@ def verify(data_dir: Path, reference_id: str, pin: str) -> dict:
     return _validate_entries(directory, directory, manifest_file, entries, registering=False)
 
 
+def _remaining_entries(log, baseline, entries, *, published):
+    '''Check the sealed pre-append bytes and finish only a proven prefix of the next row.'''
+    log.seek(0)
+    prefix = log.read(baseline['size'])
+    if (len(prefix) != baseline['size']
+            or hashlib.sha256(prefix).hexdigest() != baseline['sha256']):
+        raise ValueError('manifest prefix differs from registration')
+    # manifest.append_entries serializes dataclass fields in definition order, one JSON
+    # object and newline per entry. Never infer an interrupted record from parsed JSON.
+    rows = [(json.dumps(asdict(entry)) + '\n').encode() for entry in entries]
+    expected = b''.join(rows)
+    tail = log.read(len(expected) + 1)
+    if not expected.startswith(tail) or (tail and not published):
+        raise ValueError('manifest tail differs from registration')
+    complete = tail.count(b'\n')
+    if tail and not tail.endswith(b'\n'):
+        fragment = tail.rsplit(b'\n', 1)[-1]
+        log.write(rows[complete][len(fragment):])
+        log.flush()
+        complete += 1
+    return entries[complete:]
+
+
 def _finish_registration(data_dir, directory, final, manifest_file):
     # The sealed journal moves with the bytes. Only a verified complete acquisition can
     # resume here, before or after rename, including after an interrupted manifest append.
     journal = target_io.relative_file(directory, REGISTRATION)
     with journal.open('rb') as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        records = read_json(journal)
+        state = read_json(journal)
         entries = {}
-        for name, item in records.items():
+        for name, item in state['entries'].items():
             entries[name] = manifest.ManifestEntry(**{
                 **item, 'samples': tuple(item['samples']), 'proxies': tuple(item['proxies'])})
         _validate_entries(directory, final, manifest_file, entries, registering=True)
-        missing = []
-        for name, entry in entries.items():
-            try:
-                recorded = manifest.recorded_entry_for(manifest_file, final / name)
-            except KeyError:
-                missing.append(entry)
-            else:
-                if recorded != entry:
-                    raise ValueError('conflicting immutable reference registration')
-        if directory != final:
-            if final.exists() or final.is_symlink():
-                raise ValueError('occupied reference destination')
-            directory.rename(final)
-        manifest.append_entries(manifest_file, missing)
+        with manifest_file.open('a+b') as log:
+            fcntl.flock(log.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            missing = _remaining_entries(log, state['baseline'], list(entries.values()),
+                                         published=directory == final)
+            if directory != final:
+                if final.exists() or final.is_symlink():
+                    raise ValueError('occupied reference destination')
+                directory.rename(final)
+            manifest.append_entries(manifest_file, missing)
         (final / REGISTRATION).unlink()
     pin = entries['receipt.json'].sha256
     verify(data_dir, final.name, pin)
@@ -227,7 +246,12 @@ def acquire(data_dir: Path, reference_id: str, *, transport: httpx.BaseTransport
     # Prepare the transaction only after every download and documentary check passes.
     manifest.check_appendable(manifest_file, entries)
     preparing = staging / (REGISTRATION + '.part')
-    target_io.write_json(preparing, {Path(e.path).name: _citation(e) for e in entries})
+    prior = manifest_file.read_bytes() if manifest_file.exists() else b''
+    if prior and not prior.endswith(b'\n'):
+        raise ValueError('manifest has an incomplete preexisting row')
+    baseline = {'size': len(prior), 'sha256': hashlib.sha256(prior).hexdigest()}
+    records = {Path(entry.path).name: _citation(entry) for entry in entries}
+    target_io.write_json(preparing, {'baseline': baseline, 'entries': records})
     preparing.rename(staging / REGISTRATION)
     return _finish_registration(data_dir, staging, final, manifest_file)
 

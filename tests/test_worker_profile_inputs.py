@@ -419,3 +419,57 @@ def test_pending_reference_bytes_cannot_be_registered_after_a_change(tmp_path, m
     with pytest.raises(ValueError, match='provenance differs'):
         acquire_fixture(tmp_path, 'snapshot')
     assert not manifest.read_manifest(tmp_path / 'raw/manifest.jsonl')
+
+
+@pytest.mark.parametrize('damage', ['first_line', 'later_line', 'before_newline',
+                                    'foreign_tail', 'changed_prefix'])
+def test_reference_registration_recovers_only_its_own_torn_line(tmp_path, monkeypatch, damage):
+    from dataclasses import asdict
+    from datetime import UTC, datetime
+
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    original = raw / 'prior-original.txt'
+    original.write_bytes(b'preexisting original')
+    entry = manifest.describe_file(original, raw, retrieved_at=datetime.now(UTC),
+                                   client='fixture', client_version='1')
+    log = raw / 'manifest.jsonl'
+    manifest.append_entries(log, [entry])
+    baseline = log.read_bytes()
+    appended = []
+
+    def interrupted(file, entries):
+        lines = [(json.dumps(asdict(e)) + '\n').encode() for e in entries]
+        appended.extend(lines)
+        before = 0 if damage == 'first_line' else 2
+        cut = -1 if damage == 'before_newline' else len(lines[before]) // 2
+        with file.open('ab') as output:
+            output.write(b''.join(lines[:before]) + lines[before][:cut])
+        raise OSError('interrupted inside manifest row')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manifest, 'append_entries', interrupted)
+        with pytest.raises(OSError, match='inside manifest row'):
+            acquire_fixture(tmp_path, 'snapshot')
+    final = tmp_path / references.SNAPSHOT_ROOT / 'snapshot'
+    pin = manifest.sha256_file(final / 'receipt.json')
+    torn = log.read_bytes()
+    assert torn.startswith(baseline) and not torn.endswith(b'\n')
+    if damage in ('foreign_tail', 'changed_prefix'):
+        if damage == 'foreign_tail':
+            with log.open('ab') as output:
+                output.write(b'unrelated-write')
+        else:
+            changed = baseline.replace(b'", "sha256"', b'",\t"sha256"', 1)
+            assert changed != baseline and len(changed) == len(baseline)
+            log.write_bytes(changed + torn[len(baseline):])
+        untouched = log.read_bytes()
+        with pytest.raises(ValueError, match='manifest.*differs'):
+            acquire_fixture(tmp_path, 'snapshot')
+        assert log.read_bytes() == untouched
+        assert (final / references.REGISTRATION).exists()
+    else:
+        assert acquire_fixture(tmp_path, 'snapshot') == (pin, [])
+        assert log.read_bytes() == baseline + b''.join(appended)
+        assert manifest.entry_for(log, original) == entry
+        assert references.verify(tmp_path, 'snapshot', pin)['reference_id'] == 'snapshot'
