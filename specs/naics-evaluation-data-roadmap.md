@@ -34,7 +34,7 @@ relationships between places with explicit types and vintages.
 
 The owner approved this stage order for publication on 2026-12-01.
 Stage 33 is the first step for training. Its source-role decision opens the two pilots
-in parallel. Reconciliation of O20, worker profiles and the public SOC and geography comparisons
+in parallel. The O20 protocol update, worker profiles and the public SOC and geography comparisons
 can proceed independently of the training work. The full verification stage waits for the missing core
 families. This order brings forward the requested training work from the source review's §9
 rollout and reuses the measured ACS, CPS, BEA and QCEW work. Existing rules still serialize
@@ -42,7 +42,7 @@ raw-manifest acquisition and full-data builds. Separate worktrees can progress o
 
 | Outcome | Deliverable | Dependency |
 | --- | --- | --- |
-| O20, carried | Shared ACS family entries reflecting the four approved comparisons | Approved O20 design. Record the method homes in this repository. Each operational read has its own later admission. |
+| O20 · [Stage 41](#stage-41) | Shared ACS family entries reflecting the four approved comparisons | Approved O20 design and current consumer specs. Each operational read has its own later admission. |
 | O31 · Stage 12 | Worker profiles for industry and occupation, CPS staffing check and ASEC migration between states | Selected Stage 9 and 11 helpers available |
 | O32 · Stage 13 | Remaining core-family eligibility, comparators, citations and eight-family offline verification | Stage 12 and existing family decisions |
 | O33 · Stage 33 | Corpus specification, source roles and exclusion contract for both classifications | Existing protocols, public release layouts and terms |
@@ -166,12 +166,33 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Leaves out: The consuming project scores its frozen model.
       ROUTING: brainstorming
 
-QCEW's 2024 county files have already been checked for the workplace industry panel. All 1,004
-workplace PUMAs aligned geographically, and 412 had fully disclosed counts for at least two of
-the four mapped industries. Both workplace panels still need qualified development evidence.
-The next evidence needed for each is recorded in the
-[industry](findings/workplace-area-mix-industry-qualification.md) and
-[occupation](findings/workplace-area-mix-occupation-qualification.md) findings.
+<a name="stage-41"></a>
+
+- [ ] Stage 41: Publish the approved ACS evaluation protocol
+      Objective: Record the approved ACS comparisons and read conditions in the shared protocol.
+      Outcomes: O20
+      Track: F
+      Consumes: The [approved O20 design](evaluation-protocol-acs-targets.md#owner-review-and-decision-homes), the current [staffing](staffing-relatedness.md), [workplace](independent-workplace-area-mix.md) and [commuting](geography-flow.md) specs, and the selected r5 evidence and eligibility decisions ([plan 24, Handoff](plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages) · [plan 25, Handoff](plans/completed/25-acs-targets-sampled-reconciliation.md#handoff-to-later-stages) · [plan 28, Handoff](plans/completed/28-acs-headline-minimum-count.md#handoff-to-later-stages)) (Resolved at resume, 2026-12-01).
+      Produces: The ACS family entries in `specs/evaluation-protocol.md` and `specs/findings/naics-evaluation-data-stage-41-findings.md`.
+      Exit: The entries match the approved comparisons, roles and layout, link to the current consumer specs, preserve the ITA rules and links, and require separate admission for each operational read. Record the documentation checks and their cost in the finding.
+      Leaves out: Consumer qualification, operational admission, r5 reads and scoring.
+      ROUTING: writing-plans
+
+**Workplace area mix (2026-12-01).** [Plan 30](plans/30-independent-workplace-area-mix.md)
+Tasks 1–4 merged in [PR #93](https://github.com/lowmason/embedding-data/pull/93).
+The fixture checks passed, and both panels await qualified development evidence.
+[PR #95](https://github.com/lowmason/embedding-data/pull/95) records the 2024 county QCEW
+feasibility check. All 1,004 workplace PUMAs aligned geographically. For at least two of the four
+mapped industries, 691 PUMAs had every required county row, 412 had fully disclosed counts, and
+438 met the sensitivity rule that lets absent rows contribute zero while excluding suppressed counts.
+The [industry](findings/workplace-area-mix-industry-qualification.md) and
+[occupation](findings/workplace-area-mix-occupation-qualification.md) findings record the next evidence needed.
+
+Tasks 5–9 remain pending. Task 5 needs consumer-owner acceptance of each panel's representation
+lineage, independent development outcome and place covariates, and mapping evidence before fitting.
+Tasks 7 and 8 each require panel qualification and separate shared-protocol owner admission naming
+the exact admitting commit before locating or reading r5.
+[Consumer decision home](independent-workplace-area-mix.md#owner-review-and-decision-homes)
 
 ## Outcomes
 
@@ -248,7 +269,7 @@ Choices made:
 | O17 | A protocol section for the TRI parent links (owner, 2026-11-18) | B | 6 | Design sessions only, after Stage 5's real build |
 | O18 | A protocol section for the USAspending family (owner, 2026-11-18) | C | 4 | Design sessions only, after Stage 14's real build |
 | O19 | A protocol section for the BEA family (owner, 2026-11-18) | D | 3 | Stage 30 complete. [Section 7](evaluation-protocol.md#section-7-bea-inputoutput-tables) sets the rules for the verified Stage 15 bundle. |
-| O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 4 | Design sessions only, after Stage 9's real build |
+| O20 | A protocol section for the ACS targets (owner, 2026-11-18) | F | 4 | Documentation only, using the approved design and measured r5 evidence. |
 | O21 | A protocol section for the CPS job-change flows (owner, 2026-11-18) | G | 4 | Design sessions only, after Stage 11's real build |
 | O22 | A person-level file of ACS 2023–2024 wage earners for naics-embedder's wage panel: the wage outcome, person covariates, survey weights, each person's NAICS node, flags and a headline column (owner, 2026-11-18) | H | 1 | Moderate (estimate): a lazy scan of 3,035,086 rows and about 120 of the 261 columns of the 910 MB Stage 8 core table, run twice for the replay. Stage 8's `verify_bundle` took about 6 minutes for each run in Stage 9. Peak memory measured by Stage 17 |
 | O23 | A minimum number of headline earners for each category, set from the built counts, as O4 did for the ITA targets (owner, 2026-11-18) | H | 2 | Small: one pass over Stage 17's counts, like O4 |
@@ -635,23 +656,8 @@ The approved section completes O19. The list is empty.
 O27 joined the list ahead of O20 at the resume after Stages 23 and 25 (owner, 2026-11-23).
 At the resume after Stages 9 and 11 (owner, 2026-11-28), O27 was redefined and left the list as
 Stage 26, and O29 joined it ahead of O20. O29 left the list as Stage 28 (owner, 2026-11-30).
-
-1. O20 — ACS protocol section. Design sessions only
-
-   **Workplace area mix (2026-12-01).** [Plan 30](plans/30-independent-workplace-area-mix.md)
-   Tasks 1–4 merged in [PR #93](https://github.com/lowmason/embedding-data/pull/93).
-   The qualification findings leave both panels waiting, and the fixture checks passed.
-   [PR #95](https://github.com/lowmason/embedding-data/pull/95) records the public 2024 county
-   QCEW feasibility check. All 1,004 workplace PUMAs aligned geographically. For at least two
-   of the four mapped industries, 691 PUMAs had every required county row, 412 had fully disclosed
-   counts, and 438 met the sensitivity rule that lets absent rows contribute zero while excluding
-   suppressed counts. These are source coverage counts.
-
-   Tasks 5–9 remain pending. Task 5 needs consumer-owner acceptance of each panel's representation
-   lineage, independent development outcome and place covariates, and mapping evidence before fitting.
-   Tasks 7 and 8 each require panel qualification and separate shared-protocol owner admission naming
-   the exact admitting commit before locating or reading r5.
-   [Consumer decision home](independent-workplace-area-mix.md#owner-review-and-decision-homes)
+At the resume after Stage 28 (2026-12-01, "Yes"), the owner kept O20 at rank 1 among the
+remaining items and promoted it to [Stage 41](#stage-41). The list is empty.
 
 ## Ranked list — Track G
 
