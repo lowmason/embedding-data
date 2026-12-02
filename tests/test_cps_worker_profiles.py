@@ -384,3 +384,23 @@ def test_missing_household_column_reports_eligible_position_count(tmp_path):
             del row['CPSID']
     with pytest.raises(ValueError, match='invalid household identity: 21'):
         monthly.write_monthly(selected_at(tmp_path, missing), tmp_path / 'out')
+
+
+def test_undocumented_age_cannot_establish_worker_eligibility(tmp_path):
+    def ages(rows):
+        rows[0]['AGE'] = 100
+        rows[1]['AGE'] = 99
+    selected = selected_at(tmp_path, ages)
+    rules = monthly.feature_rules('cps/monthly', selected.deliveries['cps/monthly'].ddi)
+    work = tmp_path / 'analysis'
+    work.mkdir()
+    units = pl.read_parquet(selected.members['cps_category_units'])
+    source = monthly._source_file(selected, rules, units, work)
+    for axis, field in [('industry', 'EARNWEEK2'), ('occupation', 'EDUC'),
+                        ('industry_occupation', None)]:
+        for policy in ('strict', 'sensitivity'):
+            rows, _ = monthly._members(source, rules, {'axis': axis, 'policy': policy},
+                                       field, 1500)
+            reasons = dict(rows.filter(pl.col('AGE') >= 99).select('AGE', 'reason').collect(
+                ).iter_rows())
+            assert reasons == {99: 'selected', 100: 'outside_civilian_universe'}

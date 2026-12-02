@@ -54,6 +54,7 @@ def _draw_file(source, work):
                 for index, n in Counter(rng.choices(population, k=batch)).items():
                     counts[index] = n + counts[index]
             counts.tofile(spill)
+            del counts
         width = array('I').itemsize
         arrow = pl.DataFrame(schema=schema).to_arrow().schema
         with pq.ParquetWriter(path, arrow, compression='zstd') as writer:
@@ -88,9 +89,12 @@ def _source_file(selected, rules, units, work):
                     {int(code): value for code, value in rule['statuses'].items()},
                     default='unavailable', return_dtype=pl.String)
             flags.append(status.alias(name))
-        frame = frame.with_columns(ident.alias('CPSID'), *flags)
+        valid_ages = [int(code) for code in rules['fields']['AGE']['categories']
+                      if value_status(rules, 'AGE', int(code)) == 'valid']
+        frame = frame.with_columns(ident.alias('CPSID'), *flags,
+                                   documented_age=pl.col('AGE').is_in(valid_ages))
         columns = ['CPSID', 'period', 'EARNWT', 'WTFINL', 'EMPSTAT', 'ELIGORG', 'MISH', 'PAIDHOUR',
-                   'IND', 'OCC', *rules['flags'],
+                   'IND', 'OCC', 'documented_age', *rules['flags'],
                    *[f['value_field'] for f in rules['fields'].values()]]
         batches = frame.select(columns).collect_batches(chunk_size=estimation.SOURCE_BATCH,
                                                        engine='streaming', lazy=True)
@@ -135,7 +139,8 @@ def _reason(conditions, default):
 def _population(axis):
     staffing = axis == 'industry_occupation'
     weight = 'WTFINL' if staffing else 'EARNWT'
-    civilian = pl.col('EMPSTAT').is_in(EMPLOYED) & (pl.col('AGE') >= 16)
+    civilian = (pl.col('EMPSTAT').is_in(EMPLOYED) & pl.col('documented_age')
+                & (pl.col('AGE') >= 16))
     checks = [(~civilian.fill_null(False), pl.lit('outside_civilian_universe'))]
     if not staffing:
         earner = (pl.col('ELIGORG') == 1) & pl.col('MISH').is_in([4, 8])
