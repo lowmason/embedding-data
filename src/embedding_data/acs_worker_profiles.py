@@ -1,7 +1,6 @@
 '''Native national ACS worker profiles on the two selected annual samples.'''
 
 import json
-from contextlib import closing
 from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -113,8 +112,8 @@ def _source_file(selected, rules, registry, directory):
             flags.append(raw.replace_strict(statuses, default='unavailable',
                                             return_dtype=pl.String).alias(name))
         frame = frame.with_columns(flags)
-        keep = ['period', 'PERWT', *[f'REPWTP{r}' for r in range(1, 81)], *rules['flags'],
-                *rules['fields'], 'INCWAGE', 'EMPSTATD', 'CLASSWKRD']
+        keep = ['source_row', 'period', 'PERWT', *[f'REPWTP{r}' for r in range(1, 81)],
+                *rules['flags'], *rules['fields'], 'INCWAGE', 'EMPSTATD', 'CLASSWKRD']
         for axis, (_, code, _) in AXES.items():
             key = axis + '_code_lookup_id'
             cols = {key: pl.String, axis + '_unit': pl.String, axis + '_mapping': pl.String}
@@ -123,6 +122,7 @@ def _source_file(selected, rules, registry, directory):
             keep.extend([code, axis + '_unit', axis + '_mapping'])
         frame.select(keep).sink_parquet(dest, row_group_size=estimation.SOURCE_BATCH,
                                         engine='streaming')
+        estimation.observe('before_cleanup')
     return pl.scan_parquet(dest)
 
 
@@ -221,18 +221,28 @@ def _diagnostics(rows, out, meta, flags, rules, field, special_refs):
                 'reference_locators': sorted(locators[variable])})
 
 
-def write_acs_profiles(selected: SelectedInputs, scratch: Path) -> dict[str, Path]:
+def write_acs_profiles(selected: SelectedInputs, scratch: Path, *, positions=None,
+                       wage_groups=None) -> dict[str, Path]:
     '''Estimate each ACS feature on its own code-axis, population and evidence denominator.'''
     scratch.mkdir(parents=True, exist_ok=True)
     rules = feature_rules(PROFILE, selected.deliveries[PROFILE].ddi)
-    with TemporaryDirectory(dir=scratch) as tmp, closing(estimation.disk_store(
-            Path(tmp) / 'fragments.sqlite')) as db:
+    with TemporaryDirectory(dir=scratch) as tmp, estimation.tracked_store(
+            Path(tmp) / 'fragments.sqlite') as db:
         out = estimation.Fragments(db, estimation.SCHEMAS)
         registry, special_refs = _unit_table(selected, out)
         _feature_registry(rules, out)
         source = _source_file(selected, rules, registry, Path(tmp))
+        if positions is not None:
+            source = source.filter(pl.col('source_row').is_in(sorted(positions)))
         for axis, base, policy, field in product(AXES, BASES, POLICIES, rules['fields']):
-            rows, flags = _membership(source, rules, axis, base, policy, field)
+            domain = source
+            if wage_groups is not None:
+                units = [unit for b, a, p, unit in wage_groups
+                         if (b, a, p) == (base, axis, policy)]
+                if field != 'INCWAGE_CPIU_2010' or not units:
+                    continue
+                domain = source.filter(pl.col(axis + '_unit').is_in(units))
+            rows, flags = _membership(domain, rules, axis, base, policy, field)
             meta = dict(unit_a_type='acs_' + axis + '_category', axis=axis, base_universe=base,
                         policy=policy, feature='acs_' + field.lower(),
                         kind='quantile' if field in QUANTILES else 'share')

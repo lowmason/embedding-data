@@ -5,7 +5,8 @@ import json
 import os
 import sqlite3
 from collections import defaultdict
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
+from contextvars import ContextVar
 from decimal import Decimal, localcontext
 from itertools import batched, groupby
 from operator import itemgetter
@@ -27,6 +28,27 @@ SOURCE_BATCH = int(os.environ.get('WORKER_PROFILE_SOURCE_BATCH', 16_384))
 REPLICATE_BLOCK = int(os.environ.get('WORKER_PROFILE_REPLICATE_BLOCK', 8))
 MERGE_FAN_IN = int(os.environ.get('WORKER_PROFILE_MERGE_FAN_IN', 8))
 IO_ROWS = 1024
+# The guard installs a process-local observer. Normal publication uses identical calculations.
+OBSERVER = ContextVar('stage12_resource_observer', default=None)
+
+
+def observe(event, **values):
+    if observer := OBSERVER.get():
+        observer(event, **values)
+
+
+@contextmanager
+def buffer(kind, *, count=1, size=0):
+    observer = OBSERVER.get()
+    if observer:
+        observer('buffer', kind=kind, count=count, size=size)
+    try:
+        yield
+    finally:
+        if observer:
+            observer('buffer', kind=kind, count=-count, size=-size)
+
+
 S, U, F = pl.String, pl.UInt64, pl.Float64
 STAT_KEY = [name for name in TARGET_KEY_COLUMNS if name != 'se_method']
 STAT = {'frame': S, **{name: TARGET_SCHEMA[name] for name in STAT_KEY}}
@@ -136,6 +158,7 @@ class Fragments:
             self.flush(name)
             paths[name] = scratch / (name + '.parquet')
             _write_rows(paths[name], SCHEMAS[name], self._ordered(name))
+        observe('before_cleanup')
         return paths
 
 
@@ -146,9 +169,18 @@ def disk_store(path):
     return db
 
 
+@contextmanager
+def tracked_store(path):
+    with closing(disk_store(path)) as db:
+        cache_kib, = db.execute('PRAGMA cache_size').fetchone()
+        with buffer('sqlite_caches', size=-cache_kib * 1024):
+            yield db
+
+
 def _mass_rows(source):
     def tuples(batch):
-        return zip(*(col.to_pylist() for col in batch.columns), strict=True)
+        with buffer('merge_readers', size=batch.nbytes):
+            yield from zip(*(col.to_pylist() for col in batch.columns), strict=True)
     if isinstance(source, pa.Table):
         for batch in source.to_batches(max_chunksize=IO_ROWS):
             yield from tuples(batch)
@@ -173,12 +205,16 @@ def _merge_runs(paths, schema, dest):
                 for row in ties:
                     sums = [a + b for a, b in zip(sums, row[3:], strict=True)]
                 yield (*first[:3], *sums)
-    with pq.ParquetWriter(dest, schema, compression='zstd') as writer:
+    with pq.ParquetWriter(dest, schema, compression='zstd') as writer, buffer('merge_writers'):
         for batch in batched(merged(), IO_ROWS):
             arrays = [pa.array(column, type=field.type) for column, field in
                       zip(zip(*batch, strict=True), schema, strict=True)]
-            writer.write_table(pa.Table.from_arrays(arrays, schema=schema))
+            table = pa.Table.from_arrays(arrays, schema=schema)
+            with buffer('writer_batch', size=table.nbytes):
+                writer.write_table(table)
+    observe('merge', path=dest, readers=len(paths))
     for path in paths:
+        observe('remove_spill', path=path)
         path.unlink()
 
 
@@ -188,6 +224,7 @@ def _sorted_masses(rows, weights, work):
     chunks = projected.collect_batches(chunk_size=SOURCE_BATCH, engine='streaming', lazy=True)
 
     def aggregate(batch):
+        observe('scanner', rows=batch.height, size=batch.estimated_size())
         if any(batch[n].null_count() for n in ['unit_a', 'component', *weights]):
             raise ValueError('null unit, component or weight in worker distribution')
         if 'point' in weights and batch['point'].min() < 0:
@@ -200,7 +237,8 @@ def _sorted_masses(rows, weights, work):
             table = table.set_column(index, name, table[name].cast(pa.decimal256(64, scale)))
         sums = table.group_by(keys, use_threads=False).aggregate(
             [([], 'count_all'), *[(name, 'sum') for name in weights]])
-        return sums.sort_by([(k, 'ascending') for k in keys], null_placement='at_start')
+        with buffer('scanner_batches', size=batch.estimated_size() + table.nbytes + sums.nbytes):
+            return sums.sort_by([(k, 'ascending') for k in keys], null_placement='at_start')
 
     # Only a single source batch or a fixed number of input runs is held at a time.
     first = next(chunks, None)
@@ -212,13 +250,16 @@ def _sorted_masses(rows, weights, work):
     if second is None:
         return frame
     pq.write_table(frame, work / '0-0', compression='zstd')
+    observe('leaf', path=work / '0-0')
     schema = frame.schema
     del frame
     pq.write_table(aggregate(second), work / '0-1', compression='zstd')
+    observe('leaf', path=work / '0-1')
     del second
     count = 2
     for batch in chunks:
         pq.write_table(aggregate(batch), work / f'0-{count}', compression='zstd')
+        observe('leaf', path=work / f'0-{count}')
         count += 1
     level = 0
     while count > 1:
@@ -269,6 +310,8 @@ def _walk(db, unit, rows, denominator, kind, ids):
             continue
         any_value = True
         cell = _by_component(ties, width)
+        if ids[0] == 0 and OBSERVER.get():
+            observe('tie', positions=sum(part[0] for part in cell.values()))
         masses = _pooled(cell, width + 1)[1:]
         if kind == 'share':
             ratios = [float(n / d) if d else None for n, d in zip(masses, total, strict=True)]
@@ -290,6 +333,7 @@ def _walk(db, unit, rows, denominator, kind, ids):
 
 
 def _block(db, rows, ids, kind, work):
+    observe('replicate_block', width=len(ids))
     weights = ['point' if i == 0 else f'rep_{i}' for i in ids]
     path = _sorted_masses(rows, weights, work)
     if path is None:
@@ -300,6 +344,7 @@ def _block(db, rows, ids, kind, work):
             denominator = _by_component(count_rows, len(ids))
             _walk(db, unit, value_rows, denominator, kind, ids)
     if isinstance(path, Path):
+        observe('remove_spill', path=path)
         path.unlink()
 
 
@@ -381,7 +426,7 @@ def estimate_into(rows, *, design, scratch, out, meta, emit_stat=_emit_stat):
     with localcontext() as ctx, TemporaryDirectory(dir=scratch) as tmp:
         ctx.prec = 64
         work = Path(tmp)
-        with closing(disk_store(work / 'partial.sqlite')) as db:
+        with tracked_store(work / 'partial.sqlite') as db:
             db.execute('CREATE TABLE partial (unit, endpoint, measure, first_id INTEGER, parts, '
                        'series, PRIMARY KEY(unit,endpoint,measure,first_id)) WITHOUT ROWID')
             for ids in batched(range(count + 1), REPLICATE_BLOCK):
@@ -396,6 +441,7 @@ def estimate_into(rows, *, design, scratch, out, meta, emit_stat=_emit_stat):
                         parts = json.loads(components)
                     series.extend(json.loads(block))
                 emit_stat(out, key, meta, design, parts, series)
+            observe('before_cleanup')
 
 
 def write_distributions(rows: pl.LazyFrame, *, design: str, scratch: Path) -> dict[str, Path]:

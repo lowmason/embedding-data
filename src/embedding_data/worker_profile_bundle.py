@@ -108,8 +108,16 @@ def _derive(selected, dest, work):
         fragments = [monthly, migration, comparison]
         design = {'monthly_design': read_json(monthly['monthly_design']),
                   'staffing_design': read_json(comparison['staffing_design'])}
-    contract.write_tables(selected.bundle, fragments, dest, work)
-    report = contract.summarize(selected.bundle, dest, design)
+    write_aggregate_tables(selected.bundle, fragments, dest, work, design)
+
+
+def write_aggregate_tables(bundle, fragments, dest, work, design):
+    from embedding_data.worker_profile_estimation import observe
+
+    observe('phase', name='final_sort')
+    contract.write_tables(bundle, fragments, dest, work)
+    observe('phase', name='report')
+    report = contract.summarize(bundle, dest, design)
     target_io.write_json(dest / 'report.json', report)
 
 
@@ -128,7 +136,8 @@ def _identity(directory):
     return stat.st_dev, stat.st_ino
 
 
-def build(data_dir: Path, bundle: str, run_id: str, selection: dict) -> dict:
+def build(data_dir: Path, bundle: str, run_id: str, selection: dict, *,
+          prepare_only=False) -> dict:
     with _fixed_errors():
         final = run_directory(data_dir, bundle, run_id)
         _, staging = target_io.stage(final.parent, run_id, Path(data_dir))
@@ -147,6 +156,11 @@ def build(data_dir: Path, bundle: str, run_id: str, selection: dict) -> dict:
             _recheck(selected, frozen)
             if _identity(staging) != owned:
                 raise BundleError('staging_changed')
+            if prepare_only:
+                # The supervisor owns the exclusive rename after reaping the monitored child.
+                result = dict(run_id=run_id, staging_identity=owned, outputs_sha256=pin)
+                owned = None
+                return result
             publish_directory(staging, final)
             owned = None
             return dict(run_id=run_id, directory=str(final), outputs_sha256=pin)

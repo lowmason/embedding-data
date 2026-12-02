@@ -52,7 +52,9 @@ def _file_batches(file):
     with pq.ParquetFile(file, pre_buffer=False) as reader:
         for batch in reader.iter_batches(batch_size=BATCH):
             if batch.num_rows:
-                yield pl.from_arrow(batch)
+                est.observe('report_batch', rows=batch.num_rows, size=batch.nbytes)
+                with est.buffer('report_readers', size=batch.nbytes):
+                    yield pl.from_arrow(batch)
 
 
 def _merged_batches(files, keys):
@@ -92,11 +94,13 @@ def write_tables(bundle, fragments, destination, work):
         file, = [part['staffing_mapping'] for part in fragments if 'staffing_mapping' in part]
         # This registry has at most one row per released native code and survey.
         mapping = pl.read_parquet(file).rename({k.removeprefix('staffing_'): k for k in MAPPING})
+    first_batch = True
     for name in tables(bundle):
         files = [part[name] for part in fragments if name in part]
         arrow = pl.DataFrame(schema=SCHEMAS[name]).to_arrow().schema
         dest = destination / (name + '.parquet')
-        with pq.ParquetWriter(dest, arrow, compression='zstd') as writer:
+        with (pq.ParquetWriter(dest, arrow, compression='zstd') as writer,
+              est.buffer('report_writers')):
             for batch in _merged_batches(files, KEYS[name]):
                 if name == 'units':
                     batch = (batch.join(mapping, on=KEYS[name], how='left', maintain_order='left')
@@ -107,8 +111,13 @@ def write_tables(bundle, fragments, destination, work):
                     block = work / 'canonical-target-block.parquet'
                     target_contract.write_targets(batch, block)
                     batch = pl.read_parquet(block)
+                    est.observe('before_cleanup')
                     block.unlink()
-                writer.write_table(batch.to_arrow())
+                with est.buffer('report_writer_batch', size=batch.estimated_size()):
+                    writer.write_table(batch.to_arrow())
+                if first_batch:
+                    est.observe('phase', name='final_sort_active')
+                    first_batch = False
 
 
 def _valid_order(table, frame):
@@ -194,7 +203,8 @@ def _design_checks(frame, table, bundle):
 
 
 def _equal(left, right):
-    check = ordered_compare(left, right, chunk_size=BATCH)
+    with est.buffer('report_readers', count=2):
+        check = ordered_compare(left, right, chunk_size=BATCH)
     return check['schema_equal'] and check['values_equal']
 
 
