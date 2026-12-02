@@ -125,6 +125,10 @@ PUMAs were represented. Other states' workplaces fall outside this check,
 so it leaves national destination coverage open.
 [Census block relationships][block-relations] · [IPUMS workplace definitions][place-work]
 
+The [historical calibration proposal](findings/geography-flow-historical-calibration.md)
+records the 2015 file roster, the prior-year jobs coverage and the population
+difference for owner review. The full-frame fit is pending.
+
 ### Original denominator
 
 For each origin, define a common complete eligible destination frame
