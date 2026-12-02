@@ -32,6 +32,7 @@ from .geography_flow_evidence import (
 from .geography_flow_prediction import FrozenPredictors, PredictionSelection, load_predictors
 
 COUNT_FLOOR = 32
+INTERVAL_MULTIPLIER = Fraction(49, 25)
 ORIGIN_FIELDS = ['unit_a_type', 'origin_state_fips', 'origin_area_code', 'origin_puma_vintage']
 DESTINATION_FIELDS = ['unit_b_type', 'destination_state_fips', 'destination_area_code',
                       'destination_puma_vintage']
@@ -267,31 +268,36 @@ def _panel_losses(panel, include_replicates):
     return [(reference / origin_count, candidate / origin_count) for reference, candidate in sums]
 
 
-def _paired_se(point_contrast, replicate_losses):
+def _paired_uncertainty(point_contrast, replicate_losses):
     deviations = tuple(ref - cand - point_contrast for ref, cand in replicate_losses)
     scale = max(map(abs, deviations))
     if not scale:
-        return Fraction()
-    # Center before rounding and scale before squaring, so tiny sampling differences survive.
+        return Fraction(), Fraction()
+    # Scaling preserves tiny deviations in the shared floating-point SE implementation.
     scaled = tuple(float(deviation / scale) for deviation in deviations)
-    return scale * Fraction(replicate_se(0.0, scaled))
+    se = scale * Fraction(replicate_se(0.0, scaled))
+    variance = Fraction(4, REPLICATE_COUNT) * sum(d * d for d in deviations)
+    return se, INTERVAL_MULTIPLIER**2 * variance
 
 
-def _interval_pp(point, se):
+def _interval_pp(point, se, radius_squared):
     if not se:
         point_pp = float(100 * point)
         return point_pp, point_pp
-    half_width = Fraction(49, 25) * se
-    # A center exactly equal to the working-precision radius is a touch. Keep the center
-    # and the decimal radius exact for every other endpoint, including nonbinary origin means.
-    exponent = half_width.numerator.bit_length() - half_width.denominator.bit_length()
-    unit = Fraction(2) ** exponent
-    rounded_width = unit * Fraction(float(half_width / unit))
-    if abs(point) == rounded_width:
-        half_width = rounded_width
-    lower = 100 * (point - half_width)
-    upper = 100 * (point + half_width)
-    return float(lower), float(upper)
+    radius = INTERVAL_MULTIPLIER * se
+    far = abs(point) + radius
+    # Rationalize the difference so square-root rounding cannot reverse its sign at zero.
+    near = (point**2 - radius_squared) / far
+    if radius**2 == radius_squared:
+        # Preserve a touch when the center is exactly the binary64 rounding of the known
+        # decimal radius. Normalize first to keep subnormal percentage-point endpoints.
+        exponent = radius.numerator.bit_length() - radius.denominator.bit_length()
+        unit = Fraction(2) ** exponent
+        if abs(point) == unit * Fraction(float(radius / unit)):
+            near = Fraction()
+            far = 2 * abs(point)
+    lower, upper = (-far, -near) if point < 0 else (near, far)
+    return float(100 * lower), float(100 * upper)
 
 
 def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResult:
@@ -310,8 +316,8 @@ def score_panel(coverage: CoverageResult, replicates: pl.DataFrame) -> ScoreResu
     if reasons:
         return ScoreResult(*losses_pp, None, None, 'inconclusive', reasons)
 
-    se = _paired_se(improvement, replicate_losses)
-    lower, upper = _interval_pp(improvement, se)
+    se, radius_squared = _paired_uncertainty(improvement, replicate_losses)
+    lower, upper = _interval_pp(improvement, se, radius_squared)
     decision = 'inconclusive'
     if lower > 0:
         decision = 'candidate_better'
@@ -334,7 +340,7 @@ def _write_event(stream, event):
     os.fsync(stream.fileno())
 
 
-def _publish_terminal(log_path, start, terminal):
+def _publish_terminal(log_path, start, terminal, authenticated_files=()):
     # The public start survives a failed write, flush, fsync, close or replacement.
     private = NamedTemporaryFile(mode='w', encoding='utf-8', dir=log_path.parent,
                                 prefix='.opening-', delete=False)
@@ -342,6 +348,8 @@ def _publish_terminal(log_path, start, terminal):
         with private:
             _write_event(private, start)
             _write_event(private, terminal)
+        for files in authenticated_files:
+            files.recheck()
         os.replace(private.name, log_path)
     except BaseException:
         with suppress(OSError):
@@ -359,8 +367,8 @@ def _rules(minimums):
         'reference': 'distance_jobs_gravity', 'candidate': 'reference_plus_directed_bilinear',
         'loss': 'mean_origin_mean_absolute_share_error', 'scale': 'percentage_points',
         'contrast': 'reference_minus_candidate', 'replicates': REPLICATE_COUNT,
-        'variance_factor': '4/80', 'interval_multiplier': 1.96, 'margin_pp': 0,
-        'undefined_replicate': 'point_only_inconclusive',
+        'variance_factor': '4/80', 'interval_multiplier': float(INTERVAL_MULTIPLIER),
+        'margin_pp': 0, 'undefined_replicate': 'point_only_inconclusive',
     }
 
 
@@ -391,14 +399,13 @@ def _evaluate_opening(evidence, prediction, minimums, verified):
         summary = coverage.summary
         replicates = read_replicates(authenticated, require_score_cells(coverage))
         score = score_panel(coverage, replicates)
-        authenticated.files.recheck()
-        predictors.files.recheck()
-        return EvaluationResult('scored', None, summary, score)
+        files = authenticated.files, predictors.files
+        return EvaluationResult('scored', None, summary, score), files
     except FlowRefused as error:
-        return EvaluationResult('refused', error.reason, summary, None)
+        return EvaluationResult('refused', error.reason, summary, None), ()
     except (OSError, ValueError, OverflowError, pl.exceptions.PolarsError):
         # A decoder may discover malformed column pages only when reading the selected rows.
-        return EvaluationResult('refused', 'input_format', summary, None)
+        return EvaluationResult('refused', 'input_format', summary, None), ()
 
 
 def evaluate_fixture(evidence: EvidenceSelection, prediction: PredictionSelection, *,
@@ -426,9 +433,13 @@ def evaluate_fixture(evidence: EvidenceSelection, prediction: PredictionSelectio
         with log_path.open('x', encoding='utf-8') as stream:
             _write_event(stream, start)
         verified = {}
-        result = _evaluate_opening(evidence, prediction, minimums, verified)
-        terminal = metadata | {'event': 'terminal', 'verified': verified, **asdict(result)}
-        _publish_terminal(log_path, start, terminal)
+        result, files = _evaluate_opening(evidence, prediction, minimums, verified)
+        terminal = metadata | {'event': 'terminal', 'verified': verified}
+        try:
+            _publish_terminal(log_path, start, terminal | asdict(result), files)
+        except FlowRefused as error:
+            result = EvaluationResult('refused', error.reason, result.coverage, None)
+            _publish_terminal(log_path, start, terminal | asdict(result))
     except (OSError, ValueError):
         return EvaluationResult('refused', 'opening_log', None, None)
     return result

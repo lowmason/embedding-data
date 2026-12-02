@@ -619,10 +619,11 @@ def test_exact_decimal_interval_and_adjacent_points(scoring_panel, swap, step):
     assert score.decision == (direction if step > 0 else 'inconclusive')
 
 
-def score_one_cell_origins(scoring_panel, points, perturbations, swap):
+def score_one_cell_origins(scoring_panel, points, perturbations, swap, *, second_group=None):
     coverage, reps = scoring_panel
     origins = pl.DataFrame({'origin_area_code': [f'{i:05d}' for i in range(1, len(points) + 1)],
-                            'value': points, 'perturbed': perturbations})
+                            'value': points, 'perturbed': perturbations,
+                            'second': points if second_group is None else second_group})
     cells = (coverage.score_cells.head(1).drop('origin_area_code', 'value')
              .join(origins, how='cross')
              .with_columns(pl.concat_str(pl.lit('geography:2020:residence_puma:01'),
@@ -630,11 +631,12 @@ def score_one_cell_origins(scoring_panel, points, perturbations, swap):
                            reference_share=pl.lit(7 / 8 if swap else 1 / 8),
                            candidate_share=pl.lit(1 / 8 if swap else 7 / 8)))
     ids = reps.head(80).select('replicate', 'status', 'reason')
-    reps = (cells.select(*STAT_KEY_COLUMNS, 'product_id', 'value', 'perturbed')
+    reps = (cells.select(*STAT_KEY_COLUMNS, 'product_id', 'value', 'perturbed', 'second')
             .join(ids, how='cross')
-            .with_columns(pl.when(pl.col('replicate') <= 20).then('perturbed').otherwise('value')
-                          .alias('estimate')).drop('value', 'perturbed'))
-    return flow.score_panel(replace(coverage, score_cells=cells.drop('perturbed')), reps)
+            .with_columns(pl.when(pl.col('replicate') <= 20).then('perturbed')
+                          .when(pl.col('replicate') <= 40).then('second').otherwise('value')
+                          .alias('estimate')).drop('value', 'perturbed', 'second'))
+    return flow.score_panel(replace(coverage, score_cells=cells.drop('perturbed', 'second')), reps)
 
 
 @pytest.mark.parametrize('swap', [False, True], ids=['lower', 'upper'])
@@ -659,6 +661,20 @@ def test_exact_nonbinary_origin_mean_touches_zero(scoring_panel, swap):
     far = 9_800 / 384
     assert score.se_pp == 2_500 / 384
     assert score.interval_pp == ((-far, 0.) if swap else (0., far))
+    assert score.decision == 'inconclusive'
+
+
+@pytest.mark.parametrize('swap', [False, True], ids=['lower', 'upper'])
+def test_mixed_replicate_deviations_touch_zero(scoring_panel, swap):
+    score = score_one_cell_origins(scoring_panel, [1661 / 2048, 0.5, 0.5],
+                                   [1536 / 2048, 0.5, 0.5], swap,
+                                   second_group=[1361 / 2048, 0.5, 0.5])
+    # 125, 300 and 325 form a Pythagorean triple. The scaled floating sqrt rounds down.
+    point = 63_700 / 3072
+    assert score.improvement_pp == (-point if swap else point)
+    assert score.se_pp == pytest.approx(32_500 / 3072)
+    assert score.interval_pp[1 if swap else 0] == 0.
+    assert score.interval_pp[0 if swap else 1] == pytest.approx(-2 * point if swap else 2 * point)
     assert score.decision == 'inconclusive'
 
 
@@ -908,6 +924,44 @@ def test_terminal_fsync_failure_cannot_publish_a_score(tmp_path, monkeypatch):
     assert len(flushed_terminals) == 1
     assert (result.status, result.reason, result.score) == ('refused', 'opening_log', None)
     assert [event['event'] for event in opening_events(path)] == ['start']
+    assert [member for member in tmp_path.iterdir() if member.is_file()] == [path]
+
+
+@pytest.mark.parametrize('source', ['evidence', 'prediction'])
+def test_replacement_during_scored_terminal_sync_refuses(tmp_path, monkeypatch, source):
+    inputs = write_opening(tmp_path)
+    evidence, package, path = inputs
+    member = (evidence.data_root / 'derived/acs/targets' / evidence.run_id / 'report.json'
+              if source == 'evidence' else package.root / 'features.parquet')
+    fsync = flow.os.fsync
+    synced = []
+
+    def replace_member_on_sync(fd):
+        fsync(fd)
+        inode = flow.os.fstat(fd).st_ino
+        for stage in tmp_path.iterdir():
+            if stage.is_file() and stage != path and stage.stat().st_ino == inode:
+                events = opening_events(stage)
+                if len(events) == 2:
+                    synced.append(events[1]['status'])
+                    assert [e['event'] for e in opening_events(path)] == ['start']
+                    if events[1]['status'] == 'scored':
+                        replacement = member.with_suffix('.replacement')
+                        replacement.write_bytes(member.read_bytes())
+                        replacement.replace(member)
+
+    monkeypatch.setattr(flow.os, 'fsync', replace_member_on_sync)
+    result = evaluate(inputs)
+    assert (result.status, result.reason, result.score) == ('refused', 'member_identity', None)
+    assert synced == ['scored', 'refused']
+    start, terminal = opening_events(path)
+    assert start['event'] == 'start' and terminal['event'] == 'terminal'
+    assert (terminal['status'], terminal['reason'], terminal['score']) == (
+        'refused', 'member_identity', None)
+    assert terminal['coverage'] == result.coverage
+    assert result.coverage['stages']['scored'] == counts(2, 3, 152)
+    assert terminal['verified']['evidence']['members'] == evidence.member_pins
+    assert terminal['verified']['prediction']['package_sha256'] == package.package_sha256
     assert [member for member in tmp_path.iterdir() if member.is_file()] == [path]
 
 
