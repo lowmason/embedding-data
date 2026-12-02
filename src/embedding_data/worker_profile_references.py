@@ -1,6 +1,7 @@
 '''Freeze and verify the five IPUMS CPS public pages used for Stage 12 earnings rules.'''
 
 import argparse
+import fcntl
 import json
 import re
 from dataclasses import asdict, dataclass, replace
@@ -17,6 +18,7 @@ from embedding_data.cps_flow_inputs import PIN, RUN_ID
 
 SNAPSHOT_ROOT = 'raw/references/stage12-cps-earnings'
 VERSION = 'stage12-cps-earnings-v1'
+REGISTRATION = '.registration.json'
 
 
 @dataclass(frozen=True)
@@ -30,26 +32,29 @@ BASE = 'https://cps.ipums.org/'
 REGISTRY = {
     'earner_study': Page(BASE + 'cps/outgoing_rotation_notes.shtml', {
         'outgoing_months': 'month-in-sample 4 or 8',
-        'earner_weight': 'use the earnings weight EARNWT',
+        'earner_weight': 'Researchers should use the earnings weight EARNWT',
         'positive_weight_universe': (
             'employed persons in outgoing rotation groups age 16 and older'),
     }),
     'hourly_topcodes': Page(BASE + 'cps/hourly_earnings_topcodes.shtml', {
-        'common_ceiling': 'lowest topcode value from HOURWAGE2 across all months being analyzed',
-        'monthly_cap': 'taking the maximum of HOURWAGE2 values, excluding NIU records',
+        'common_ceiling': ('IPUMS recommends using the lowest topcode value from HOURWAGE2 '
+                           'across all months being analyzed'),
+        'monthly_cap': ('identified by taking the maximum of HOURWAGE2 values, '
+                        'excluding NIU records'),
     }),
     'hourwage2': Page(BASE + 'cps-action/variables/hourwage2', {
         'hourly_rounded': 'Hourly wage (rounded)', 'hourly_niu': '999.99 = N.I.U.',
-        'paid_hourly': 'paid an hourly wage (and coded as "2" in PAIDHOUR)',
+        'paid_hourly': 'for those workers paid an hourly wage (and coded as "2" in PAIDHOUR)',
     }),
     'earnweek2': Page(BASE + 'cps-action/variables/EARNWEEK2', {
         'weekly_rounded': 'Weekly earnings (rounded)', 'weekly_niu': '999999.99 = N.I.U.',
-        'weekly_reference': 'per week at their current job, before deductions',
+        'weekly_reference': 'usually earned per week at their current job, before deductions',
     }),
     'uhrswork1': Page(BASE + 'cps-action/variables/UHRSWORK1', {
         'usual_main_job_hours': 'Hours usually worked per week at main job',
         'maximum_hours_band': '99 = 99 hours per week or more',
-        'hours_vary_or_niu': '999 = NIU (Not in universe), 997 = Hours vary',
+        'hours_vary_or_niu': ('1994-onward basic monthly and ASEC: 999 = NIU '
+                              '(Not in universe), 997 = Hours vary'),
     }),
 }
 
@@ -75,13 +80,21 @@ class _VisibleText(HTMLParser):
             self.parts.append(data)
 
 
+def _affirmed(text, locator):
+    # Bare code/label rows have no verb. A directly negated occurrence cannot serve as
+    # documentary support, even if the same text occurs affirmatively elsewhere.
+    negation = r'(?P<negated>\b(?:not|never|no longer) (?:use (?:the )?)?)?'
+    pattern = negation + rf'(?<!\w){re.escape(locator)}(?!\w)'
+    matches = list(re.finditer(pattern, text, flags=re.IGNORECASE))
+    return bool(matches) and not any(match['negated'] for match in matches)
+
+
 def _rules(file: Path, page: Page) -> list[dict]:
     parser = _VisibleText()
     parser.feed(file.read_text(encoding='utf-8'))
     parser.close()
     text = ' '.join(''.join(parser.parts).split())
-    if any(not re.search(rf'(?<!\w){re.escape(locator)}(?!\w)', text, flags=re.IGNORECASE)
-           for locator in page.rules.values()):
+    if not all(_affirmed(text, locator) for locator in page.rules.values()):
         raise ValueError('earnings reference interpretation differs')
     return [{'rule': rule, 'locator': locator} for rule, locator in page.rules.items()]
 
@@ -101,33 +114,78 @@ def _record(directory, kind, citation):
     return {'citation': citation, 'rules': _rules(directory / (kind + '.html'), page)}
 
 
+def _validate_entries(directory, final, manifest_file, entries, *, registering):
+    names = {kind + '.html' for kind in REGISTRY} | {'receipt.json'}
+    expected_names = names | {REGISTRATION} if registering else names
+    if {p.name for p in directory.iterdir()} != expected_names or set(entries) != names:
+        raise ValueError('earnings snapshot inventory differs')
+    for name, entry in entries.items():
+        file = target_io.relative_file(directory, name)
+        path = (final / name).relative_to(manifest_file.parent).as_posix()
+        if (entry.path != path or file.stat().st_size != entry.size
+                or manifest.sha256_file(file) != entry.sha256
+                or datetime.fromisoformat(entry.retrieved_at).utcoffset() is None):
+            raise ValueError('earnings reference provenance differs')
+    receipt = entries['receipt.json']
+    if receipt.client != 'embedding-data' or receipt.source_url is not None or receipt.proxies:
+        raise ValueError('earnings receipt provenance differs')
+    originals = {}
+    for kind, page in REGISTRY.items():
+        entry = entries[kind + '.html']
+        if entry.source_url != page.url or entry.client != 'httpx' or entry.proxies:
+            raise ValueError('earnings original provenance differs')
+        originals[kind] = _record(directory, kind, _citation(entry))
+    expected = {'version': VERSION, 'reference_id': final.name, 'originals': originals}
+    if read_json(directory / 'receipt.json') != expected:
+        raise ValueError('earnings receipt contents differ')
+    return expected
+
+
 def verify(data_dir: Path, reference_id: str, pin: str) -> dict:
     '''Check the detached pin, the generated receipt, its five originals and their meaning.'''
     directory = _directory(data_dir, reference_id)
     partial = target_io.relative_file(data_dir, f'{SNAPSHOT_ROOT}/{reference_id}.part')
     file = target_io.relative_file(directory, 'receipt.json')
-    if (partial.exists() or not file.is_file() or not isinstance(pin, str)
-            or not PIN.fullmatch(pin) or manifest.sha256_file(file) != pin):
+    if (partial.exists() or (directory / REGISTRATION).exists() or not file.is_file()
+            or not isinstance(pin, str) or not PIN.fullmatch(pin)
+            or manifest.sha256_file(file) != pin):
         raise ValueError('incomplete or unpinned earnings snapshot')
     manifest_file = target_io.relative_file(data_dir, 'raw/manifest.jsonl')
-    entry = manifest.entry_for(manifest_file, file)
-    if entry.client != 'embedding-data' or entry.source_url is not None or entry.proxies:
-        raise ValueError('earnings receipt provenance differs')
-    names = {kind + '.html' for kind in REGISTRY} | {'receipt.json'}
-    if {p.name for p in directory.iterdir()} != names:
-        raise ValueError('earnings snapshot inventory differs')
-    originals = {}
-    for kind, page in REGISTRY.items():
-        original = target_io.relative_file(directory, kind + '.html')
-        entry = manifest.entry_for(manifest_file, original)
-        if (entry.source_url != page.url or entry.client != 'httpx' or entry.proxies
-                or datetime.fromisoformat(entry.retrieved_at).utcoffset() is None):
-            raise ValueError('earnings original provenance differs')
-        originals[kind] = _record(directory, kind, _citation(entry))
-    expected = {'version': VERSION, 'reference_id': reference_id, 'originals': originals}
-    if read_json(file) != expected:
-        raise ValueError('earnings receipt contents differ')
-    return expected
+    entries = {name: manifest.recorded_entry_for(manifest_file, directory / name)
+               for name in ['receipt.json', *(kind + '.html' for kind in REGISTRY)]}
+    return _validate_entries(directory, directory, manifest_file, entries, registering=False)
+
+
+def _finish_registration(data_dir, directory, final, manifest_file):
+    # The sealed journal moves with the bytes. Only a verified complete acquisition can
+    # resume here, before or after rename, including after an interrupted manifest append.
+    journal = target_io.relative_file(directory, REGISTRATION)
+    with journal.open('rb') as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        records = read_json(journal)
+        entries = {}
+        for name, item in records.items():
+            entries[name] = manifest.ManifestEntry(**{
+                **item, 'samples': tuple(item['samples']), 'proxies': tuple(item['proxies'])})
+        _validate_entries(directory, final, manifest_file, entries, registering=True)
+        missing = []
+        for name, entry in entries.items():
+            try:
+                recorded = manifest.recorded_entry_for(manifest_file, final / name)
+            except KeyError:
+                missing.append(entry)
+            else:
+                if recorded != entry:
+                    raise ValueError('conflicting immutable reference registration')
+        if directory != final:
+            if final.exists() or final.is_symlink():
+                raise ValueError('occupied reference destination')
+            directory.rename(final)
+        manifest.append_entries(manifest_file, missing)
+        (final / REGISTRATION).unlink()
+    pin = entries['receipt.json'].sha256
+    verify(data_dir, final.name, pin)
+    return pin
 
 
 def acquire(data_dir: Path, reference_id: str, *, transport: httpx.BaseTransport | None = None
@@ -135,6 +193,10 @@ def acquire(data_dir: Path, reference_id: str, *, transport: httpx.BaseTransport
     '''Retrieve only registered URLs. An interrupted acquisition retains its exclusive .part.'''
     directory = _directory(data_dir, reference_id)
     manifest_file = target_io.relative_file(data_dir, 'raw/manifest.jsonl')
+    partial = target_io.relative_file(data_dir, f'{SNAPSHOT_ROOT}/{reference_id}.part')
+    for candidate in (partial, directory):
+        if target_io.relative_file(candidate, REGISTRATION).is_file():
+            return _finish_registration(data_dir, candidate, directory, manifest_file)
     if directory.exists():
         file = target_io.relative_file(directory, 'receipt.json')
         pin = manifest.sha256_file(file)
@@ -162,11 +224,12 @@ def acquire(data_dir: Path, reference_id: str, *, transport: httpx.BaseTransport
                                   'originals': originals})
     entries.append(entry_for_publication(receipt, client='embedding-data',
                                          client_version=version('embedding-data')))
-    manifest.append_entries(manifest_file, entries)
-    staging.rename(final)
-    pin = entries[-1].sha256
-    verify(data_dir, reference_id, pin)
-    return pin
+    # Prepare the transaction only after every download and documentary check passes.
+    manifest.check_appendable(manifest_file, entries)
+    preparing = staging / (REGISTRATION + '.part')
+    target_io.write_json(preparing, {Path(e.path).name: _citation(e) for e in entries})
+    preparing.rename(staging / REGISTRATION)
+    return _finish_registration(data_dir, staging, final, manifest_file)
 
 
 def main() -> None:

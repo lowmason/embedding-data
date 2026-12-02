@@ -49,6 +49,20 @@ MAPPING_PARENT = {
     'run_id': 'stage8_acs_mapping_20261018_r7',
     'outputs_sha256': '1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4',
 }
+APPROVED_RUNS = {
+    'codes': ('stage4_v11_20261013_r2',
+              '15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a'),
+    'ipums': ('stage7_ipums_verification_20261015_r2',
+              'db129a788daa312408f793df1b94fa3f211190a5541fc17ae87b96e84df913dc'),
+    'mapping': ('stage8_acs_mapping_20261018_r7',
+                '1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4'),
+    'geography': ('stage5_geography_20261014',
+                  '5584b122d45a3617e731f7179d53e9625eb67fd15515d0cd7a5dab366132290d'),
+    'acs_staffing': ('stage9_acs_targets_20261126_r5',
+                     '674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26'),
+    'cps_units': ('stage11_cps_job_flows_20261124_r1',
+                  '0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e'),
+}
 SCHEMAS = {
     'codes': {'naics_nodes': cps_flow_inputs.NODE_SCHEMA, 'soc_nodes': cps_flow_inputs.NODE_SCHEMA,
               'code_paths': cps_flow_inputs.PATH_SCHEMA},
@@ -125,6 +139,17 @@ def _pins(data_dir, bundle, selection):
 def _lineage(matches):
     if not matches:
         raise InputError('input_lineage')
+
+
+def check_release_selection(selection: dict, *, fixture_sources: bool) -> None:
+    '''Bind production data and named production runs to the complete approved selection.'''
+    identities = {k: (v['id'], v['sha256']) for k, v in selection.items() if k != 'earnings'}
+    claims_release = any(
+        run in {APPROVED_RUNS[k][0], APPROVED_RUNS[k][0] + '_replay'}
+        or pin == APPROVED_RUNS[k][1]
+        for k, (run, pin) in identities.items())
+    if claims_release or not fixture_sources:
+        _lineage(all(identity == APPROVED_RUNS[k] for k, identity in identities.items()))
 
 
 def _checked_member(directory, inventory, name, *, short=False):
@@ -325,6 +350,11 @@ def select_inputs(data_dir: Path, bundle: str, selection: dict) -> SelectedInput
         deliveries = {p: _delivery(root, p, ipums['deliveries'][p], choices[p], parity,
                                    production=production)
                       for p in DELIVERIES if p.startswith(bundle + '/')}
+        # The fixture builders explicitly manifest their synthetic deliveries. A path or
+        # environment variable cannot turn production data into a fixture.
+        fixture_sources = all(c['client'] == 'fixture' for d in deliveries.values()
+                              for c in d.raw_citations)
+        check_release_selection(selected, fixture_sources=fixture_sources)
         receipts, parent = _lineage_records(root, bundle, selected, records, deliveries)
         if bundle == 'acs':
             directory = pins['mapping'].parent

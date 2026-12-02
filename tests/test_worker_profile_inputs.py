@@ -246,3 +246,176 @@ def test_cps_requires_the_authenticated_common_mapping_parent(fixture, change):
     with pytest.raises(inputs.InputError) as error:
         inputs.select_inputs(fixture.root, 'cps', fixture.cps)
     assert error.value.reason == 'input_lineage'
+
+
+# Independent release identities from the approved handoff, including the genuine Stage 11
+# replay built from exactly the same r7, Stage 7 and code parents as the original.
+APPROVED = {
+    'codes': ('stage4_v11_20261013_r2',
+              '15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a'),
+    'ipums': ('stage7_ipums_verification_20261015_r2',
+              'db129a788daa312408f793df1b94fa3f211190a5541fc17ae87b96e84df913dc'),
+    'mapping': ('stage8_acs_mapping_20261018_r7',
+                '1ec9701092f576b122b01464cdb6fa3fbee49db030e4ad3df7b64e621b8e75f4'),
+    'geography': ('stage5_geography_20261014',
+                  '5584b122d45a3617e731f7179d53e9625eb67fd15515d0cd7a5dab366132290d'),
+    'acs_staffing': ('stage9_acs_targets_20261126_r5',
+                     '674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26'),
+    'cps_units': ('stage11_cps_job_flows_20261124_r1',
+                  '0c815cbeb701bceeb3e1b13dac3678c8142e89bda4c48aa26d4524e79b77e69e'),
+}
+
+
+@pytest.mark.parametrize('key', list(APPROVED))
+def test_production_selection_binds_each_approved_id_and_pin(key):
+    bundle = 'acs' if key == 'mapping' else 'cps'
+    selected = {k: {'id': APPROVED[k][0], 'sha256': APPROVED[k][1]}
+                for k in inputs.KEYS[bundle] if k != 'earnings'}
+    if bundle == 'cps':
+        selected['earnings'] = {'id': 'public_snapshot', 'sha256': 'c' * 64}
+    inputs.check_release_selection(selected, fixture_sources=False)
+    for field in ('id', 'sha256'):
+        changed = deepcopy(selected)
+        changed[key][field] = 'a' * 64
+        with pytest.raises(inputs.InputError) as error:
+            inputs.check_release_selection(changed, fixture_sources=False)
+        assert error.value.reason == 'input_lineage'
+    if key == 'cps_units':
+        selected[key] = {
+            'id': 'stage11_cps_job_flows_20261124_r1_replay',
+            'sha256': 'ded7bdf9db63ba2087d1baf617e903e51e4fd1d98b7e832818c8003a93814dbe'}
+        with pytest.raises(inputs.InputError) as error:
+            inputs.check_release_selection(selected, fixture_sources=False)
+        assert error.value.reason == 'input_lineage'
+
+
+@pytest.mark.parametrize('boundary', ['rename', 'manifest', 'partial_manifest'])
+def test_reference_registration_retries_without_dangling_entries(tmp_path, monkeypatch, boundary):
+    from pathlib import Path
+
+    parent = tmp_path / references.SNAPSHOT_ROOT
+    final = parent / 'snapshot'
+    manifest_file = tmp_path / 'raw/manifest.jsonl'
+    with monkeypatch.context() as patch:
+        if boundary == 'rename':
+            original_rename = Path.rename
+
+            def interrupted(path, destination):
+                if destination == final:
+                    raise OSError('interrupted commit')
+                return original_rename(path, destination)
+
+            patch.setattr(Path, 'rename', interrupted)
+        else:
+            original_append = manifest.append_entries
+
+            def interrupted(log, entries):
+                if boundary == 'partial_manifest':
+                    original_append(log, list(entries)[:2])
+                raise OSError('interrupted commit')
+
+            patch.setattr(manifest, 'append_entries', interrupted)
+        with pytest.raises(OSError, match='interrupted commit'):
+            acquire_fixture(tmp_path, 'snapshot')
+    original_log = manifest_file.read_bytes() if manifest_file.exists() else b''
+    for entry in manifest.read_manifest(manifest_file):
+        assert manifest.entry_for(manifest_file, manifest_file.parent / entry.path) == entry
+    pending = final if final.is_dir() else parent / 'snapshot.part'
+    pin = manifest.sha256_file(pending / 'receipt.json')
+    with pytest.raises((KeyError, ValueError)):
+        references.verify(tmp_path, 'snapshot', pin)
+    assert acquire_fixture(tmp_path, 'snapshot') == (pin, [])
+    assert len(manifest.read_manifest(manifest_file)) == 6
+    assert manifest_file.read_bytes().startswith(original_log)
+    assert references.verify(tmp_path, 'snapshot', pin)['reference_id'] == 'snapshot'
+
+
+@pytest.mark.parametrize(('page', 'positive', 'negative'), [
+    ('earner_study', b'use the earnings weight EARNWT', b'do not use the earnings weight EARNWT'),
+    ('earner_study', b'month-in-sample 4 or 8', b'no longer month-in-sample 4 or 8'),
+    ('hourly_topcodes', b'lowest topcode value', b'never use the lowest topcode value'),
+    ('hourwage2', b'paid an hourly wage', b'not paid an hourly wage'),
+    ('hourwage2', b'999.99 = N.I.U.', b'no longer 999.99 = N.I.U.'),
+    ('earnweek2', b'per week at their current job', b'not per week at their current job'),
+    ('earnweek2', b'999999.99 = N.I.U.', b'never use 999999.99 = N.I.U.'),
+    ('uhrswork1', b'999 = NIU', b'no longer 999 = NIU'),
+])
+def test_reversed_guidance_retains_incomplete_snapshot(tmp_path, page, positive, negative):
+    url = references.REGISTRY[page].url
+    body = PAGES[url].replace(positive, negative)
+    assert body != PAGES[url]
+    with pytest.raises(ValueError, match='interpretation'):
+        acquire_fixture(tmp_path, 'snapshot', {url: body})
+    directory = tmp_path / references.SNAPSHOT_ROOT
+    assert (directory / 'snapshot.part' / (page + '.html')).read_bytes() == body
+    assert not (directory / 'snapshot').exists()
+    assert not manifest.read_manifest(tmp_path / 'raw/manifest.jsonl')
+
+
+def test_late_transport_failure_preserves_earlier_originals(tmp_path):
+    import httpx
+
+    last = list(PAGES)[-1]
+
+    def serve(request):
+        if str(request.url) == last:
+            raise httpx.ReadError('fixture connection lost', request=request)
+        return httpx.Response(200, content=PAGES[str(request.url)])
+
+    with pytest.raises(httpx.ReadError, match='connection lost'):
+        references.acquire(tmp_path, 'snapshot', transport=httpx.MockTransport(serve))
+    root = tmp_path / references.SNAPSHOT_ROOT
+    partial = root / 'snapshot.part'
+    assert partial.is_dir()
+    for kind, page in references.REGISTRY.items():
+        if page.url != last:
+            assert (partial / (kind + '.html')).read_bytes() == PAGES[page.url]
+    assert not (partial / 'receipt.json').exists()
+    assert not (root / 'snapshot').exists()
+    assert not manifest.read_manifest(tmp_path / 'raw/manifest.jsonl')
+
+
+def test_shared_parent_does_not_qualify_the_stage11_replay(fixture):
+    # A second, independently pinned Stage 11 run can legitimately attest the same mapping.
+    # Its registry still cannot take the original's place.
+    key = 'cps_units'
+    original = fixture.dirs[key]
+    replay = original.with_name('stage11_cps_job_flows_20261124_r1_replay')
+    original.rename(replay)
+    fixture.dirs[key] = replay
+    fixture.cps[key]['id'] = replay.name
+    record = read_json(replay / 'inputs.json')
+    assert record['upstream']['stage8_mapping_run'] == read_json(
+        fixture.dirs['acs_staffing'] / 'inputs.json')['mapping']
+    record['run_id'] = replay.name
+    target_io.write_json(replay / 'inputs.json', record)
+    fixture.repin(key, 'inputs.json')
+    with pytest.raises(inputs.InputError) as error:
+        inputs.select_inputs(fixture.root, 'cps', fixture.cps)
+    assert error.value.reason == 'input_lineage'
+
+
+def test_production_children_must_attest_approved_mapping_even_when_they_agree(fixture):
+    r5 = read_json(fixture.dirs['acs_staffing'] / 'inputs.json')
+    units = read_json(fixture.dirs['cps_units'] / 'inputs.json')
+    assert r5['mapping'] == units['upstream']['stage8_mapping_run']
+    release = {k: {'id': name, 'sha256': pin} for k, (name, pin) in APPROVED.items()}
+    with pytest.raises(inputs.InputError) as error:
+        inputs._common_mapping_parent(fixture.root, release, r5, units)
+    assert error.value.reason == 'input_lineage'
+
+
+def test_pending_reference_bytes_cannot_be_registered_after_a_change(tmp_path, monkeypatch):
+    def interrupted(log, entries):
+        raise OSError('interrupted manifest append')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manifest, 'append_entries', interrupted)
+        with pytest.raises(OSError, match='interrupted manifest'):
+            acquire_fixture(tmp_path, 'snapshot')
+    final = tmp_path / references.SNAPSHOT_ROOT / 'snapshot'
+    with (final / 'earner_study.html').open('ab') as stream:
+        stream.write(b' ')
+    with pytest.raises(ValueError, match='provenance differs'):
+        acquire_fixture(tmp_path, 'snapshot')
+    assert not manifest.read_manifest(tmp_path / 'raw/manifest.jsonl')

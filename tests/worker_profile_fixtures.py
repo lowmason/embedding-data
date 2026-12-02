@@ -28,21 +28,23 @@ from embedding_data.acs_wage_inputs import read_json
 BASE = 'https://cps.ipums.org/'
 PAGES = {
     BASE + 'cps/outgoing_rotation_notes.shtml': (
-        b'<p>month-in-sample 4 or 8</p><p>use the earnings weight EARNWT</p>'
+        b'<p>month-in-sample 4 or 8</p><p>Researchers should use the earnings weight EARNWT</p>'
         b'<p>employed persons in outgoing rotation groups age 16 and older</p>'),
     BASE + 'cps/hourly_earnings_topcodes.shtml': (
-        b'<p>using the lowest topcode value from HOURWAGE2 across all months being analyzed</p>'
-        b'<p>taking the maximum of HOURWAGE2 values, excluding NIU records</p>'),
+        b'<p>IPUMS recommends using the lowest topcode value from HOURWAGE2 '
+        b'across all months being analyzed</p>'
+        b'<p>identified by taking the maximum of HOURWAGE2 values, excluding NIU records</p>'),
     BASE + 'cps-action/variables/hourwage2': (
         b'<h1>HOURWAGE2</h1><p>Hourly wage (rounded)</p><p>999.99 = N.I.U.</p>'
-        b'<p>paid an hourly wage (and coded as "2" in <a>PAIDHOUR</a>)</p>'),
+        b'<p>for those workers paid an hourly wage (and coded as "2" in <a>PAIDHOUR</a>)</p>'),
     BASE + 'cps-action/variables/EARNWEEK2': (
         b'<h1>EARNWEEK2</h1><p>Weekly earnings (rounded)</p><p>999999.99 = N.I.U.</p>'
-        b'<p>per week at their current job, before deductions</p>'),
+        b'<p>usually earned per week at their current job, before deductions</p>'),
     BASE + 'cps-action/variables/UHRSWORK1': (
         b'<h1>UHRSWORK1</h1><p>Hours usually worked per week at main job</p>'
         b'<p>99 = 99 hours per week or more</p>'
-        b'<p>999 = NIU (Not in universe), 997 = Hours vary</p>'),
+        b'<p>1994-onward basic monthly and ASEC: 999 = NIU '
+        b'(Not in universe), 997 = Hours vary</p>'),
 }
 SAMPLES = {
     'acs/core': ['us2024a', 'us2023a'],
@@ -106,7 +108,7 @@ def _delivery(root, profile, delivery_id):
     rows = ''.join(f'{year}\n' for year in years)
     csv.write_bytes(gzip.compress(('YEAR\n' + rows).encode()))
     entries = [manifest.describe_file(file, root / 'raw', retrieved_at=datetime.now(UTC),
-               client='ipumspy', client_version='fixture', collection=collection,
+               client='fixture', client_version='fixture', collection=collection,
                extract_number=int(number), samples=samples) for file in (definition, xml, csv)]
     manifest.append_entries(root / 'raw/manifest.jsonl', entries)
     parquet = root / 'derived' / profile / f'{delivery_id}.parquet'
