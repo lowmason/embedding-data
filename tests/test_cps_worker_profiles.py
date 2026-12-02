@@ -354,12 +354,14 @@ def test_documented_special_evidence_required(tmp_path):
         monthly.write_monthly(selected, tmp_path / 'out')
 
 
-def test_absent_flag_removes_only_its_strict_feature(tmp_path):
+@pytest.mark.parametrize('remove_ddi_flag', [True, False], ids=['absent-DDI', 'documented-DDI'])
+def test_absent_flag_removes_only_its_strict_feature(tmp_path, remove_ddi_flag):
     def without_flag(rows):
         for row in rows:
             row.pop('QHOURWAG')
     def without_metadata(meta):
-        meta.pop('QHOURWAG')
+        if remove_ddi_flag:
+            meta.pop('QHOURWAG')
     fixture = seed_profiles(tmp_path, source_cases={'cps/monthly': {
         'rows': without_flag, 'metadata': without_metadata}})
     path = fixture.dirs['cps_units'] / 'cps_category_units.parquet'
