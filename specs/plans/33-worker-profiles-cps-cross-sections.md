@@ -1,6 +1,6 @@
 # Stage 12 worker profiles and CPS cross-sections implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development, or executing-plans if the owner chooses inline execution. Track steps with checkboxes. Review this plan with the owner before execution.
+> **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development, or executing-plans if the owner chooses inline execution. Track steps with checkboxes.
 >
 > Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 12
 
@@ -11,6 +11,8 @@
 **Tech Stack:** Locked Python 3.14, Polars, existing PyArrow and standard library, pytest and the offline fixture chain.
 
 **Spec:** [Approved Stage 12 design](../worker-profiles-cps-cross-sections.md), approved 2026-12-01 at `9c8fab9`. [O31 and Stage 13](../naics-evaluation-data-roadmap.md#december-1-stage-entries)
+
+**Status:** Approved by the owner on 2026-12-01.
 
 ## Global Constraints
 
@@ -30,11 +32,11 @@
 
 ## Decisions
 
-None.
+- **D1** (owner, plan review, 2026-12-01): Approved Plan 33 as written, including the bounded ACS pilot and the independent reconciliation design. Applied in: Tasks 1–10. Production writes follow the host checkpoints in Global Constraints.
 
-## Plan choices for review
+## Approved implementation choices
 
-The shared-level staffing choice is part of the approved spec. The receipt, file names, batch sizes, pilot and reconciliation sampling design below are implementation choices for plan review.
+The spec fixes the shared staffing levels. Plan 33 fixes the receipt, file names, batch sizes, pilot and reconciliation sampling design.
 
 ## Input selections and file map
 
