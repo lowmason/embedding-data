@@ -122,6 +122,7 @@ def _source_file(selected, rules, registry, directory):
             keep.extend([code, axis + '_unit', axis + '_mapping'])
         frame.select(keep).sink_parquet(dest, row_group_size=estimation.SOURCE_BATCH,
                                         engine='streaming')
+        estimation.observe('full_source', path=dest)
         estimation.observe('before_cleanup')
     return pl.scan_parquet(dest)
 
@@ -232,6 +233,7 @@ def write_acs_profiles(selected: SelectedInputs, scratch: Path, *, positions=Non
         registry, special_refs = _unit_table(selected, out)
         _feature_registry(rules, out)
         source = _source_file(selected, rules, registry, Path(tmp))
+        estimation.observe('phase', name='estimate')
         if positions is not None:
             source = source.filter(pl.col('source_row').is_in(sorted(positions)))
         for axis, base, policy, field in product(AXES, BASES, POLICIES, rules['fields']):

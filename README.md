@@ -1804,7 +1804,10 @@ complete wage groups with the largest eligible and distinct-value counts. Its pr
 aggregates go through normal final serialization, validation and reporting. The independent
 source calculation compares the same domains. Inspect `response.json` for the two comparisons,
 cardinalities, spill and buffer measurements, and `result.json` for sampled phase peaks,
-disk lows, resource projections and admission. A build looks for the successful matching
+disk lows, resource projections and admission. Each phase records full-source and complete-group
+scratch, slice-dependent workspace and native temporary bytes. The guard expands sample work
+using the source and output cardinalities and checks the simultaneous allocations on each
+device for build, replay and independent reconciliation. A build looks for the successful matching
 pilot in its sibling `acs-pilot` directory. Supply `--pilot-control` for a differently named
 pilot. A repeated pilot and each retry require fresh control paths and owner approval.
 
@@ -1812,8 +1815,9 @@ The ACS guard checks the clean commit, selection bytes and software identity. It
 350 GiB free on the build volume at launch, watches both volumes throughout each operation,
 and enforces the 24 GiB child physical-footprint limit, 50/20 GiB soft/hard disk floors,
 48-hour deadline and two-hour soft-stop grace. The child prepares an owned staging directory.
-The supervisor publishes by exclusive rename after a successful monitored exit and final
-identity and space checks. Inspect the guard result after a stop. Any remaining `.part`
+The child authenticates each staged member against the detached inventory and records its
+filesystem identity before and after reading. The supervisor rechecks those identities and
+available space after a successful monitored exit, then publishes by exclusive rename. Inspect the guard result after a stop. Any remaining `.part`
 or private scratch needs the owner's separate cleanup approval.
 
 Each selection is a JSON object. Each entry uses the form

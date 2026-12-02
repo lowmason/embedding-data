@@ -80,7 +80,7 @@ def test_limits_stop_live_child_during_final_sort(host, fault, operation, reason
         return 1024
 
     def space(path):
-        volume = 'data' if path == host['data_dir'] else 'temp'
+        volume = 'data' if path.is_relative_to(host['data_dir']) else 'temp'
         if (control / 'phase').exists() and fault.startswith(volume):
             return int(fault[len(volume):]) * GIB
         return free(path)
@@ -184,6 +184,10 @@ def test_pilot_measures_real_spills_compares_all_estimates_and_keeps_only_aggreg
     assert result['projection']['full_table_row_bounds']['replicates'] == result[
         'slice']['tables']['replicates']
     assert metrics['phases']['slice_report']['footprint_bytes'] > 0
+    for phase in ('slice_estimate', 'slice_independent'):
+        assert metrics['phases'][phase]['fixed_workspace_bytes'] > 0
+        assert metrics['phases'][phase]['variable_workspace_bytes'] > 0
+    assert metrics['phases']['slice_independent_alignment']['variable_workspace_bytes'] > 0
     assert metrics['phases']['wage_groups_final_sort']['scratch_bytes'] > 0
     assert result['projection']['footprint'] >= metrics['peak_footprint_bytes'] > 0
     assert result['projection']['data_bytes'] > 0 and result['projection']['temp_bytes'] > 0
@@ -299,10 +303,6 @@ def test_projection_refuses_unexercised_native_bounds_and_includes_parent_volume
     assert guard.missing_capacity(needed, dict(peak, max_merge_readers=7)) == ['merge_readers']
     assert guard.missing_capacity(needed, dict(peak, max_report_rows=900)) == ['report_rows']
     assert guard.missing_capacity(needed, dict(peak, max_scanner_rows=33)) == ['scanner_rows']
-    plan = dict(footprint=100, scratch_bytes=200, data_bytes=400, temp_bytes=500)
-    measured = guard.include_supervisor_peaks(plan, child_peak=90, parent_peak=120,
-                                             volume_growth=250, expansion=3)
-    assert measured == dict(footprint=130, scratch_bytes=750, data_bytes=950, temp_bytes=1050)
 
 
 @pytest.mark.parametrize('fault', ['latched_stop', 'selector_change', 'dirty_checkout'])
@@ -312,17 +312,19 @@ def test_parent_withholds_complete_staging_after_late_failure(host, monkeypatch,
     final = guard.bundle.run_directory(host['data_dir'], 'acs', host['run'])
     stage = final.with_name(host['run'] + '.part')
     child = """
-import hashlib,json,signal,sys,time
+import json,shutil,signal,sys,time
 from pathlib import Path
 stage, control, selector, checkout = map(Path, sys.argv[1:5])
-fault, names = sys.argv[5], json.loads(sys.argv[6])
-stage.mkdir(parents=True)
-for name in names:
-    (stage/name).write_text('{}')
+fault, seed = sys.argv[5], Path(sys.argv[6])
+sys.path.insert(0, sys.argv[7])
+import stage12_guard as guard
+stage.parent.mkdir(parents=True)
+shutil.copytree(seed, stage)
 stop = []
 signal.signal(signal.SIGTERM, lambda *_: stop.append(True))
 response = dict(run_id='fixture', staging_identity=[stage.stat().st_dev,stage.stat().st_ino],
-                outputs_sha256=hashlib.sha256(b'{}').hexdigest())
+                outputs_sha256=guard.digest(stage/'outputs.json'))
+guard.authenticate_prepared(stage, response)
 (control/'response.json').write_text(json.dumps(response))
 (control/'phase').write_text('report')
 if fault == 'latched_stop':
@@ -333,9 +335,9 @@ elif fault == 'dirty_checkout':
 else:
     selector.write_text('{ }')
 """
-    names = json.dumps([*guard.bundle._names('acs'), 'outputs.json'])
+    seed, _ = prepared_fixture(host['control'].parent / 'seed')
     argv = [sys.executable, '-c', child, str(stage), str(host['control']), str(host['selection']),
-            str(host['repository']), fault, names]
+            str(host['repository']), fault, str(seed), str(Path(guard.__file__).parent)]
     press = False
 
     def space(path):
@@ -385,3 +387,278 @@ def test_checkout_control_must_preserve_clean_status(host, ignored):
     parent.mkdir()
     control = parent / 'new'
     assert guard.control_conflicts(control, host['data_dir'], repo) is not ignored
+
+
+def prepared_fixture(parent):
+    staged = parent / 'fixture.part'
+    staged.mkdir(parents=True)
+    names = guard.bundle._names('acs')
+    for name in names:
+        if name.endswith('.parquet'):
+            pl.DataFrame({'v': [1]}).write_parquet(staged / name)
+        else:
+            (staged / name).write_text('{}')
+    guard.save(staged / 'outputs.json', guard.bundle.target_io.inventory(staged, names))
+    return staged, guard.digest(staged / 'outputs.json')
+
+
+@pytest.mark.parametrize('when', ['before_authentication', 'during_authentication',
+                                  'after_authentication'])
+def test_authenticated_stage_refuses_repinned_member_bytes(tmp_path, when, monkeypatch):
+    stage, pin = prepared_fixture(tmp_path)
+    owner = guard.bundle._identity(stage)
+    response = dict(run_id='fixture', staging_identity=owner, outputs_sha256=pin)
+    def corrupt():
+        file = stage / 'targets.parquet'
+        old = file.stat()
+        table = pl.read_parquet(file)
+        table.with_columns(v=pl.lit(2, dtype=table.schema['v'])).write_parquet(file)
+        assert file.stat().st_size == old.st_size and file.stat().st_ino == old.st_ino
+        os.utime(file, ns=(old.st_atime_ns, old.st_mtime_ns))
+        assert guard.bundle._identity(stage) == owner
+        assert guard.digest(stage / 'outputs.json') == pin
+    if when == 'before_authentication':
+        corrupt()
+        with pytest.raises(ValueError, match='inventory'):
+            guard.authenticate_prepared(stage, response)
+    elif when == 'during_authentication':
+        authenticate = guard.bundle._authenticate
+        def change_after_hash(*args):
+            authenticate(*args)
+            corrupt()
+        monkeypatch.setattr(guard.bundle, '_authenticate', change_after_hash)
+        with pytest.raises(guard.Refusal, match='during authentication'):
+            guard.authenticate_prepared(stage, response)
+    else:
+        guard.authenticate_prepared(stage, response)
+        corrupt()
+        assert not guard._complete({}, response, 'build', 'fixture', tmp_path / 'fixture', None,
+                                   guard.Limits(), safe_probes(), tmp_path)
+    assert not (tmp_path / 'fixture').exists()
+
+
+@pytest.mark.parametrize('operation', ['pilot', 'build', 'verify', 'reconcile'])
+def test_short_child_footprint_peak_latches_at_limit_on_clean_exit(host, monkeypatch, operation):
+    host['operation'] = operation
+    monkeypatch.setattr(guard, 'require_pilot', lambda *args: None)
+    if operation in ('verify', 'reconcile'):
+        final = guard.bundle.run_directory(host['data_dir'], 'acs', 'fixture')
+        final.mkdir(parents=True)
+        (final / 'outputs.json').write_text('{}')
+        host['pin'] = guard.digest(final / 'outputs.json')
+    child = [sys.executable, '-c', """
+from pathlib import Path
+import json, sys, time
+c = Path(sys.argv[1])
+(c/'resources.json').write_text(json.dumps(dict(peak_footprint_bytes=24*2**30)))
+(c/'response.json').write_text(json.dumps(dict(run_id='fixture',outputs_sha256=sys.argv[3],
+                         status='verified' if sys.argv[2]=='verify' else 'equal')))
+time.sleep(.03)
+""", str(host['control']), operation, host['pin'] or '']
+    result = guard.supervise(**host, probes=safe_probes(), child_prefix=child)
+    assert result['exit_code'] == 0 and result['stop_reason'] == 'footprint'
+    assert not result['success'] and result['footprint_peak_bytes'] == 24 * GIB
+
+
+def test_synchronous_child_probe_stops_at_configured_boundary(tmp_path, monkeypatch):
+    control = tmp_path / 'test'
+    control.mkdir()
+    monkeypatch.setattr(guard.stage9, 'phys_footprint', lambda _: 128)
+    observer = guard.Resources(control, [control], footprint_limit=128)
+    with pytest.raises(guard.Refusal, match='footprint'):
+        observer.snapshot()
+    record = guard.read(control / 'resources.json')
+    assert record['stop_reason'] == 'footprint' and record['peak_footprint_bytes'] == 128
+
+
+def test_real_worker_enforces_child_probe_boundary_before_parent_tick(host):
+    probes = guard.stage9.Probes(lambda _: 1, free, time.monotonic)
+    limits = replace(guard.Limits(), footprint_bytes=128, footprint_interval=.02)
+    result = guard.supervise(**host, probes=probes, limits=limits)
+    assert not result['success'] and result['exit_code'] == -9
+    assert result['kill_reason'] == result['stop_reason'] == 'footprint'
+    assert result['resources']['stop_reason'] == 'footprint'
+    assert result['footprint_peak_bytes'] >= limits.footprint_bytes
+
+
+def test_destination_mount_determines_launch_live_watch_and_pilot_devices(host, monkeypatch):
+    root = host['data_dir']
+    mount = root / 'derived' / 'acs'
+    mount.mkdir(parents=True)
+    final = guard.bundle.run_directory(root, 'acs', 'fixture')
+    assert not final.parent.exists()
+    def volumes(data, temp):
+        return dict(data=str(data), temp=str(temp), same_device=data != mount)
+    monkeypatch.setattr(guard.stage9, 'watched_volumes', volumes)
+    readings = []
+    def space(path):
+        readings.append(path)
+        if path == mount:
+            return (19 if (host['control'] / 'phase').exists() else 349) * GIB
+        return 500 * GIB
+    probes = guard.stage9.Probes(lambda _: 1234, space, time.monotonic)
+    with pytest.raises(guard.Refusal, match='launch floor'):
+        guard.supervise(**(host | {'operation': 'build'}), probes=probes)
+    assert not host['control'].exists()
+    child = [sys.executable, '-c',
+             "from pathlib import Path; import time,sys; "
+             "Path(sys.argv[1], 'phase').write_text('source_census'); time.sleep(3)",
+             str(host['control'])]
+    result = guard.supervise(**host, probes=probes, child_prefix=child,
+                             limits=replace(guard.Limits(), disk_interval=.01,
+                                            footprint_interval=.01))
+    assert result['volumes']['data'] == str(mount) and not result['volumes']['same_device']
+    assert result['stop_reason'] == 'disk_hard' and root not in readings
+    assert result['phases']['source_census']['disk_low_bytes']['data'] == 19 * GIB
+
+
+def test_parent_assigns_transient_volume_growth_to_the_observed_phase(host):
+    control = host['control']
+    child = [sys.executable, '-c', """
+from pathlib import Path
+import sys,time
+root=Path(sys.argv[1])
+for ticket in ['1 source_census', '2 slice_estimate']:
+    (root/'phase.part').write_text(ticket)
+    (root/'phase.part').replace(root/'phase')
+    while not (root/'phase-seen').exists() or (root/'phase-seen').read_text() != ticket:
+        time.sleep(.005)
+time.sleep(.6)
+""", str(control)]
+    def space(path):
+        census = path == control / 'temp' and guard.phase_name(control) == 'source_census'
+        growth = 80 if census else 0
+        return (500 - growth) * GIB
+    result = guard.supervise(**host, child_prefix=child, probes=guard.stage9.Probes(
+        lambda _: 1, space, time.monotonic),
+        limits=replace(guard.Limits(), footprint_interval=.005, disk_interval=.4))
+    assert result['phases']['source_census']['peak_growth_bytes'] == 80*GIB
+    assert result['phases']['slice_estimate']['peak_growth_bytes'] == 0
+
+
+def test_pilot_admission_charges_the_actual_destination_device(host, monkeypatch):
+    data = host['data_dir']
+    destination = data / 'derived' / 'acs'
+    destination.mkdir(parents=True)
+    parent = host['control'].parent
+    pilot = parent / 'acs-pilot'
+    pilot.mkdir()
+    identity = guard.identity(host['repository'], data, host['selection'])
+    comparison = dict(independent_comparison={'status': 'equal'})
+    guard.save(pilot / 'response.json', dict(slice=comparison, wage_groups=comparison))
+    guard.save(pilot / 'result.json', dict(operation='pilot', success=True, stop_reason=None,
+        exit_code=0, identity=identity, response_sha256=guard.digest(pilot / 'response.json'),
+        projection=dict(footprint=GIB, data_bytes=355*GIB, temp_bytes=60*GIB,
+                        shared_bytes=415*GIB)))
+    monkeypatch.setattr(guard.stage9, 'watched_volumes', lambda data, temp: dict(
+        data=str(data), temp=str(temp), same_device=data != destination))
+    probes = guard.stage9.Probes(lambda _: 1, lambda p: (120 if p == parent else 420) * GIB,
+                                 time.monotonic)
+    _, _, volumes, _ = guard._preflight('build', 'fixture', data, host['selection'],
+                                       host['control'], host['repository'], None, probes,
+                                       guard.Limits(), pilot)
+    assert not volumes['same_device']
+
+
+def test_phase_projection_preserves_complete_scratch_and_projects_sample_growth_once():
+    def phase(work, variable, native=0):
+        return dict(fixed_workspace_bytes=work*GIB, variable_workspace_bytes=variable*GIB,
+                    native_temp_bytes=native*GIB)
+    phases = {'source_census': phase(80, 0), 'wage_groups_estimate': phase(100, 0),
+              'slice_estimate': phase(70, 1), 'slice_independent': phase(10, 1)}
+    # Sixteenfold row expansion, twofold output expansion. Parent sees 70 GiB
+    # at slice entry and 72 GiB at peak, including a transient outside private files.
+    timed = {'slice_estimate': dict(entry_growth_bytes=70*GIB, peak_growth_bytes=72*GIB)}
+    model = guard.disk_projection(phases, timed, source_factor=16, output_factor=2,
+                                  output_bytes=2*GIB)
+    assert model['phase_scratch_bytes']['wage_groups_estimate'] == 100*GIB
+    assert model['phase_scratch_bytes']['slice_estimate'] == (70+2*16)*GIB
+    assert model['phase_scratch_bytes']['slice_independent'] == 26*GIB
+    assert model['operations']['verify']['temp_bytes'] >= 102*GIB
+    assert model['operations']['reconcile']['temp_bytes'] >= 26*GIB
+    evidence = dict(model, footprint=GIB)
+    assert guard.permits(evidence, dict(data=160*GIB, temp=160*GIB), True, guard.Limits())
+    assert not guard.permits(evidence, dict(data=150*GIB, temp=150*GIB), True, guard.Limits())
+    assert not guard.permits(evidence, dict(data=1000*GIB, temp=75*GIB), False, guard.Limits())
+
+
+@pytest.mark.parametrize('domain', ['slice', 'wage_groups'])
+def test_unequal_pilot_domain_blocks_admission_and_later_build(host, measured, domain):
+    _, _, response = measured
+    import copy
+    bad = copy.deepcopy(response)
+    bad[domain]['independent_comparison']['status'] = 'unequal'
+    control = host['control']
+    control.mkdir()
+    resource = bad['resources']
+    evidence = guard.identity(host['repository'], host['data_dir'], host['selection'])
+    result = dict(operation='pilot', exit_code=0, stop_reason=None, identity=evidence,
+                  footprint_peak_bytes=resource['peak_footprint_bytes'], resources=resource,
+                  volumes=guard.stage9.watched_volumes(host['data_dir'], control),
+                  phases={p: dict(entry_growth_bytes=0, peak_growth_bytes=0,
+                                  disk_low_bytes=dict(data=free(None), temp=free(None)))
+                          for p in resource['phases']},
+                  launch_free_bytes=dict(data=free(None), temp=free(None)),
+                  disk_low_bytes=dict(data=free(None), temp=free(None)))
+    result['success'] = guard._complete(result, bad, 'pilot', 'fixture',
+                                        host['data_dir'] / 'fixture', None, guard.Limits(),
+                                        safe_probes(), control)
+    assert not result['success']
+    guard.save(control / 'response.json', bad)
+    # Even a stale optimistic summary cannot overrule either independent comparison.
+    result.update(success=True, response_sha256=guard.digest(control / 'response.json'))
+    guard.save(control / 'result.json', result)
+    with pytest.raises(guard.Refusal, match='pilot measurement'):
+        guard.supervise(**(host | dict(operation='build', control=control.parent / 'build')),
+                        pilot_control=control, probes=safe_probes())
+
+
+def test_pilot_refuses_missing_phase_volume_evidence(measured, tmp_path):
+    _, _, response = measured
+    resource = response['resources']
+    timed = {p: dict(entry_growth_bytes=0, peak_growth_bytes=0,
+                     disk_low_bytes=dict(data=free(None), temp=free(None)))
+             for p in resource['phases']}
+    del timed['slice_estimate']['disk_low_bytes']['temp']
+    result = dict(phases=timed, footprint_peak_bytes=resource['peak_footprint_bytes'],
+                  volumes=guard.stage9.watched_volumes(tmp_path, tmp_path))
+    assert not guard._complete(result, response, 'pilot', 'fixture', tmp_path, None,
+                               guard.Limits(), safe_probes(), tmp_path)
+    assert 'volume:slice_estimate' in result['projection']['insufficient_evidence']
+
+
+def test_source_and_native_scratch_stay_on_their_measured_volumes(tmp_path):
+    native = tmp_path / 'temp'
+    native.mkdir()
+    (native / 'engine').write_bytes(bytes(40_000))
+    aggregate = tmp_path / 'producer-slice'
+    aggregate.mkdir()
+    (aggregate / 'fragment').write_bytes(bytes(80_000))
+    aligned = tmp_path / 'full-source.parquet'
+    aligned.write_bytes(bytes(600_000))
+    observer = guard.Resources(tmp_path, [tmp_path])
+    observer('full_source', path=aligned)
+    observer.prefix = 'slice_'
+    observer.set_phase('estimate')
+    estimate = observer.phases['slice_estimate']
+    assert estimate['fixed_workspace_bytes'] == guard.tree_bytes(aligned)
+    assert estimate['variable_workspace_bytes'] >= guard.tree_bytes(aggregate)
+    assert estimate['native_temp_bytes'] == guard.tree_bytes(native)
+    observer.retained_outputs = [aggregate]
+    observer.set_phase('independent_alignment')
+    alignment = observer.phases['slice_independent_alignment']
+    assert alignment['variable_workspace_bytes'] == guard.tree_bytes(aggregate)
+    model = guard.disk_projection({'slice_independent_alignment': alignment}, {},
+                                  source_factor=16, output_factor=3, output_bytes=100)
+    assert model['operations']['reconcile']['temp_bytes'] == (
+        alignment['fixed_workspace_bytes'] + 3 * alignment['variable_workspace_bytes']
+        + alignment['native_temp_bytes'])
+
+
+def test_missing_reconciliation_pin_refused_before_control(host):
+    final = guard.bundle.run_directory(host['data_dir'], 'acs', 'fixture')
+    final.mkdir(parents=True)
+    (final / 'outputs.json').write_text('{}')
+    with pytest.raises(guard.Refusal):
+        guard.supervise(**(host | {'operation': 'reconcile'}), probes=safe_probes())
+    assert not host['control'].exists()

@@ -672,7 +672,8 @@ def audit_outputs(directory, survey, expected):
     return tables
 
 
-def acs_pilot_estimates(data_dir, selection, scratch, *, positions=None, wage_groups=None):
+def acs_pilot_estimates(data_dir, selection, scratch, *, positions=None, wage_groups=None,
+                        prepared=None):
     '''Yield independent public-shaped statistic rows for one prescribed ACS pilot domain.
 
     Positions are zero-based across the original core CSV. A wage group is
@@ -686,6 +687,8 @@ def acs_pilot_estimates(data_dir, selection, scratch, *, positions=None, wage_gr
         work = Path(temp)
         d = deliveries['acs/core']
         source, ddi = prepare(root, 'acs/core', d, files, work)
+        if prepared is not None:
+            prepared(work / d['delivery_id'])
         if positions is not None:
             size = d['parquet_record']['rows']
             require(all(type(i) is int and 0 <= i < size for i in positions),

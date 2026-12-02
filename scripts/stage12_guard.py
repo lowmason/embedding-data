@@ -7,6 +7,7 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -144,6 +145,9 @@ def tree_bytes(root):
     total = 0
     if not root.exists():
         return total
+    if root.is_file():
+        entry = root.stat()
+        return max(entry.st_size, entry.st_blocks * 512)
     for parent, _, names in os.walk(root):
         for name in names:
             path = Path(parent) / name
@@ -158,9 +162,14 @@ def tree_bytes(root):
 class Resources:
     '''Receive synchronous estimator boundaries, including the output/input overlap at a merge.'''
 
-    def __init__(self, control, paths, *, supervised=False):
+    def __init__(self, control, paths, *, supervised=False,
+                 footprint_limit=Limits().footprint_bytes):
         self.control = control
         self.supervised = supervised
+        self.footprint_limit = footprint_limit
+        self.stop_reason = None
+        self.full_sources = set()
+        self.retained_outputs = []
         self.generation = 0
         self.paths = paths
         self.prefix = ''
@@ -176,11 +185,28 @@ class Resources:
         size = sum(tree_bytes(p) for p in self.paths)
         footprint = stage9.phys_footprint(os.getpid())
         high = self.phases.setdefault(self.phase, Counter())
-        high['scratch_bytes'] = max(high['scratch_bytes'], size)
+        native = tree_bytes(self.control / 'temp')
+        workspace = max(0, size - native)
+        if self.phase == 'slice_independent_alignment':
+            fixed = max(0, workspace - sum(tree_bytes(p) for p in self.retained_outputs))
+        elif self.phase.startswith('slice_') and not self.phase.endswith('alignment'):
+            fixed = min(workspace, sum(tree_bytes(p) for p in self.full_sources))
+        else:
+            fixed = workspace
+        for key, value in [('scratch_bytes', size), ('native_temp_bytes', native),
+                           ('fixed_workspace_bytes', fixed),
+                           ('variable_workspace_bytes', workspace - fixed)]:
+            high[key] = max(high[key], value)
         high['footprint_bytes'] = max(high['footprint_bytes'], footprint)
         self.high['peak_scratch_bytes'] = max(self.high['peak_scratch_bytes'], size)
         self.high['peak_footprint_bytes'] = max(self.high['peak_footprint_bytes'], footprint)
+        if footprint >= self.footprint_limit:
+            self.stop_reason = 'footprint'
         save(self.control / 'resources.json', self.result())
+        if self.stop_reason:
+            if self.supervised:
+                os.kill(os.getpid(), signal.SIGKILL)
+            raise Refusal(self.stop_reason)
 
     def set_phase(self, name):
         self.phase = self.prefix + name
@@ -201,6 +227,8 @@ class Resources:
     def __call__(self, event, **v):
         if event == 'phase':
             self.set_phase(v['name'])
+        elif event == 'full_source':
+            self.full_sources.add(v['path'])
         elif event == 'before_cleanup':
             self.snapshot()
         elif event == 'buffer':
@@ -241,7 +269,8 @@ class Resources:
                 self.snapshot()
 
     def result(self):
-        return {**self.high, 'phases': self.phases, 'buffers_by_phase': self.buffers}
+        return {**self.high, 'phases': self.phases, 'buffers_by_phase': self.buffers,
+                'stop_reason': self.stop_reason}
 
 
 def compare_domain(expected, directory, scratch):
@@ -260,7 +289,7 @@ def compare_domain(expected, directory, scratch):
 
 def measure_domain(label, selected, observer, work, **selector):
     observer.prefix = label + '_'
-    observer.set_phase('estimate')
+    observer.set_phase('alignment')
     directory = work / 'aggregate'
     directory.mkdir()
     parts = acs.write_acs_profiles(selected, work / 'profiles', **selector)
@@ -268,9 +297,13 @@ def measure_domain(label, selected, observer, work, **selector):
     report_file = directory / 'report.json'
     report = read(report_file)
     observer.snapshot()
-    observer.set_phase('independent')
+    observer.retained_outputs = [directory, work / 'profiles']
+    observer.set_phase('independent_alignment')
+    def prepared(path):
+        observer('full_source', path=path)
+        observer.set_phase('independent')
     expected = independent.acs_pilot_estimates(selected.data_dir, selected.selection, work,
-                                               **selector)
+                                               prepared=prepared, **selector)
     check = compare_domain(expected, directory, work)
     tables = report['tables']
     sizes = {}
@@ -293,11 +326,55 @@ def missing_capacity(needed, measured):
     return [name for name, count in needed.items() if measured.get('max_' + name, 0) < count]
 
 
-def include_supervisor_peaks(plan, *, child_peak, parent_peak, volume_growth, expansion):
-    extra = max(0, volume_growth * expansion - plan['scratch_bytes'])
-    return {**plan, 'footprint': plan['footprint'] + max(0, parent_peak - child_peak),
-            'scratch_bytes': plan['scratch_bytes'] + extra,
-            'data_bytes': plan['data_bytes'] + extra, 'temp_bytes': plan['temp_bytes'] + extra}
+def disk_projection(phases, timed, *, source_factor, output_factor, output_bytes):
+    '''Project each operation at its own peak, retaining full-source files at measured size.'''
+    phases_bytes = {}
+    operations = {op: dict(data_bytes=output_bytes, temp_bytes=0, shared_bytes=output_bytes)
+                  for op in ('build', 'verify', 'reconcile')}
+    if 'launch' in timed:
+        phases = {'launch': dict(fixed_workspace_bytes=0, variable_workspace_bytes=0,
+                                 native_temp_bytes=0), **phases}
+    for name, observed in phases.items():
+        factor = 1
+        if name in ('slice_estimate', 'slice_independent'):
+            factor = max(source_factor, output_factor)
+        elif name.startswith('slice_') and not name.endswith('alignment'):
+            factor = output_factor
+        fixed = observed['fixed_workspace_bytes']
+        work = fixed + factor * observed['variable_workspace_bytes']
+        if name == 'slice_independent_alignment':
+            # The producer fragments stay on disk while the audit aligns every source row.
+            work = fixed + output_factor * observed['variable_workspace_bytes']
+        native = factor * observed['native_temp_bytes']
+        sample = timed.get(name, {})
+        # The full aligned source persists during estimation. A phase-entry reading
+        # can also contain variable allocations; only the identified fixed bytes
+        # may escape expansion. Unattributed growth may land on either device.
+        baseline = min(fixed, sample.get('entry_growth_bytes', 0))
+        observed_peak = sample.get('peak_growth_bytes', 0)
+        expanded = baseline + factor * max(0, observed_peak - baseline)
+        if name == 'slice_independent_alignment':
+            expanded += (output_factor - 1) * observed['variable_workspace_bytes']
+        unknown = max(0, expanded - work - native)
+        total = work + native + unknown
+        phases_bytes[name] = total
+        if 'independent' in name:
+            ops = ('reconcile',)
+        else:
+            ops = ('build', 'verify')
+        for op in ops:
+            # Build stages on the data device. Replay and independent calculation
+            # run entirely in private temporary space beside the retained bundle.
+            data = output_bytes + (work + unknown if op == 'build' else 0)
+            temp = native + unknown if op == 'build' else total
+            budget = operations[op]
+            for key, value in [('data_bytes', data), ('temp_bytes', temp),
+                               ('shared_bytes', output_bytes + total)]:
+                budget[key] = max(budget[key], value)
+    return dict(operations=operations, phase_scratch_bytes=phases_bytes,
+                scratch_bytes=max(phases_bytes.values()),
+                **{key: max(op[key] for op in operations.values())
+                   for key in ('data_bytes', 'temp_bytes', 'shared_bytes')})
 
 
 def projection(measured, available, census, resources):
@@ -309,10 +386,13 @@ def projection(measured, available, census, resources):
     '''
     slice_ = measured['slice']
     physical = resources['peak_footprint_bytes']
-    scale = max(1, math.ceil(sum(available.values()) / sum(measured['selected_rows'].values())))
+    scale = max(math.ceil(n / measured['selected_rows'][year]) for year, n in available.items())
+    row_bounds = dict(slice_['tables'])
+    if scale > 1:
+        row_bounds.update(census)
     output, max_table, scale_tables = 0, 0, 1
     for name, size in slice_['table_sizes'].items():
-        full = census.get(name, size['rows'])
+        full = row_bounds[name]
         if full and not size['rows']:
             raise Refusal('unmeasured output width')
         factor = max(1, math.ceil(full / max(1, size['rows'])))
@@ -333,11 +413,8 @@ def projection(measured, available, census, resources):
     # the complete largest decoded aggregate (even in the bounded, two-reader replay).
     charged_buffers = (max_table * 8 + report * 16 + 2 * buffers['sqlite_cache_bytes']
                        + 2 * retained)
-    # Scratch high-water includes decompressed originals, Polars, SQLite, merge overlap,
-    # both copies of aggregate fragments and the comparison book. Charge full expansion
-    # on *each* build/replay/audit volume; disk floors use their sum on shared devices.
-    expansion = max(scale, scale_tables)
-    scratch = resources['peak_scratch_bytes'] * expansion
+    factors = dict(source_factor=scale, output_factor=scale_tables, output_bytes=output + report)
+    disk = disk_projection(resources['phases'], {}, **factors)
     n = sum(available.values())
     runs = math.ceil(n / est.SOURCE_BATCH)
     needed = dict(scanner_rows=min(n, est.SOURCE_BATCH),
@@ -346,11 +423,9 @@ def projection(measured, available, census, resources):
     # A complete census on a tiny source establishes the realized capacity directly.
     # On a sample an unexercised merge fan-in, scanner or report bound is inconclusive.
     missing = missing_capacity(needed, resources) if scale > 1 else []
-    return dict(capacity_required=needed, insufficient_evidence=missing, expansion=expansion,
-                footprint=physical + charged_buffers, data_bytes=scratch + output + report,
-                temp_bytes=scratch + output + report, output_bytes=output + report,
-                scratch_bytes=scratch, resident_buffer_bytes=charged_buffers, buffers=buffers,
-                full_table_row_bounds={**slice_['tables'], **census})
+    return dict(capacity_required=needed, insufficient_evidence=missing, **factors, **disk,
+                footprint=physical + charged_buffers, resident_buffer_bytes=charged_buffers,
+                buffers=buffers, full_table_row_bounds=row_bounds)
 
 
 def permits(projected, free, same_device, limits):
@@ -358,7 +433,8 @@ def permits(projected, free, same_device, limits):
                for k in ('footprint', 'data_bytes', 'temp_bytes')):
         return False
     data, temp = projected['data_bytes'], projected['temp_bytes']
-    remainder = (min(free.values()) - data - temp if same_device else
+    shared = projected.get('shared_bytes', data + temp)
+    remainder = (min(free.values()) - shared if same_device else
                  min(free['data'] - data, free['temp'] - temp))
     return (not projected.get('insufficient_evidence')
             and projected['footprint'] < limits.footprint_bytes
@@ -436,7 +512,11 @@ def dispatch(operation, run, data_dir, selection, pin, control, observer):
         return measure_pilot(data_dir, selection, control, observer)
     if operation == 'build':
         observer.set_phase('estimate')
-        return bundle.build(data_dir, 'acs', run, selection, prepare_only=True)
+        response = bundle.build(data_dir, 'acs', run, selection, prepare_only=True)
+        observer.set_phase('authenticate_staging')
+        final = bundle.run_directory(data_dir, 'acs', run)
+        authenticate_prepared(final.with_name(run + '.part'), response)
+        return response
     if operation == 'verify':
         observer.set_phase('verify')
         return bundle.verify(data_dir, 'acs', run, selection, outputs_sha256=pin)
@@ -463,7 +543,8 @@ def worker(control, parent):
         if operation == 'build':
             final = bundle.run_directory(root, 'acs', run)
             roots.append(final.with_name(run + '.part'))
-        observer = Resources(control, roots, supervised=True)
+        observer = Resources(control, roots, supervised=True,
+                             footprint_limit=launch['limits']['footprint_bytes'])
         # Capture the high-water boundary before original CSVs, SQLite stores and
         # independent-audit temporaries are unlinked, including TemporaryDirectory cleanup.
         def before_unlink(event, args):
@@ -501,6 +582,16 @@ def control_conflicts(control, data_dir, repository):
     return False
 
 
+def destination_volume(final, operation):
+    path = final if operation in ('verify', 'reconcile') else final.parent
+    bundle.safe_path(path)
+    while not path.exists():
+        path = path.parent
+    if not path.is_dir():
+        raise Refusal('destination volume unavailable')
+    return path
+
+
 def _preflight(operation, run, data_dir, selection, control, repository, pin, probes, limits,
                pilot_control):
     try:
@@ -518,8 +609,9 @@ def _preflight(operation, run, data_dir, selection, control, repository, pin, pr
         if operation == 'build' and (os.path.lexists(final)
                                      or os.path.lexists(final.with_name(run + '.part'))):
             raise Refusal('run or staging already exists')
-        free = {'data': probes.free_bytes(data_dir), 'temp': probes.free_bytes(control.parent)}
-        volumes = stage9.watched_volumes(data_dir, control.parent)
+        destination = destination_volume(final, operation)
+        free = {'data': probes.free_bytes(destination), 'temp': probes.free_bytes(control.parent)}
+        volumes = stage9.watched_volumes(destination, control.parent)
         if operation == 'build' and free['data'] < limits.launch_floor_bytes:
             raise Refusal('below build launch floor')
         evidence = identity(repository, data_dir, selection)
@@ -532,33 +624,65 @@ def _preflight(operation, run, data_dir, selection, control, repository, pin, pr
     return final, evidence, volumes, free
 
 
+def staged_members(staged):
+    bundle.safe_path(staged)
+    expected = set(bundle._names('acs')) | {'outputs.json'}
+    if set(os.listdir(staged)) != expected:
+        raise Refusal('staging membership changed')
+    members = {}
+    for name in expected:
+        info = (staged / name).lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise Refusal('staging member changed')
+        members[name] = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                         info.st_ctime_ns]
+    return members
+
+
+def authenticate_prepared(staged, response):
+    owner = tuple(response['staging_identity'])
+    if bundle._identity(staged) != owner:
+        raise Refusal('staging ownership changed')
+    before = staged_members(staged)
+    bundle._authenticate(staged, 'acs', response['outputs_sha256'])
+    if staged_members(staged) != before or bundle._identity(staged) != owner:
+        raise Refusal('staging changed during authentication')
+    response['authenticated_members'] = before
+
+
 def _complete(result, response, operation, run, final, pin, limits, probes, control):
     if operation == 'pilot':
         projected = dict(response['projection'])
         child_peak = response['resources']['peak_footprint_bytes']
         worker_peak = result.get('resources', {}).get('peak_footprint_bytes', 0)
         measured = max(worker_peak, result['footprint_peak_bytes'])
-        growth = max(result['launch_free_bytes'][k] - v
-                     for k, v in result['disk_low_bytes'].items())
-        projected = include_supervisor_peaks(
-            projected, child_peak=child_peak, parent_peak=measured,
-            volume_growth=growth, expansion=projected['expansion'])
+        projected['footprint'] += max(0, measured - child_peak)
+        phases = response['resources']['phases']
+        observed = result['phases']
+        missing = {name for name in phases if not {'data', 'temp'}.issubset(
+            observed.get(name, {}).get('disk_low_bytes', {}))}
+        missing.update(set(observed) - set(phases) - {'launch'})
+        projected['insufficient_evidence'] = [
+            *projected['insufficient_evidence'], *('volume:' + name for name in sorted(missing))]
+        factors = {k: projected[k] for k in ('source_factor', 'output_factor', 'output_bytes')}
+        projected.update(disk_projection(phases, observed, **factors))
         result['projection'] = projected
+        free_now = {k: probes.free_bytes(Path(result['volumes'][k])) for k in ('data', 'temp')}
         return (all(response[k]['independent_comparison']['status'] == 'equal'
                     for k in ('slice', 'wage_groups'))
-                and permits(projected, result['disk_low_bytes'], result['volumes']['same_device'],
-                            limits))
+                and permits(projected, free_now, result['volumes']['same_device'], limits))
     if operation in ('verify', 'reconcile'):
         return (response['run_id'] == run and response['outputs_sha256'] == pin
                 and response['status'] == ('verified' if operation == 'verify' else 'equal'))
     staged = final.with_name(run + '.part')
-    expected = set(bundle._names('acs')) | {'outputs.json'}
     owner = tuple(response['staging_identity'])
-    if (response['run_id'] != run or bundle._identity(staged) != owner
-            or set(os.listdir(staged)) != expected):
+    if response['run_id'] != run or bundle._identity(staged) != owner:
         return False
     bundle.check_pin(staged, response['outputs_sha256'])
     if min(probes.free_bytes(p) for p in (final.parent, control)) < limits.disk_soft_bytes:
+        return False
+    if (staged_members(staged) != response['authenticated_members']
+            or bundle._identity(staged) != owner):
         return False
     bundle.publish_directory(staged, final)
     result['outputs_sha256'] = response['outputs_sha256']
@@ -575,7 +699,8 @@ def supervise(operation, run, *, data_dir, selection, control, pin=None, reposit
     control.mkdir(mode=0o700)
     temp = control / 'temp'
     temp.mkdir(mode=0o700)
-    volumes = stage9.watched_volumes(data_dir, temp)
+    destination = destination_volume(final, operation)
+    volumes = stage9.watched_volumes(destination, temp)
     launch = dict(operation=operation, run=run, identity=evidence, limits=asdict(limits),
                   outputs_sha256=pin, volumes=volumes, free_bytes=free, started_at=stage9._now())
     save(control / 'launch.json', launch)
@@ -594,15 +719,30 @@ def supervise(operation, run, *, data_dir, selection, control, pin=None, reposit
     started = probes.clock()
     phases = {}
     staged = final.with_name(run + '.part')
+    pending_lows = {}
+    def observe_free(phase, role, value):
+        lows = phase.setdefault('disk_low_bytes', {})
+        lows[role] = min(value, lows.get(role, value))
+        if role == 'temp':
+            growth = max(0, free['temp'] - value)
+            phase.setdefault('entry_growth_bytes', growth)
+            phase['peak_growth_bytes'] = max(phase.get('peak_growth_bytes', 0), growth)
+
     def sample(pid):
-        phase = phase_name(control)
-        peak = phases.setdefault(phase, Counter())
         marker = control / 'phase'
-        ticket = marker.read_text() if marker.exists() else ''
+        ticket = marker.read_text() if marker.exists() else 'launch'
+        phase = ticket.split(' ')[-1]
+        peak = phases.setdefault(phase, Counter())
         n = probes.footprint(pid)
         if re.fullmatch(r'[0-9]+ [a-z_]+', ticket):
             ack = control / 'phase-seen'
             if not ack.exists() or ack.read_text() != ticket:
+                for role, path in [('data', destination), ('temp', temp)]:
+                    value = probes.free_bytes(path)
+                    observe_free(peak, role, value)
+                    pending_lows[role] = min(value, pending_lows.get(role, value))
+                if min(pending_lows.values()) < limits.disk_soft_bytes:
+                    return n
                 part = ack.with_suffix('.part')
                 part.write_text(ticket)
                 part.replace(ack)
@@ -615,10 +755,13 @@ def supervise(operation, run, *, data_dir, selection, control, pin=None, reposit
             tree_bytes(staged) if operation == 'build' else 0)
         key = 'temporary_bytes' if path == temp else 'staging_bytes'
         phase[key] = max(phase[key], size)
-        return probes.free_bytes(path)
+        role = 'temp' if path == temp else 'data'
+        available = probes.free_bytes(path)
+        observe_free(phase, role, available)
+        return min(available, pending_lows.pop(role, available))
 
     try:
-        watched = stage9._watch(process.pid, control, data_dir, temp, limits,
+        watched = stage9._watch(process.pid, control, destination, temp, limits,
                                 stage9.Probes(sample, space, probes.clock), started)
         process.returncode = os.waitstatus_to_exitcode(watched.status)
     except BaseException:
@@ -635,10 +778,20 @@ def supervise(operation, run, *, data_dir, selection, control, pin=None, reposit
                                                            1024),
                   footprint_probe_failures=watched.footprint_failures, phases=phases,
                   last_phase=phase_name(control))
+    for phase in phases.values():
+        for role, low in phase.get('disk_low_bytes', {}).items():
+            current = result['disk_low_bytes'][role]
+            result['disk_low_bytes'][role] = min(low, current) if current is not None else low
     details = control / 'resources.json'
     if details.is_file():
         result['resources'] = read(details)
-    if process.returncode == 0 and watched.stop_reason is None and watched.peak_footprint:
+        child_peak = result['resources'].get('peak_footprint_bytes', 0)
+        result['footprint_peak_bytes'] = max(child_peak, watched.peak_footprint or 0)
+        if child_peak >= limits.footprint_bytes or result['resources'].get('stop_reason'):
+            result['stop_reason'] = result['stop_reason'] or 'footprint'
+            if process.returncode == -signal.SIGKILL:
+                result['kill_reason'] = result['kill_reason'] or 'footprint'
+    if process.returncode == 0 and result['stop_reason'] is None and watched.peak_footprint:
         try:
             if identity(repository, data_dir, selection) != evidence:
                 raise Refusal('checkout or selector changed')
