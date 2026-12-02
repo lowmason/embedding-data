@@ -1,13 +1,18 @@
 # embedding-data
 
-Evaluation data for embeddings of industries, occupations, and U.S. geography.
-The project supports `naics-embedder` and planned SOC and geography embedders by
-building aggregate measures of observed relationships: who industries employ,
-where people work, and how workers move between jobs and places.
+This project builds evaluation data for industry (NAICS), occupation (SOC), and
+U.S. geography embeddings. The targets measure which occupations industries
+employ, where people work, and how workers move between jobs and places.
+The project also plans to prepare independently sourced text paired with NAICS
+or SOC codes for training. The embedder projects fit their models.
+[Current scope and roadmap](specs/naics-evaluation-data-roadmap.md#current-scope-and-work)
 
-The [evaluation-data specification](specs/embedding-evaluation-data-spec.md)
-defines the sources, samples, transformations, and planned outputs. Embedding
-training and the protocol for scoring embeddings are separate from this project.
+The evaluation-data specification defines the sources, samples and target
+tables. The evaluation protocol sets the conditions for using each family.
+A separate corpus specification will govern training pairs and their source
+admission. Benchmark tables and OSHA ITA descriptions stay out of training
+under R8.4. [Evaluation-data specification](specs/embedding-evaluation-data-spec.md) ·
+[Evaluation protocol](specs/evaluation-protocol.md)
 
 ## Current state
 
@@ -28,9 +33,14 @@ the [Stage 8 finding](specs/findings/stage-8-acs-codes-area-allocation.md) recor
 the three profile companions in each of two full-data bundles, replay and independent
 reconciliation. Repository completion is recorded in that finding, the
 [retired plan](specs/plans/completed/8-acs-codes-area-allocation.md) and the
-[roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md). CPS code parsing,
-person-month linkage and other target families remain planned. Raw downloads are
-recorded in `data/raw/manifest.jsonl`.
+[archived roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md).
+Stage 9 produced ACS staffing, workplace area mix, commuting and migration targets.
+Stage 11 mapped CPS industry and occupation codes, linked person-months and
+built job-change flows. The selected CPS bundle and its replay support
+descriptive reporting only. [ACS target finding](specs/findings/naics-evaluation-data-stage-9-findings.md) ·
+[CPS job-change flows protocol](specs/evaluation-protocol.md#cps-job-change-flows)
+
+Raw downloads are recorded in `data/raw/manifest.jsonl`.
 The OSHA case-detail files are acquired but feed no target; the specification's
 establishment data are the Form 300A summaries.
 
@@ -612,7 +622,7 @@ first run) and `stage5_tri_parent_links_20261121_r1_replay`. Their detached pins
 `65159b8374d36beec136ae6a7779a5763bf8ced9360e2a365b67b138e10b7f8b` and
 `555f6b58099da43c054d828d27048f31a9e992ee32719c7e1462c59b30919cfc`. Both
 pass `verify`, and `compare-runs` finds them equal. The first run's counts are in
-`specs/naics-evaluation-data-stage-5-findings.md`. The
+`specs/findings/naics-evaluation-data-stage-5-findings.md`. The
 [Stage 5 finding](specs/findings/stage-5-tri-parent-links.md) records the replay, the exact
 commands, the cost and what is not claimed.
 [The V9 TRI decision](specs/findings/v9-tri-minimum-counts.md) sets the headline minimum count
@@ -733,7 +743,7 @@ needs as `--outputs-sha256`, are
 `6cb253e2e5c2e48a5b31d2790a0378636d3b6ef9197cfb2d33cca2813ac201d1` and
 `f4e47d9c2e0d3274bc047372d440d73276df56b627d1d4c7c6da9a939a0658e8`. Both pass `verify`, and
 `compare-runs` finds them equal. The
-[Stage 17 finding](specs/naics-evaluation-data-stage-17-findings.md) records the exact
+[Stage 17 finding](specs/findings/naics-evaluation-data-stage-17-findings.md) records the exact
 commands, the counts, the cost and what is not claimed.
 
 ## USAspending vendor links (roadmap Stage 14)
@@ -858,6 +868,71 @@ gate when its `n_unweighted` is at least its measure's minimum. The published ta
 [the evaluation protocol](specs/evaluation-protocol.md), Section 5: they judge only, with the
 reference and the margin set inside one opening, and no read is allowed until the owner names
 the consuming spec there.
+
+## BEA input-output tables (roadmap Stage 15)
+
+Stage 15 uses the 2017 BEA benchmark detail Use table before redefinitions at producer
+prices. For each buying industry, supply-chain dependency (O9) measures the share of its
+intermediate inputs that comes from each commodity. For each commodity, look-alike
+prospecting (O10) measures the share of its intermediate use that goes to each buying
+industry. Both use the same table and BEA's published intermediate totals.
+[BEA input-output tables spec](specs/completed/bea-input-output-tables.md)
+
+Run the commands with `uv run python -m embedding_data.bea_io_tables`. Each requires an
+explicit `--data-dir`.
+
+| Command | Network | Purpose |
+|---|---|---|
+| `acquire --snapshot DATE` | Yes | Download the Use table and the concordance. |
+| `import-file KIND FILE --snapshot DATE` | No | Register an owner-downloaded file. |
+| `build RUN_ID --codes-run ID --codes-outputs-sha256 PIN --snapshot DATE` | No | Build one immutable bundle. |
+| `verify RUN_ID --outputs-sha256 PIN` | No | Authenticate the detached pin, then recompute and compare every table. |
+| `compare-runs FIRST SECOND` | No | Compare two bundles exactly, omitting run identity and execution metadata. |
+
+Only `acquire` uses the network. Offline commands load no environment file, read no
+credentials, construct no HTTP client and run no upstream builder. Success prints one
+sorted JSON line. Operational failures print the following line to stderr and exit 2.
+The reason is one of `validation`, `filesystem`, `network` or `unexpected`. An unequal
+comparison prints its JSON result and exits 1.
+
+```text
+BEA input-output <command> failed: <reason>; run <run_id>; path <path>
+```
+
+Before each production acquisition, import or full-data build, run both checks and show
+the owner the full, unfiltered output of the first. Review any second-check hit with
+the owner before proceeding. The owner confirms that no other stage is acquiring or
+building and that no Stage 9 freeze window is open. Run one acquisition and one
+full-data build at a time. Fixture runs use temporary data roots.
+
+```bash
+pgrep -fl 'embedding_data|embedding-data'
+pgrep -fl 'embedding_data\.acs_targets|stage9_independent|reconcile_stage9'
+```
+
+Use an ISO snapshot date for `DATE`. Acquisition requires today's date. If acquisition
+reports that a file needs browser download, use `import-file` with the matching
+`use-detail` or `concordance` kind and the original file.
+
+```bash
+uv run --locked python -m embedding_data.bea_io_tables acquire --snapshot DATE \
+  --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables import-file KIND FILE \
+  --snapshot DATE --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables build RUN_ID \
+  --codes-run stage4_v11_20261013_r2 \
+  --codes-outputs-sha256 15b958467f22a06efcfa4fbd968e1e4c9a37ab490a3ec1d670709ca6fcfe9c3a \
+  --snapshot DATE --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables verify RUN_ID \
+  --outputs-sha256 RUN_PIN --data-dir /Users/lowell/Projects/embedding-data/data
+uv run --offline --locked python -m embedding_data.bea_io_tables compare-runs RUN_ID REPLAY_ID \
+  --data-dir /Users/lowell/Projects/embedding-data/data
+```
+
+Use the detached `outputs_sha256` from the build as `RUN_PIN`. Selected production run
+pins await the owner's decision on hardening. This evidence family is non-headline.
+Under R8.4, no table feeds embedder training, curriculum, hard-negative mining or model
+selection. Fixture results show software readiness.
 
 ## CPS job-change flows (roadmap Stage 11)
 
@@ -1035,6 +1110,8 @@ six tables in schema, values and row order, and their reports match apart from t
 All 12 independent checks passed on the replay. The owner adopted descriptive-only use for
 all ten groups of these two runs after the recurrence rule yielded no headline minimum.
 [CPS replay and acceptance finding](specs/findings/stage-11-cps-job-change-flows.md) · [CPS headline-use decision](specs/naics-evaluation-data-stage-29-findings.md#1-decision)
+
+Descriptive reads follow the [CPS job-change flows protocol](specs/evaluation-protocol.md#cps-job-change-flows).
 
 | Run ID | Detached `outputs.json` SHA-256 |
 | --- | --- |
@@ -1569,7 +1646,7 @@ outputs are evaluation inputs, never embedder training or model-selection data.
 Stage 9 provides the offline target software described below. Four full builds failed before
 publication. The fifth, `stage9_acs_targets_20261126_r5`, built and passed its guarded
 `verify`. Scientific acceptance remains incomplete, as recorded in the
-[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md).
+[Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md).
 
 ### ACS target families (Stage 9 software)
 
@@ -1581,7 +1658,7 @@ Stage 9 software readiness uses a tiny synthetic manifested raw CSV/DDI chain,
 unchanged conversion and real builders/selectors through four ACS families plus
 independent detached verification and exact replay. The first four full-data builds
 (`r1` to `r4`) failed with no final bundle. Their causes, and the fix of the `r4` report
-step, are in the [Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md). The
+step, are in the [Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md). The
 guarded build `stage9_acs_targets_20261126_r5` (commit `b42a8de`) has detached pin
 `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, took 23.3 h with a
 peak footprint of 21.15 GiB, and published 11 files (9,216,276,423 bytes). Its guarded

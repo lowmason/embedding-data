@@ -46,9 +46,9 @@ or a command whose output decides the next step. No subagent is dispatched for a
 - **Raw files.** `R/2022/2025-11-05/2022_us.csv` (SHA-256 `baba5a2ab530d1d02fe1019bdddcd1aa2621cca245abfdc5de71562ce0dad5ae`),
   `R/2023/2025-11-05/2023_us.csv` (`4f9d689effb212528256b7f1c6dba8ce1adf90f616591175f93a9050de40d982`)
   and `R/2024/2025-11-05/2024_us.csv` (`06dfa3a67bb4c5bd38d9e9f0f7b8bff10b95254a63169423632d7f6f251e1506`)
-  (`specs/naics-evaluation-data-stage-5-findings.md`, "Snapshot and raw files").
+  (`specs/findings/naics-evaluation-data-stage-5-findings.md`, "Snapshot and raw files").
 - **Leave alone.** Never touch the `r1` bundle, the three raw files or their manifest lines.
-  Do not edit `specs/naics-evaluation-data-stage-5-findings.md`,
+  Do not edit `specs/findings/naics-evaluation-data-stage-5-findings.md`,
   `scripts/reconcile_tri_parent_links.py` or `specs/deliverable-map.md` (Settled Defaults 3
   and 7). Never use the main checkout, the Stage 19 worktree
   (`.claude/worktrees/stage-19-wage-minimum-earners`) and its plan 17, the Codex worktree
@@ -372,7 +372,7 @@ anchor text, not by line number, because Stage 19 edits both files in parallel. 
 - [x] **Step 1: Write the finding**
 
 Model it on `specs/findings/stage-14-usaspending-vendor-links.md`. Cite
-`specs/naics-evaluation-data-stage-5-findings.md` for the counts. Do not restate them.
+`specs/findings/naics-evaluation-data-stage-5-findings.md` for the counts. Do not restate them.
 Sections:
 1. **Selected runs and pins.** A table: `r1` and the replay, each with the SHA-256 of
    `outputs.json` (the detached pin), `inputs.json` and `report.json`. File count (8) and
@@ -427,7 +427,7 @@ In `README.md`, replace:
 
 ```
 benchmarks. This README holds no run ID or pin yet. The owner-gated full-data run records
-its results in `specs/naics-evaluation-data-stage-5-findings.md`. The selected run IDs
+its results in `specs/findings/naics-evaluation-data-stage-5-findings.md`. The selected run IDs
 and detached pins wait for O12, the later TRI hardening step. O12 also runs the replay
 build and a full-data `compare-runs`.
 ```
@@ -440,7 +440,7 @@ first run) and `stage5_tri_parent_links_20261121_r1_replay`. Their detached pins
 `verify` needs as `--outputs-sha256`, are
 `65159b8374d36beec136ae6a7779a5763bf8ced9360e2a365b67b138e10b7f8b` and `REPLAY_PIN`. Both
 pass `verify`, and `compare-runs` finds them equal. The first run's counts are in
-`specs/naics-evaluation-data-stage-5-findings.md`. The
+`specs/findings/naics-evaluation-data-stage-5-findings.md`. The
 [Stage 5 finding](specs/findings/stage-5-tri-parent-links.md) records the replay, the exact
 commands, the cost and what is not claimed.
 ```

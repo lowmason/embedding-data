@@ -50,7 +50,7 @@ The completion protocol ticks the stage and stamps it.
   (Task 3).
 - **Leave alone.** The Stage 17 runs `stage17_acs_wage_microdata_20261119_r1` and
   `..._r1_replay` and their control directory. `specs/completed/acs-wage-microdata.md`,
-  `specs/naics-evaluation-data-stage-17-findings.md` and `tests/test_reconcile_stage17.py`.
+  `specs/findings/naics-evaluation-data-stage-17-findings.md` and `tests/test_reconcile_stage17.py`.
   The Codex worktree and branch `codex/acs-targets-design`. Plans 9 and 10.
 - **Offline and credential-free.** The script uses no network, no `.env`, no HTTP client, no
   upstream builder and no `verify` run. It imports no `embedding_data` module.

@@ -4,7 +4,7 @@ Roadmap Stage 27 reproduced the selected Stage 11 CPS bundle on 2026-11-30. Both
 detached verification. All six tables matched in schema, values and physical row order, and the
 independent reconciler passed all 12 checks on the replay. This is the measured acceptance
 finding for O28. The first build records the product counts, data gates and methodological limits.
-[Stage 11 first-build findings](../naics-evaluation-data-stage-11-findings.md)
+[Stage 11 first-build findings](naics-evaluation-data-stage-11-findings.md)
 
 ## Selected runs
 
@@ -89,7 +89,7 @@ The replay report has exactly the 18 expected one-month pairs from the reconcile
 The sole two-month pair is September to November 2025, with 19,498 `CPSIDV` links.
 It spans the October 2025 gap and contributes only to diagnostics. This assertion covers
 the pinned delivery. A changed delivery remains the trigger for revisiting the builder's
-`_refuse_outside` check. [Original linkage counts](../naics-evaluation-data-stage-11-findings.md#linkage-by-month-pair)
+`_refuse_outside` check. [Original linkage counts](naics-evaluation-data-stage-11-findings.md#linkage-by-month-pair)
 
 ## Independent reconciliation
 

@@ -2,7 +2,7 @@
 
 **Status: COMPLETE (2026-11-23)** — approved by the owner on 2026-11-23 ("Approve") and applied as
 Section 5 of [the evaluation protocol](../evaluation-protocol.md). No plan. Findings in
-[the Stage 23 findings](../naics-evaluation-data-stage-23-findings.md).
+[the Stage 23 findings](../findings/naics-evaluation-data-stage-23-findings.md).
 
 Status: APPROVED (2026-11-23, owner: "Approve"). Written in a brainstorming session. A builder
 check raised three points. One was the owner's to rule (P11). The other two are folded in as my
@@ -24,7 +24,7 @@ A brainstorming session with the owner on 2026-11-23. The inputs read were:
   `specs/completed/acs-wage-protocol-section.md`; the
   [V9 USAspending decision](../findings/v9-usaspending-minimum-counts.md); the Stage 20 acceptance
   finding `specs/findings/stage-14-usaspending-vendor-links.md`;
-  `specs/naics-evaluation-data-stage-14-findings.md` ("E6 status", "For the resume and O18");
+  `specs/findings/naics-evaluation-data-stage-14-findings.md` ("E6 status", "For the resume and O18");
   the Stage 14 spec `specs/completed/usaspending-vendor-links.md` (Intent, estimand, Limits,
   source spec amendment); "Rules for every new family" of
   `specs/uncovered-uses-evidence-sources.md`; `specs/deferred_items.md` (sections
@@ -241,7 +241,7 @@ One docs commit applies these. Each edit is a pointer or a status, not a rule ch
 6. **`specs/deliverable-map.md`**, the USAspending row: in the Relatedness column, the role from
    Section 5 (judges only, after the owner names the consuming spec). In "Still blocked by",
    naics-embedder's assignment of the family and the owner's naming of it under VL4.
-7. **`specs/naics-evaluation-data-stage-23-findings.md`**: a new one-screen file. It records the
+7. **`specs/findings/naics-evaluation-data-stage-23-findings.md`**: a new one-screen file. It records the
    stage's cost in sessions, the measurements and what is not claimed.
 8. **Roadmap**: tick Stage 23 and add its COMPLETE stamp, as Stage 16's PR did (my call).
 9. **This file** moves to `specs/completed/`, as the Stage 16 and Stage 24 specs did.

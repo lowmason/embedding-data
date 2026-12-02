@@ -11,7 +11,7 @@ Determine whether matched-month recurrence supports one headline minimum for str
 Every Stage 11 group has a median count of 1. Of the 12,770 strict monthly cells,
 385 have at least 10 links in the full window. A coverage curve shows how many cells
 clear a cutoff. The matched-month analysis supplies the evidence for choosing it.
-[Stage 11 support counts](../naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
+[Stage 11 support counts](../findings/naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
 
 This design addresses the family-specific minimum in R7.3 and its measurement in V9.
 R8.4 governs use of all CPS evaluation data. Treat the Stage 11 tables and their

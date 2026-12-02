@@ -6,7 +6,7 @@ The full-data build of the Stage 10 bundle exists, and a second build of it matc
 `compare-runs` finds the two bundles equal. Plan 11
 (`specs/plans/completed/11-ita-establishment-targets.md`) ran Task 11 in two roadmap stages. Stage 1
 built and checked the first run on 2026-11-16, and its record is
-`specs/naics-evaluation-data-stage-1-findings.md`. Stage 4 built the replay on 2026-11-18
+`specs/findings/naics-evaluation-data-stage-1-findings.md`. Stage 4 built the replay on 2026-11-18
 and wrote this file.
 
 Fixture tests show software readiness only. This file records the measured production

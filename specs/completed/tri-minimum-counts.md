@@ -26,7 +26,7 @@ inputs read were:
   `specs/completed/usaspending-minimum-counts.md`, and the amendment steps of
   `specs/plans/17-acs-wage-minimum-earners.md` and `specs/plans/completed/19-usaspending-minimum-counts.md`.
 - the Stage 5 design `specs/completed/tri-parent-links.md`, the Stage 5 findings
-  `specs/naics-evaluation-data-stage-5-findings.md` (sections "Counts", "Limits" and "For O12,
+  `specs/findings/naics-evaluation-data-stage-5-findings.md` (sections "Counts", "Limits" and "For O12,
   O13 and O17") and the Stage 18 finding `specs/findings/stage-5-tri-parent-links.md`.
 - "Rules for every new family" in `specs/uncovered-uses-evidence-sources.md`.
 - R7.3, V9 and the Rollout sentence of `specs/embedding-evaluation-data-spec.md`.
@@ -149,7 +149,7 @@ It does not say that the relation is true.
   `pyproject.toml` and `uv.lock`). Change neither the Python build nor the installed
   distributions. Any of these makes `verify` refuse both Stage 5 runs.
 - **Edited records.** Do not edit `scripts/measure_ita_minimum_counts.py`,
-  `tests/minimum_count_fixtures.py`, `specs/naics-evaluation-data-stage-5-findings.md` or
+  `tests/minimum_count_fixtures.py`, `specs/findings/naics-evaluation-data-stage-5-findings.md` or
   `specs/findings/stage-5-tri-parent-links.md`. Their records cite them as they are.
 
 ## Inputs (pinned, read in place, never rebuilt)

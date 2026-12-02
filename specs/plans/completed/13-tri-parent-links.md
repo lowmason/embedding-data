@@ -63,7 +63,7 @@ because a dispatched subagent cannot ask the owner for a go-ahead.
   facility itself when it reports none. Federal facilities are excluded."
 - **Paths.** Raw files: `data/raw/epa_tri/basic/<RY>/<processed-as-of, ISO>/<EPA file name>`.
   Bundles: `data/derived/epa_tri/parent-links/<RUN_ID>/`. Findings:
-  `specs/naics-evaluation-data-stage-5-findings.md`.
+  `specs/findings/naics-evaluation-data-stage-5-findings.md`.
 - **Runs.** Run IDs match `[A-Za-z0-9][A-Za-z0-9_-]*`. An existing final or
   `<RUN_ID>.part` fails. A later run never reuses, overwrites or deletes it.
 - **Offline.** `import-file`, `build`, `verify` and `compare-runs` load no `.env`, read no
@@ -286,7 +286,7 @@ because a dispatched subagent cannot ask the owner for a go-ahead.
 | `tests/fixtures/epa_tri/basic_data_files.html` | 1 | Trimmed copy of the EPA page |
 | `tests/test_tri_*.py`, `tests/test_preflight_tri.py`, `tests/test_reconcile_tri_parent_links.py` | 1–12 | Tests |
 | `README.md` | 10 | Command contract section |
-| `specs/naics-evaluation-data-stage-5-findings.md` | 4, 13, 14 | Preflight, run and handoff |
+| `specs/findings/naics-evaluation-data-stage-5-findings.md` | 4, 13, 14 | Preflight, run and handoff |
 | `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md` | 14 | Source spec amendment |
 | `specs/tri-parent-links.md` | 14 | Rollout amendment (if D1 is approved), then retired |
 | `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`, `specs/history.md` | 14 | Completion records |
@@ -699,7 +699,7 @@ Message: `feat: add the TRI header layout model and preflight checks`.
 
 **Files:**
 - Create: `src/embedding_data/tri_layouts.json`
-- Create: `specs/naics-evaluation-data-stage-5-findings.md` (Preflight section)
+- Create: `specs/findings/naics-evaluation-data-stage-5-findings.md` (Preflight section)
 - Test: `tests/test_tri_layout.py` (one test added)
 
 - [x] **Step 1: Preservation baseline**
@@ -1541,7 +1541,7 @@ run's staging needs its own go-ahead.
 ### Task 14: Findings, source spec amendment and completion (controller)
 
 **Files:**
-- Modify: `specs/naics-evaluation-data-stage-5-findings.md`
+- Modify: `specs/findings/naics-evaluation-data-stage-5-findings.md`
 - Modify: `specs/embedding-evaluation-data-spec.md`
 - Modify: `CLAUDE.md` (conditional, Step 4)
 - Modify at completion: `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`,

@@ -2,7 +2,7 @@
 
 **Status: COMPLETE (2026-11-23)** — approved by the owner on 2026-11-23 ("Approve") and applied as
 Section 2 of [the evaluation protocol](../evaluation-protocol.md). No plan. Findings in
-[the Stage 24 findings](../naics-evaluation-data-stage-24-findings.md).
+[the Stage 24 findings](../findings/naics-evaluation-data-stage-24-findings.md).
 
 This is the stage spec for Stage 24 of `specs/naics-evaluation-data-roadmap.md` (Track H,
 outcome O24). It adds a section for the ACS wage microdata to `specs/evaluation-protocol.md`.
@@ -17,7 +17,7 @@ A brainstorming session with the owner on 2026-11-23. The inputs read were:
   section", "What this repository does not decide"); the source spec's R7.2, R7.3, R7.4,
   R8.1, R8.4 and V9 paragraphs; the Stage 17 spec `specs/completed/acs-wage-microdata.md`
   (Owner decisions, Non-goals, Design, "Handoff to naics-embedder");
-  `specs/naics-evaluation-data-stage-17-findings.md`; the
+  `specs/findings/naics-evaluation-data-stage-17-findings.md`; the
   [V9 ACS wage decision](../findings/v9-acs-wage-minimum-earners.md); the Handoffs of plan 14
   and plan 17;
 - the `outputs.json` and `report.json` of run `stage17_acs_wage_microdata_20261119_r1`,
@@ -262,7 +262,7 @@ exception of Q4. The others are pointers.
 7. **`README.md`, Stage 17 section** (Q4). "Under R8.4 the file only judges and never
    trains." gains the same exception. "No protocol section (O24) exists yet." becomes the
    same pointer.
-8. **`specs/naics-evaluation-data-stage-24-findings.md`.** New. It records the owner
+8. **`specs/findings/naics-evaluation-data-stage-24-findings.md`.** New. It records the owner
    decisions, the measured cost in sessions and what is not claimed.
 9. **Roadmap.** Tick Stage 24 and add its completion note, as Stage 2's was added. Track H
    has no later stage, so the re-validation of the Rollout line finds nothing to change.

@@ -2,7 +2,7 @@
 
 **Status: COMPLETE (2026-11-23)** — approved by the owner on 2026-11-23 ("Approve the design") and
 applied as Section 6 of [the evaluation protocol](../evaluation-protocol.md). No plan. Findings in
-[the Stage 25 findings](../naics-evaluation-data-stage-25-findings.md).
+[the Stage 25 findings](../findings/naics-evaluation-data-stage-25-findings.md).
 
 Status: APPROVED (2026-11-23, owner: "Approve the design"). Written in a brainstorming session with
 the owner. A builder check
@@ -22,7 +22,7 @@ A brainstorming session with the owner on 2026-11-23. The inputs read were:
   `specs/evaluation-protocol.md` (Sections 1 to 4, "Families with no section", Handoff); the
   Stage 16 design `specs/completed/evaluation-protocol-ita-relatedness.md`; the TRI spec
   `specs/completed/tri-parent-links.md` (Anti-goals, Limits, lines 705–706, Handoff); the
-  Stage 5 findings `specs/naics-evaluation-data-stage-5-findings.md` ("Full-data build", "For
+  Stage 5 findings `specs/findings/naics-evaluation-data-stage-5-findings.md` ("Full-data build", "For
   O12, O13 and O17"); the Stage 18 finding `specs/findings/stage-5-tri-parent-links.md`; the V9
   TRI decision `specs/findings/v9-tri-minimum-counts.md`; plan 20's Handoff
   (`specs/plans/completed/20-tri-minimum-counts.md`); `specs/deferred_items.md`, sections
@@ -248,7 +248,7 @@ rule change.
    curriculum, hard-negative mining or model selection (R8.4)" (line 124). The line says that
    Section 6 of the protocol lets selection for naics-embedder's relatedness artifact read the
    parent links' validation part (owner, P8, 2026-11-23). The anti-goal is not reworded.
-8. **`specs/naics-evaluation-data-stage-25-findings.md`**: a new one-screen file. It records the
+8. **`specs/findings/naics-evaluation-data-stage-25-findings.md`**: a new one-screen file. It records the
    stage's cost in sessions, the two measurements and what is not claimed.
 9. **Roadmap**: tick Stage 25 and add its COMPLETE stamp, as Stage 16's PR did (my call).
 

@@ -83,7 +83,7 @@ explicit production data root. The external SHA-256 of `outputs.json` is
 Check the detached pin before parsing the inventory. Authenticate each of
 these files against its size and SHA-256 in that inventory before reading
 its contents. Check the run ID and product roster in the report.
-[Stage 9 finding](../naics-evaluation-data-stage-9-findings.md)
+[Stage 9 finding](../findings/naics-evaluation-data-stage-9-findings.md)
 · [Stage 26 sampled reconciliation](../findings/stage-26-acs-targets-sampled-reconciliation.md)
 
 | File | Purpose |

@@ -1,6 +1,6 @@
 # CPS job-change flows
 
-**Status: COMPLETE (2026-11-24)** — implemented by [plan 23](../plans/completed/23-cps-job-change-flows.md); the measured run is in the [Stage 11 findings](../naics-evaluation-data-stage-11-findings.md).
+**Status: COMPLETE (2026-11-24)** — implemented by [plan 23](../plans/completed/23-cps-job-change-flows.md); the measured run is in the [Stage 11 findings](../findings/naics-evaluation-data-stage-11-findings.md).
 
 > Next step: writing-plans in a fresh session against this file. Do not acquire
 > or import a reference, and do not build, before the plan exists and the owner
@@ -696,7 +696,7 @@ which shares the build's algorithm. It reports equal or unequal.
    keeps its earlier bytes as a prefix, the raw audit reports zero
    discrepancies, and the Stage 4, 7 and 8 bundles and the CPS Parquets are
    byte-identical.
-6. Write `specs/naics-evaluation-data-stage-11-findings.md`: the run ID, the
+6. Write `specs/findings/naics-evaluation-data-stage-11-findings.md`: the run ID, the
    pin, the reference receipt, the `9890`/`9840` outcome with its sources, the
    wall time, maximum RSS and bundle size, the usable-guard shares, the
    linkage rates and the main counts.

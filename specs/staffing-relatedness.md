@@ -1,8 +1,9 @@
 # Observed ACS staffing relatedness
 
 **Status** The owner approved the consumer design on 2026-12-01. The
-independent fit evidence, frozen fitted releases and mapping, and upstream
-admission are pending. The owner moved the staffing consumer to
+[fixture implementation plan](plans/completed/31-staffing-relatedness.md) is
+complete. Independent fit evidence, frozen fitted releases and mapping, and
+upstream admission are pending. The owner moved the staffing consumer to
 `embedding-data` on 2026-12-01. [O20 decision record](evaluation-protocol-acs-targets.md#owner-review-and-decision-homes)
 
 ## Question and panel
@@ -67,6 +68,8 @@ the exact source, vintage, evidence permissions, independence from the judging
 cells and their derivatives, and any feature, calibration, or tuning inputs.
 Give the readout, reference, mapping and any fitted components immutable
 identities. If any of these are unavailable, keep the panel sealed.
+
+On 2026-12-01, the owner left independent fit evidence approval pending.
 
 ## Typed mappings and eligible industries
 

@@ -3,13 +3,13 @@
 > For agentic workers: REQUIRED NEXT SKILL: derive-roadmap — do not plan this
 > spec directly and do not split it into per-subsystem plans.
 
-This specification defines the evaluation data for `naics-embedder` and its
-planned SOC and geography siblings: what is downloaded, from where, and how it
-is transformed into benchmark targets that measure how industries, occupations,
-and places relate in practice. It covers three sources — OSHA Injury Tracking
-Application establishment summaries, American Community Survey microdata through
-IPUMS USA, and Current Population Survey microdata through IPUMS CPS — plus the
-code harmonization, geography hierarchy, and output tables they share. Evidence
+This specification defines the evaluation data for industry (NAICS),
+occupation (SOC), and U.S. geography embeddings. Its benchmark targets measure
+how industries, occupations, and places relate in practice. It covers three
+core sources — OSHA Injury Tracking Application establishment summaries,
+American Community Survey microdata through IPUMS USA, and Current Population
+Survey microdata through IPUMS CPS — plus the code harmonization, geography
+hierarchy, and output tables they share. Evidence
 sources admitted by [the evidence-sources spec](uncovered-uses-evidence-sources.md)
 add further families, each adopted by its own roadmap stage. The
 *evaluation protocol* that scores embeddings against these targets is
@@ -17,9 +17,10 @@ deliberately excluded and belongs to a successor spec (see Out of scope), which
 is [evaluation-protocol.md](evaluation-protocol.md) *(owner, 2026-11-18)*. Its Sections 3
 and 4 cover ITA co-ownership and the 2023 ITA area mix *(owner, 2026-11-23)*. Its Section 5
 covers the USAspending vendor links *(owner, 2026-11-23)*. Its Section 6 covers the TRI
-parent links *(owner, 2026-11-23)*. Every
-input is free to access and every output is an aggregate; no paid data and no
-microdata release is required to run, test, or reproduce any requirement here.
+parent links *(owner, 2026-11-23)*. Sections 7 and 8 cover BEA input–output
+tables and descriptive CPS job-change flows. R1.2 governs free access. R8.1
+limits shared IPUMS outputs to aggregates, and R8.3 covers the public
+record-level outputs.
 
 ## Design provenance
 
@@ -55,9 +56,14 @@ request can confirm carries an *(open)* marker discharged in Verification.
 **Scripts and spec.** XA and XC implement R3.5 and R4.5. Where a script and this
 spec disagree, this spec governs and the script is corrected.
 
-**Relationship to `naics-embedder`.** This spec adds evaluation data only. It
-changes nothing about the embedder's architecture, curriculum, or training data,
-and R8.4 keeps its tables out of all three.
+**Relationship to training corpora.** On 2026-12-01 the owner restored all three
+evaluation domains to the active roadmap and added independently sourced text
+paired with NAICS or SOC codes as a training-data deliverable. A separate
+corpus specification will govern source admission, permitted uses, and the
+exclusion of held-out entities and duplicate evaluation text from training. The sources
+inventory supplies candidates for that work. R8.4 governs the evaluation
+tables and ITA descriptions in this specification. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work) ·
+[Candidate sources](embedding-eval-training-sources.md)
 
 **Naming.** Filed as `embedding-evaluation-data.md` rather than
 `naics-benchmark.md`: the same tables evaluate the SOC and geography embedders,
@@ -119,6 +125,7 @@ family (R7).
 | Current Population Survey (CPS), via IPUMS CPS | Person-month panel and ASEC | 2025 on | Job-change flows, last-year versus current job, job-related state migration |
 | EPA Toxics Release Inventory (TRI) basic data files | Facility-year | Reporting years 2022–2024 | Industries that one U.S. parent operates together, and each parent's industries |
 | USAspending.gov contract subawards, joined by UEI to the SAM.gov public entity extract | Prime–subcontractor firm pair | Fiscal years 2024–2026, one SAM.gov monthly snapshot | Industries linked as supplier and buyer through federal subcontracts |
+| BEA benchmark input–output accounts, detail Use table | BEA detail commodity × industry | 2017 benchmark | Published commodity flows to buying industries (non-headline) |
 
 ITA supplies establishments; ACS and CPS supply the workers behind
 establishments' industries and occupations. *(chosen; D)*
@@ -547,8 +554,9 @@ counts, and its source, sample set, code vintage, and universe. *(chosen; D)*
 | Co-ownership | ITA | industry × industry within an employer (`ein`) | NAICS |
 | TRI parent links | EPA TRI | industry × industry within a U.S. parent, and parent × industry | NAICS |
 | Vendor links | USAspending subcontracts; SAM.gov entity NAICS | supplier industry → buyer industry, as firm shares | NAICS |
+| Input–output use | BEA 2017 benchmark Use table | commodity → buying industry, as input and customer shares | NAICS (non-headline) |
 
-The co-ownership family is *(added at synthesis)*; the TRI parent links family is *(owner, Stage 5 design, 2026-11-18; [stage spec](completed/tri-parent-links.md))*; the vendor links family is *(owner, Stage 14 design, 2026-11-18; [stage spec](completed/usaspending-vendor-links.md))*; the others are *(chosen; D)*.
+The co-ownership family is *(added at synthesis)*; the TRI parent links family is *(owner, Stage 5 design, 2026-11-18; [stage spec](completed/tri-parent-links.md))*; the vendor links family is *(owner, Stage 14 design, 2026-11-18; [stage spec](completed/usaspending-vendor-links.md))*; the input–output use family is *(owner, Stage 15 design, 2026-11-23; [stage spec](completed/bea-input-output-tables.md))*; the others are *(chosen; D)*.
 
 The ACS wage microdata are a person-level analysis file, not a target family. The
 worker-profile family above is unchanged. *(owner, plan 14, 2026-11-19)*
@@ -604,6 +612,12 @@ crosswalk, and transformation versions. *(added at synthesis)*
 The ACS wage microdata have their own schema, outside the long schema above.
 *(owner, plan 14, 2026-11-19)*
 
+**R7.5** A target taken from a published aggregate table keeps the published value.
+It names each R7.1 or R7.3 field the publisher does not supply, sets it to null and
+flags it. It never fills or models that field. *(owner, Stage 2 default 3,
+2026-11-16)* Such targets use the R7.4 columns under schema version
+`targets-published-v1`. *(owner, Stage 15 design, 2026-11-23)*
+
 ### R8 — Licensing, disclosure, and leakage
 
 **R8.1** IPUMS terms prohibit redistributing the data without permission, apart
@@ -623,7 +637,7 @@ by the same rule. Only aggregate scores and decisions are shared. *(owner, plan 
 **R8.2** Cite IPUMS USA and IPUMS CPS as their terms require. *(verified; USA)*
 
 **R8.3** ITA files are public, so ITA-derived tables may contain
-establishment-level rows. *(verified; ITA)* TRI files are EPA data, in the public domain by default under EPA's data license. TRI-derived tables may contain facility-year and parent rows. They publish no Dun & Bradstreet number. USAspending subaward data and the SAM.gov public entity extract are public. Tables derived from them may contain UEI pairs. They read no Dun & Bradstreet Open Data field, use no SAM.gov record last updated before 2022-04-04, and publish no name or address.
+establishment-level rows. *(verified; ITA)* TRI files are EPA data, in the public domain by default under EPA's data license. TRI-derived tables may contain facility-year and parent rows. They publish no Dun & Bradstreet number. USAspending subaward data and the SAM.gov public entity extract are public. Tables derived from them may contain UEI pairs. They read no Dun & Bradstreet Open Data field, use no SAM.gov record last updated before 2022-04-04, and publish no name or address. BEA input–output tables are public under BEA's own statement. Tables derived from them may contain every published cell. They cite BEA.
 
 **R8.4** **Benchmark tables are never training data.** No target and no ITA
 description enters training, curriculum construction, hard-negative mining, or
@@ -739,9 +753,9 @@ bullet here.
 
 ## Out of scope
 
-- **Embedder training and methods.** Architecture, curriculum, hard-negative
-  mining, and training data are unaffected; R8.4 keeps evaluation data out of
-  them.
+- **Embedder training and methods.** Each embedder owns its architecture,
+  curriculum, hard-negative mining, and model fitting. Preparing independent
+  NAICS and SOC training corpora belongs to the separate corpus specification.
 - **Evaluation protocol.** Distance measures, rank correlations, hierarchical
   scoring of text–code pairs, data splits, and acceptance thresholds are a
   distinct subsystem. **Successor spec required before any embedder is scored.**
@@ -752,6 +766,9 @@ bullet here.
   Sections 3 and 4 cover ITA co-ownership and the 2023 ITA area mix. *(owner,
   2026-11-23)* Section 5 covers the USAspending vendor links. *(owner,
   2026-11-23)* Section 6 covers the TRI parent links. *(owner, 2026-11-23)*
+  The [CPS job-change flows section](evaluation-protocol.md#cps-job-change-flows)
+  governs descriptive reporting for the selected Stage 11 bundle and replay.
+  *(owner, O21, 2026-12-01)*
 - **Sources considered and not adopted** (D):
   - SBA Paycheck Protection Program loans: borrower-level, a 2020–21 snapshot,
     with applicant-reported job counts.

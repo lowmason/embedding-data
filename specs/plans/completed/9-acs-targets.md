@@ -1,6 +1,6 @@
 # ACS Targets Implementation Plan
 
-> **Status (2026-11-28): retired.** The software of this plan shipped earlier. Its first full-data build failed, and plan 24 (`specs/plans/completed/24-acs-targets-first-build.md`) carried the guarded builds. Build `stage9_acs_targets_20261126_r5` passed its guarded `verify`. See `specs/naics-evaluation-data-stage-9-findings.md`. No replay, `compare-runs`, independent reconciliation or scientific acceptance ran.
+> **Status (2026-11-28): retired.** The software of this plan shipped earlier. Its first full-data build failed, and plan 24 (`specs/plans/completed/24-acs-targets-first-build.md`) carried the guarded builds. Build `stage9_acs_targets_20261126_r5` passed its guarded `verify`. See `specs/findings/naics-evaluation-data-stage-9-findings.md`. No replay, `compare-runs`, independent reconciliation or scientific acceptance ran.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -4,7 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-Builds aggregate evaluation targets for industry (NAICS), occupation (SOC), and geography embeddings from three core sources: OSHA ITA Form 300A summaries, ACS via IPUMS USA, and CPS via IPUMS CPS. Evidence sources admitted by `specs/uncovered-uses-evidence-sources.md` add further families, each adopted by its own roadmap stage, starting with EPA TRI parent links (roadmap Stage 5, `python -m embedding_data.tri_parent_links`), and USAspending vendor links (roadmap Stage 14, `python -m embedding_data.usaspending_vendor_links`). `specs/embedding-evaluation-data-spec.md` is the source of truth. So far the IPUMS extract scripts (define → submit → download → CSV-to-Parquet), the OSHA Form 300A summary acquisition with its stacked establishment-year table, and an OSHA case-detail download (download → CSV-to-Parquet) exist; every raw file is recorded in an append-only manifest (`data/raw/manifest.jsonl`); canonical NAICS/SOC graphs, NAICS concordances, ITA candidate mapping and filing-universe diagnostics are built. Geography reference bundles now supply the complete 2025 county inventory, July 2023 metropolitan/micropolitan membership and 2025Q4 HUD eligibility; the Stage 6 commands have measured full-data ITA assignment, a 2023 ITA area-mix target and exact cached replay through the shared target writer; the selected data acceptance is recorded in `specs/findings/stage-6-ita-area-mix-build.md`. Stage 7 now measures the five delivered IPUMS extracts with full-file parity, exact aggregate replay and frozen public references; its source-backed decisions and limits are in `specs/findings/stage-7-ipums-extract-verification.md`. Stage 8 ACS code parsing, population allocation, companion replay and full independent reconciliation are science-sealed in `specs/findings/stage-8-acs-codes-area-allocation.md`; repository completion is recorded in the [retired plan](specs/plans/completed/8-acs-codes-area-allocation.md) and [roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md). CPS mapping and other target families remain planned.
+The [current roadmap](specs/naics-evaluation-data-roadmap.md#current-scope-and-work) covers evaluation of NAICS, SOC, and U.S. geography embeddings. It also stages the preparation of independently sourced NAICS and SOC code–text pairs for training. A separate corpus specification will govern source admission and separation from benchmark data. R8.4 protects evaluation tables and ITA descriptions from training.
+
+The three core evaluation sources are OSHA ITA Form 300A summaries, ACS via IPUMS USA, and CPS via IPUMS CPS. Evidence sources admitted by `specs/uncovered-uses-evidence-sources.md` add further families, each adopted by its own roadmap stage, starting with EPA TRI parent links (roadmap Stage 5, `python -m embedding_data.tri_parent_links`), USAspending vendor links (roadmap Stage 14, `python -m embedding_data.usaspending_vendor_links`), and BEA input-output tables (roadmap Stage 15, `python -m embedding_data.bea_io_tables`). The [evaluation-data specification](specs/embedding-evaluation-data-spec.md) governs these targets.
+
+The IPUMS extract scripts (define → submit → download → CSV-to-Parquet), the OSHA Form 300A summary acquisition with its stacked establishment-year table, and an OSHA case-detail download (download → CSV-to-Parquet) exist; every raw file is recorded in an append-only manifest (`data/raw/manifest.jsonl`); canonical NAICS/SOC graphs, NAICS concordances, ITA candidate mapping and filing-universe diagnostics are built. Geography reference bundles now supply the complete 2025 county inventory, July 2023 metropolitan/micropolitan membership and 2025Q4 HUD eligibility; the Stage 6 commands have measured full-data ITA assignment, a 2023 ITA area-mix target and exact cached replay through the shared target writer; the selected data acceptance is recorded in `specs/findings/stage-6-ita-area-mix-build.md`. Stage 7 now measures the five delivered IPUMS extracts with full-file parity, exact aggregate replay and frozen public references; its source-backed decisions and limits are in `specs/findings/stage-7-ipums-extract-verification.md`. Stage 8 ACS code parsing, population allocation, companion replay and full independent reconciliation are science-sealed in `specs/findings/stage-8-acs-codes-area-allocation.md`; repository completion is recorded in the [retired plan](specs/plans/completed/8-acs-codes-area-allocation.md) and [archived roadmap](specs/completed/embedding-evaluation-data-spec-roadmap.md). Stage 9 built the four ACS target families. Stage 11 mapped CPS industry and occupation codes, linked person-months, and built job-change flows. The selected CPS bundle and replay are descriptive-only under the [evaluation protocol](specs/evaluation-protocol.md#cps-job-change-flows).
 
 ## Commands
 
@@ -322,7 +326,7 @@ supervises memory, disk and wall-clock limits: `stage9_guard.py build RUN_ID` wi
 and `post-checks RUN_ID --data-dir ROOT`. Each production write needs the owner's go-ahead.
 Stage 9's first build took no freeze window. No replay, `compare-runs`, independent
 reconciliation or scientific acceptance ran. The
-[Stage 9 findings](specs/naics-evaluation-data-stage-9-findings.md) record the causes of the
+[Stage 9 findings](specs/findings/naics-evaluation-data-stage-9-findings.md) record the causes of the
 failed builds, the r5 figures and the limits. The old
 [attempt finding](specs/findings/stage-9-acs-targets.md) stays unchanged.
 
@@ -443,7 +447,7 @@ pytest run and full-data command, run `pgrep -fl
 anything. Each production write needs the owner's go-ahead and the owner's confirmation that
 no Stage 9 freeze window is open: the freeze with the first build, the replay build and any
 cleanup of a failed run's leftover staging. The
-[Stage 17 finding](specs/naics-evaluation-data-stage-17-findings.md) records the commands,
+[Stage 17 finding](specs/findings/naics-evaluation-data-stage-17-findings.md) records the commands,
 counts, cost and what is not claimed. The minimum number of headline earners for each
 category (O23) is in `specs/findings/v9-acs-wage-minimum-earners.md`. Reads of the file follow
 `specs/evaluation-protocol.md`, Section 2 (O24). No read is allowed, and no panel result is
@@ -487,7 +491,7 @@ the cost and the limits. The first run, `r1`, is superseded: the
 wrapped-ZIP check in `sam_raw.py` changed a hashed file, so `verify` refuses `r1`. Its
 `report.json` equals that of `r2`. The registration status and EVS source tallies of the
 preflight script close to a domain (`A`, `E`, `A~E`; `D&B`, `E&Y`). The
-[Stage 14 findings](specs/naics-evaluation-data-stage-14-findings.md) record the commands,
+[Stage 14 findings](specs/findings/naics-evaluation-data-stage-14-findings.md) record the commands,
 counts, cost and limits. `vendor_link_pairs.parquet` holds UEI pairs and stays on this
 machine. No output may feed embedder training, curriculum, hard-negative mining or model
 selection (R8.4). Every target keeps `size_gate_pending`. The headline minimum counts (O26),
@@ -524,6 +528,26 @@ Reads follow `specs/evaluation-protocol.md`, Section 6, and none is allowed unti
 there the relatedness spec's commit that admits TRI (TR8). Every target keeps
 `size_gate_pending`. The headline minimum count (O13) is in
 `specs/findings/v9-tri-minimum-counts.md`.
+
+**BEA input-output tables (roadmap Stage 15).** `python -m embedding_data.bea_io_tables`
+exposes `acquire`, `import-file`, `build`, `verify`, and `compare-runs`. Every command
+takes an explicit `--data-dir`. Only `acquire` uses the network. The four offline
+commands load no environment file or credentials and construct no HTTP client. Follow
+the Stage 9 process check and owner host checkpoint before acquisition or a full build.
+The command exits 2 for a failure and prints only
+`BEA input-output <command> failed: <reason>; run <run_id>; path <path>`. An unequal
+`compare-runs` exits 1.
+
+A bundle under `data/derived/bea/input-output/<RUN_ID>/` has
+`bea_io_use_targets.parquet`, `bea_io_codes.parquet`, `bea_io_totals.parquet`,
+`inputs.json`, `report.json`, and the detached inventory `outputs.json`.
+`bea_io_bundle.SOFTWARE_FILES` includes the registered layout
+`src/embedding_data/bea_io_layout.json`, whose SHA-256 is in the software record.
+`verify` checks the detached pin and replays from the pinned inputs and software.
+The [Stage 15 finding](specs/findings/naics-evaluation-data-stage-15-findings.md) records the
+accepted run. BEA evidence is non-headline and carries no `size_gate_pending` flag.
+R8.4 excludes the outputs from training, curriculum, hard-negative mining, and model
+selection.
 
 **CPS job-change flows (roadmap Stage 11).** `python -m embedding_data.cps_job_flows` exposes
 exactly five commands, separate from the frozen top-level CLI: `acquire-references`,
@@ -589,6 +613,8 @@ the replay. [CPS replay and acceptance finding](specs/findings/stage-11-cps-job-
 
 R8.4 bars use in embedder training, curriculum, hard-negative mining and model selection.
 Every target keeps `size_gate_pending`. The owner adopted descriptive-only use for all ten
-groups of these two runs. A scored panel requires a separate owner decision reopening
-headline use, evidence for an eligibility rule and an approved O21 protocol section.
+groups of these two runs. Descriptive reads follow the CPS job-change flows section of
+the shared protocol. A scored panel requires a separate owner decision reopening use,
+evidence for an eligibility rule and an approved protocol amendment.
+[CPS protocol](specs/evaluation-protocol.md#cps-job-change-flows) ·
 [Stage 29 CPS decision](specs/naics-evaluation-data-stage-29-findings.md#1-decision)

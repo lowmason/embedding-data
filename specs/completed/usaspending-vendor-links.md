@@ -1,6 +1,6 @@
 # USAspending vendor links
 
-**Status: COMPLETE (2026-11-22)** — implemented by [plan 15](../plans/completed/15-usaspending-vendor-links.md); the measured run is in the [Stage 14 findings](../naics-evaluation-data-stage-14-findings.md).
+**Status: COMPLETE (2026-11-22)** — implemented by [plan 15](../plans/completed/15-usaspending-vendor-links.md); the measured run is in the [Stage 14 findings](../findings/naics-evaluation-data-stage-14-findings.md).
 
 > Next step: writing-plans in a fresh session against this file. Do not fetch
 > any USAspending or SAM.gov file, call either API or use a SAM.gov key, and do
@@ -873,7 +873,7 @@ reports equal or unequal.
    (`uv run embedding-data audit --data-dir ...`) reports zero discrepancies.
    The Stage 2 summary and the Stage 4, Stage 6 and Stage 10 bundles, and any
    Stage 5 bundle, are byte-identical.
-8. Write `specs/naics-evaluation-data-stage-14-findings.md`: the run ID, the
+8. Write `specs/findings/naics-evaluation-data-stage-14-findings.md`: the run ID, the
    pin, the snapshot label, the extract month, the wall time, maximum RSS and
    bundle size of the real run, the preflight outcomes, join coverage and the
    main counts.

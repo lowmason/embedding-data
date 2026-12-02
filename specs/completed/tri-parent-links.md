@@ -1,6 +1,6 @@
 # TRI parent links
 
-**Status: COMPLETE (2026-11-21)** — implemented by [plan 13](../plans/completed/13-tri-parent-links.md); the measured run is in the [Stage 5 findings](../naics-evaluation-data-stage-5-findings.md).
+**Status: COMPLETE (2026-11-21)** — implemented by [plan 13](../plans/completed/13-tri-parent-links.md); the measured run is in the [Stage 5 findings](../findings/naics-evaluation-data-stage-5-findings.md).
 
 > Next step: writing-plans in a fresh session against this file. Do not fetch
 > any TRI file, and do not build, before the plan exists and the owner gives
@@ -680,7 +680,7 @@ compares them exactly with the bundle and reports equal or unequal.
    (`uv run embedding-data audit --data-dir ...`) reports zero discrepancies.
    The Stage 2 summary and the Stage 4, Stage 6 and Stage 10 bundles are
    byte-identical.
-7. Write `specs/naics-evaluation-data-stage-5-findings.md`: the run ID, the
+7. Write `specs/findings/naics-evaluation-data-stage-5-findings.md`: the run ID, the
    pin, the snapshot date, the wall time, maximum RSS and bundle size of the
    real run, the preflight outcomes and the main counts.
 

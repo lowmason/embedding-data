@@ -22,7 +22,7 @@ inputs read were:
   `specs/findings/v9-ita-naics-minimum-counts.md` and the Stage 19 design
   `specs/acs-wage-minimum-earners.md`.
 - the Stage 14 design `specs/completed/usaspending-vendor-links.md`, the Stage 14 findings
-  `specs/naics-evaluation-data-stage-14-findings.md` and the Stage 20 finding
+  `specs/findings/naics-evaluation-data-stage-14-findings.md` and the Stage 20 finding
   `specs/findings/stage-14-usaspending-vendor-links.md`.
 - "Rules for every new family" in `specs/uncovered-uses-evidence-sources.md`.
 - R7.3, V9 and the Rollout sentence of `specs/embedding-evaluation-data-spec.md`, and the
@@ -129,7 +129,7 @@ rule keeps V9's shape, but it answers this different question.
   `uv.lock`). A change makes `verify` refuse both Stage 14 runs.
 - **Edited records.** Do not edit `scripts/measure_ita_minimum_counts.py`,
   `scripts/reconcile_usaspending_vendor_links.py` or
-  `specs/naics-evaluation-data-stage-14-findings.md`. Their records cite them as they are. The
+  `specs/findings/naics-evaluation-data-stage-14-findings.md`. Their records cite them as they are. The
   frozen Stage 14 findings call the minimum count "O18", and that old label stays there. O26
   is the minimum count, and O18 is the protocol section.
 

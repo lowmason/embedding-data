@@ -85,7 +85,7 @@ report. Each observed directed pair contributes one cell per group. Its pooled
 count sums support rows of kind `cell` across all periods. Monthly support counts
 positive-weight links, and ASEC support counts positive-weight person records.
 Percentiles are nearest rank. The threshold columns count cells at or above
-the indicated count. [First-build support distributions](naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
+the indicated count. [First-build support distributions](findings/naics-evaluation-data-stage-11-findings.md#support-n_unweighted-per-cell)
 
 | Product | Dimension | Policy | Cells | Min | Max | P10 | P25 | P50 | P75 | P90 | ≥1 | ≥2 | ≥5 | ≥10 | ≥20 | ≥30 | ≥50 | ≥100 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -172,4 +172,4 @@ hard-negative mining and model selection. [Stage 11 methodological limits](compl
 Design used the published Stage 11 findings and the frozen support schema.
 The published pooled counts showed that strict industry `monthly_ue` could
 have at most 38 base-window cells in the initial `10+` band. The deciding
-matched-month curves were first read after the rule commit. [Stage 11 first-build finding](naics-evaluation-data-stage-11-findings.md) · [Stage 11 replay and acceptance finding](findings/stage-11-cps-job-change-flows.md)
+matched-month curves were first read after the rule commit. [Stage 11 first-build finding](findings/naics-evaluation-data-stage-11-findings.md) · [Stage 11 replay and acceptance finding](findings/stage-11-cps-job-change-flows.md)

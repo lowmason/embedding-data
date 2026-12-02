@@ -81,7 +81,7 @@ go-ahead.
 - **Paths.** Raw subawards: `data/raw/usaspending/subcontracts/<snapshot>/FY<YYYY>/<file name>`.
   Raw extract: `data/raw/sam/entity-extract/public-monthly-v2/<YYYY-MM>/<file name>`.
   Bundles: `data/derived/usaspending/vendor-links/<RUN_ID>/`. Findings:
-  `specs/naics-evaluation-data-stage-14-findings.md`.
+  `specs/findings/naics-evaluation-data-stage-14-findings.md`.
 - **Runs.** Run IDs match `[A-Za-z0-9][A-Za-z0-9_-]*`. An existing final or
   `<RUN_ID>.part` fails. A later run never reuses, overwrites or deletes it.
 - **Offline.** `import-subawards`, `import-sam-extract`, `build`, `verify` and
@@ -354,7 +354,7 @@ go-ahead.
 | `tests/vendor_link_fixtures.py` | 2–14 | Live-key guard, codes seeding, synthetic ZIPs, V12 chain |
 | `tests/test_usaspending_raw.py`, `test_sam_access.py`, `test_sam_raw.py`, `test_vendor_link_*.py`, `test_usaspending_vendor_links_cli.py`, `test_preflight_usaspending_sam.py`, `test_reconcile_usaspending_vendor_links.py` | 2–14 | Tests |
 | `README.md` | 12 | Command contract section |
-| `specs/naics-evaluation-data-stage-14-findings.md` | 1, 9, 16 | Document checks, preflight, run and handoff |
+| `specs/findings/naics-evaluation-data-stage-14-findings.md` | 1, 9, 16 | Document checks, preflight, run and handoff |
 | `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md` | 16 | Source spec amendment |
 | `specs/usaspending-vendor-links.md` | 16 | Rollout amendment, then retired |
 | `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`, `specs/history.md` | 16 | Completion records |
@@ -364,7 +364,7 @@ go-ahead.
 ### Task 1: Document checks (controller, owner-gated)
 
 **Files:**
-- Create: `specs/naics-evaluation-data-stage-14-findings.md` (Document checks section)
+- Create: `specs/findings/naics-evaluation-data-stage-14-findings.md` (Document checks section)
 
 No code and no data file in this task. Make one new empty scratch directory outside the
 repository and the data root, with `mktemp -d /private/tmp/stage14-docs.XXXXXX`. Read
@@ -1382,7 +1382,7 @@ Message: `feat: add the USAspending and SAM.gov preflight checks`.
 
 **Files:**
 - Create: `src/embedding_data/usaspending_subaward_headers.json`
-- Modify: `specs/naics-evaluation-data-stage-14-findings.md` (Preflight section)
+- Modify: `specs/findings/naics-evaluation-data-stage-14-findings.md` (Preflight section)
 - Test: `tests/test_vendor_link_layouts.py` (one test added)
 
 - [x] **Step 1: Preservation baseline**
@@ -2002,7 +2002,7 @@ Run it in the background. Expected: exit 0, with every comparison true.
 4. Each bundle below passes `target_io.verify_inventory(directory, outputs, set(outputs))`
    against its own `outputs.json`, and that file's SHA-256 equals the pin. The Stage 6 pins
    are from `specs/findings/stage-6-ita-area-mix-build.md:26-33`. Add any Stage 5 TRI
-   bundle that `specs/naics-evaluation-data-stage-5-findings.md` names by then, with its
+   bundle that `specs/findings/naics-evaluation-data-stage-5-findings.md` names by then, with its
    pin.
 
 | Bundle | Detached pin |
@@ -2024,7 +2024,7 @@ staging needs its own go-ahead.
 ### Task 16: Findings, amendments and completion (controller)
 
 **Files:**
-- Modify: `specs/naics-evaluation-data-stage-14-findings.md`
+- Modify: `specs/findings/naics-evaluation-data-stage-14-findings.md`
 - Modify: `specs/embedding-evaluation-data-spec.md`, `CLAUDE.md`
 - Modify: `specs/usaspending-vendor-links.md` (Rollout bullet)
 - Modify at completion: `specs/naics-evaluation-data-roadmap.md`, `specs/deferred_items.md`,

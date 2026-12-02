@@ -51,7 +51,7 @@ The spec's four owner decisions and every "Claude's call" are in its "Owner deci
 | Path | Role | Task |
 |---|---|---|
 | `specs/plans/completed/10-acs-targets.md` | Plan 10, copied unchanged under a new status line | 1 |
-| `specs/naics-evaluation-data-stage-9-findings.md` | New findings: cause, follow-up, lost evidence, run, limits | 2, 9 |
+| `specs/findings/naics-evaluation-data-stage-9-findings.md` | New findings: cause, follow-up, lost evidence, run, limits | 2, 9 |
 | `scripts/stage9_guard.py` | Supervisor, child and post-checks (standard library only) | 3, 4, 5 |
 | `tests/test_stage9_guard.py` | Unit tests and the slow dry run | 3–6 |
 | `tests/stage9_guard_children.py` | Stand-in child processes for stop tests | 4, 5 |
@@ -118,7 +118,7 @@ git commit -m "docs(specs): record plan 10 as shipped by the Codex merge"
 ### Task 2: Findings file, cause first
 
 **Files:**
-- Create: `specs/naics-evaluation-data-stage-9-findings.md`
+- Create: `specs/findings/naics-evaluation-data-stage-9-findings.md`
 
 **Interfaces:**
 - Consumes (read only): `specs/findings/stage-9-acs-targets.md`; in the Codex worktree, `.sdd/9-acs-targets/progress.md`, `.sdd/10-acs-targets/progress.md`, `first-launch-proposal.md`, `disk-design-proposal.md`, and `probe*-result.md`, `probe*-launch-authorization.md`, `probe-report.md` in `.sdd/10-acs-targets/`.
@@ -136,7 +136,7 @@ git commit -m "docs(specs): record plan 10 as shipped by the Codex merge"
 - [x] **Step 3: Commit** (docs-only).
 
 ```bash
-git add specs/naics-evaluation-data-stage-9-findings.md
+git add specs/findings/naics-evaluation-data-stage-9-findings.md
 git commit -m "docs(findings): write the cause of the three failed Stage 9 builds"
 ```
 
@@ -498,7 +498,7 @@ git diff --stat origin/main HEAD -- pyproject.toml uv.lock
 
 Expected: every pytest test passes (the `network` canary deselected), every Behave scenario passes, Ruff prints nothing, the lock check passes, the diff is empty. Record `RUN_COMMIT=$(git rev-parse HEAD)` and the pytest totals.
 
-- [x] **Step 2: Confirm the cause section is in git** (Verification 4): `git log -1 --format='%H %cI' -- specs/naics-evaluation-data-stage-9-findings.md` names a commit that is an ancestor of `RUN_COMMIT`.
+- [x] **Step 2: Confirm the cause section is in git** (Verification 4): `git log -1 --format='%H %cI' -- specs/findings/naics-evaluation-data-stage-9-findings.md` names a commit that is an ancestor of `RUN_COMMIT`.
 
 - [x] **Step 3: Create the run worktree.**
 
@@ -568,7 +568,7 @@ nohup caffeinate -i -s .venv/bin/python scripts/stage9_guard.py verify "$RUN_ID"
 ### Task 9: Light checks and the record
 
 **Files:**
-- Modify: `specs/naics-evaluation-data-stage-9-findings.md`, `CLAUDE.md`, `README.md`
+- Modify: `specs/findings/naics-evaluation-data-stage-9-findings.md`, `CLAUDE.md`, `README.md`
 - Move: `specs/plans/9-acs-targets.md` → `specs/plans/completed/9-acs-targets.md`
 
 This task runs on success and on failure (spec section 3, last paragraph).
@@ -593,7 +593,7 @@ Expected: `prefix_equal: true`, `names_written_path: false`, `preserved_equal: t
 - [x] **Step 5: Commit** (`pgrep` check first, after the guarded runs have exited).
 
 ```bash
-git add specs/naics-evaluation-data-stage-9-findings.md CLAUDE.md README.md specs/plans/
+git add specs/findings/naics-evaluation-data-stage-9-findings.md CLAUDE.md README.md specs/plans/
 git commit -m "docs(stage9): record the first guarded ACS target build"
 ```
 
@@ -613,6 +613,6 @@ Run the Plan Completion Protocol first (tick the steps, deferred items, the road
 
 ## Handoff to later stages
 
-- **O20 (ACS protocol section, design sessions).** Consumes the bundle `derived/acs/targets/stage9_acs_targets_20261126_r5/` (11 files, 9,216,276,423 bytes), detached pin `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, built from the Stage 8 run `stage8_acs_mapping_20261018_r7` at commit `b42a8de`. `verify` returned `verified`. Every target keeps `size_gate_pending`. `report.json` holds the 50 products and their row counts, which the findings file copies. The spec of the stage differs from the roadmap's Produces only in that it adds the guard `scripts/stage9_guard.py`. See `specs/naics-evaluation-data-stage-9-findings.md`.
+- **O20 (ACS protocol section, design sessions).** Consumes the bundle `derived/acs/targets/stage9_acs_targets_20261126_r5/` (11 files, 9,216,276,423 bytes), detached pin `674b8ab76a231d3c7751a7828df7554be5d3d62368b0b9e4ad37486db9484c26`, built from the Stage 8 run `stage8_acs_mapping_20261018_r7` at commit `b42a8de`. `verify` returned `verified`. Every target keeps `size_gate_pending`. `report.json` holds the 50 products and their row counts, which the findings file copies. The spec of the stage differs from the roadmap's Produces only in that it adds the guard `scripts/stage9_guard.py`. See `specs/findings/naics-evaluation-data-stage-9-findings.md`.
 - **O27 (ACS targets hardening, Track F).** The first build has no replay, no `compare-runs`, no independent reconciliation and no freeze and preservation gate. A replay is a second full build of 23.3 h with a peak footprint of 21.15 GiB against the 24 GiB limit, so the margin is small. Any change to a file in `acs_target_inputs.SOFTWARE_FILES` makes `verify` refuse r5 and needs a fresh run ID. The guard's preserved inventory covers r1 to r3 and the manifest only, and not the r4 paths. Deferred items: section `24-acs-targets-first-build — 2026-11-28`.
 - **Old Stages 12 and 13 (worker profiles, full build, size gate, comparators; parked).** Consume the same bundle. The guard `scripts/stage9_guard.py` is the way to run any further full-data ACS target build, with the 24 GiB footprint limit and the disk floors.
