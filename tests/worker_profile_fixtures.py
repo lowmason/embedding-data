@@ -18,6 +18,7 @@ from embedding_data import (
     acs_mapping_contract,
     acs_target_contract,
     cps_flow_units,
+    ipums_acceptance,
     ipums_conversion,
     ipums_ddi,
     ipums_verification_run,
@@ -107,10 +108,17 @@ def _delivery(root, profile, delivery_id, cases=None):
     parquet.parent.mkdir(parents=True)
     if cases is None:
         years = [int(sample[2:6] if collection == 'usa' else sample[3:7]) for sample in samples]
-        fields = ['YEAR']
-        xml.write_text('<codeBook><dataDscr><var name="YEAR"/></dataDscr></codeBook>')
-        csv_gz.write_bytes(gzip.compress(('YEAR\n' + ''.join(f'{y}\n' for y in years)).encode()))
-        pl.DataFrame({'YEAR': years}).write_parquet(parquet)
+        columns = {'YEAR': years}
+        if collection == 'usa':
+            columns['SAMPLE'] = [year * 100 + 1 for year in years]
+        else:
+            columns['MONTH'] = [int(sample[8:10]) for sample in samples]
+        fields = list(columns)
+        xml.write_text('<codeBook><dataDscr>' + ''.join(f'<var name="{name}"/>' for name in fields)
+                       + '</dataDscr></codeBook>')
+        frame = pl.DataFrame(columns)
+        csv_gz.write_bytes(gzip.compress(frame.write_csv().encode()))
+        frame.write_parquet(parquet)
     else:
         fields = _aligned_delivery(profile, cases, xml, csv_gz, parquet)
     # Keep original insertion order, as in the submitted definition.
@@ -160,7 +168,24 @@ def _receipt_identity(raw_root, registry, name):
             'receipt': json.loads(json.dumps(asdict(entry)))}
 
 
-def seed_profiles(tmp_path, *, source_cases=None):
+def _stage7_sample_counts(root, profile, delivery, cases):
+    source, product = profile.split('/')
+    keys = {'extract_key': profile, 'source': source, 'set_name': product}
+    samples = SAMPLES[profile]
+    if source == 'acs':
+        mapping = {s[2:6] + '01': s for s in samples}
+        catalog = {s: s[2:6] + ' ACS' for s in samples}
+    else:
+        mapping = {s[3:7] + '-' + s[8:10]: s for s in samples}
+        catalog = {}
+    frame = pl.scan_parquet(root / delivery['parquet'])
+    dimensions = ipums_acceptance._dimensions(frame, frame.collect_schema())
+    counts = ipums_acceptance._sample_counts(dimensions, keys, source, mapping, catalog)
+    table = counts.with_columns(delivery_id=pl.lit(delivery['delivery_id']))
+    return cases['sample_counts'](table) if 'sample_counts' in cases else table
+
+
+def seed_profiles(tmp_path, *, source_cases=None, sample_count_table=None):
     root = tmp_path / 'data'
     dirs = {k: root / 'derived' / sub / (k + '_fixture') for k, sub in ROOTS.items()}
     naics, soc, paths = tree_frames()
@@ -189,7 +214,12 @@ def seed_profiles(tmp_path, *, source_cases=None):
              'deliveries': deliveries,
              'references': {'reference_id': r7['reference_id'], 'receipt_citation': r7['receipt'],
                             'receipt': {'reference_id': r7['reference_id']}}}
-    pins['ipums'] = _run(dirs['ipums'], ipums, {'conversion_parity': parity})
+    counts = pl.concat([_stage7_sample_counts(root, p, d, (source_cases or {}).get(p, {}))
+                        for p, d in deliveries.items()])
+    if sample_count_table is not None:
+        counts = sample_count_table(counts)
+    pins['ipums'] = _run(dirs['ipums'], ipums, {'conversion_parity': parity,
+                                               'sample_counts': counts})
     request = {'ipums_references_receipt_sha256': r7['receipt_sha256']}
     provenance = {}
     for k in ('codes', 'geography', 'ipums'):
@@ -599,6 +629,7 @@ def source_metadata(profile):
             'Data quality flag for DEGFIELD and DEGFIELD2.',
         ],
         'INCWAGE': [
+            'CodesINCWAGE is a 7-digit numeric code reporting each respondent',
             '999999 = N/A\n999998 = Missing',
             'ACS (2003-onward) top code: 99.5th percentile in state',
         ],

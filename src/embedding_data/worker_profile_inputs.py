@@ -23,6 +23,7 @@ from embedding_data import (
 )
 from embedding_data.acs_wage_inputs import read_json
 from embedding_data.cps_flow_inputs import PIN, RUN_ID
+from embedding_data.ipums_acceptance import SAMPLE_SCHEMA
 from embedding_data.ipums_verification_run import PARITY_SCHEMA
 
 ROOTS = {
@@ -67,7 +68,8 @@ SCHEMAS = {
     'codes': {'naics_nodes': cps_flow_inputs.NODE_SCHEMA, 'soc_nodes': cps_flow_inputs.NODE_SCHEMA,
               'code_paths': cps_flow_inputs.PATH_SCHEMA},
     'geography': {'geography_nodes': cps_flow_inputs.NODE_SCHEMA},
-    'ipums': {'conversion_parity': PARITY_SCHEMA},
+    'ipums': {'conversion_parity': PARITY_SCHEMA,
+              'sample_counts': {**SAMPLE_SCHEMA, 'delivery_id': pl.String}},
     'mapping': {'acs_code_lookup': acs_mapping_contract.CODE_SCHEMA},
     'acs_staffing': {'targets_observed': target_contract.TARGET_SCHEMA,
                      'target_support': acs_target_contract.SUPPORT_SCHEMA,

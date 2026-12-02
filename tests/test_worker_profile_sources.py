@@ -308,3 +308,70 @@ def test_flag_lookup_rejects_undocumented_spelling(tmp_path):
         with pytest.raises(ValueError, match='flag'):
             flag_status(rules, 'QPAIDHOU', code)
     assert flag_status(rules, 'QPAIDHOU', '00') == 'nonallocation'
+
+
+@pytest.mark.parametrize('change', ['swapped_ids', 'different_count', 'missing', 'duplicate',
+                                    'raw_dimension', 'wrong_delivery', 'wrong_source'])
+def test_reconciles_measured_stage7_samples(tmp_path, change):
+    def alter(table):
+        if change == 'swapped_ids':
+            ids = SAMPLES['cps/monthly'][:2]
+            return table.with_columns(pl.col('sample_id').replace(ids, ids[::-1]))
+        if change == 'different_count':
+            return table.with_columns(rows=pl.col('rows').reverse())
+        if change == 'missing':
+            return table.slice(1)
+        if change == 'duplicate':
+            return pl.concat([table, table.head(1)])
+        field, value = {'raw_dimension': ('multyear', 2025), 'wrong_source': ('source', 'acs'),
+                        'wrong_delivery': ('delivery_id', 'cps_2')}[change]
+        return table.with_columns(pl.lit(value, dtype=table.schema[field]).alias(field))
+
+    selected = select_source(tmp_path, 'cps/monthly', sample_counts=alter)
+    with pytest.raises(ValueError, match='sample count'):
+        with aligned_source(selected, 'cps/monthly', tmp_path / 'scratch'):
+            pytest.fail('accepted contradictory Stage 7 sample counts')
+
+
+@pytest.mark.parametrize('damage', ['bytes', 'schema'])
+def test_selected_sample_count_inventory_and_schema(tmp_path, damage):
+    def alter(table):
+        return table.select(reversed(table.columns)) if damage == 'schema' else table
+
+    fixture = seed_profiles(tmp_path, source_cases={}, sample_count_table=alter)
+    if damage == 'bytes':
+        file = fixture.dirs['ipums'] / 'sample_counts.parquet'
+        pl.read_parquet(file).with_columns(rows=pl.col('rows') + 1).write_parquet(file)
+    with pytest.raises(ValueError, match='input_member'):
+        select_inputs(fixture.root, 'acs', fixture.acs)
+
+
+@pytest.mark.parametrize('bad', [-1, 10_000_000])
+def test_raw_acs_wage_must_fit_seven_digits_before_yield(tmp_path, bad):
+    def alter(rows):
+        rows[0]['INCWAGE'] = bad
+
+    selected = select_source(tmp_path, 'acs/core', rows=alter)
+    with pytest.raises(ValueError, match='raw wage'):
+        with aligned_source(selected, 'acs/core', tmp_path / 'scratch'):
+            pytest.fail('yielded an out-of-range ACS raw wage')
+
+
+def test_wage_encoding_binds_documentation_and_preserves_boundaries(tmp_path):
+    def alter(rows):
+        rows.extend(dict(rows[0], INCWAGE=value) for value in (0, 999998, 999999, 9_999_999))
+
+    selected = select_source(tmp_path, 'acs/core', rows=alter)
+    ddi = selected.deliveries['acs/core'].ddi
+    rules = feature_rules('acs/core', ddi)
+    field = 'INCWAGE_CPIU_2010'
+    assert rules['fields'][field]['applicability_range'] == [0, 9_999_999]
+    with aligned_source(selected, 'acs/core', tmp_path / 'scratch') as frame:
+        values = frame.select('INCWAGE').tail(4).collect().to_series().to_list()
+        assert [value_status(rules, field, v) for v in values] == [
+            'valid', 'unavailable', 'not_applicable', 'valid']
+    modified = deepcopy(ddi)
+    wage = next(v for v in modified['variables'] if v['name'] == 'INCWAGE')
+    wage['instructions'] = [text.replace('7-digit', '8-digit') for text in wage['instructions']]
+    with pytest.raises(ValueError, match='DDI instructions'):
+        feature_rules('acs/core', modified)

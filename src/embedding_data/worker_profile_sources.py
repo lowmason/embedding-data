@@ -10,6 +10,7 @@ from embedding_data import (
     acs_code_mapping,
     acs_target_weights,
     cps_flow_weights,
+    ipums_acceptance,
     ipums_conversion,
     ipums_ddi,
     ipums_parity,
@@ -83,8 +84,15 @@ def _check_values(frame, rules):
     if rules['delivery'] == 'acs/core':
         if not schema['INCWAGE'].is_integer():
             raise ValueError('malformed raw wage')
+        raw = pl.col('INCWAGE')
+        limits = rules['fields']['INCWAGE_CPIU_2010']['applicability_range']
         wage = pl.col('INCWAGE_CPIU_2010')
-        if frame.select((wage.is_not_null() & ~wage.is_finite()).any()).collect().item():
+        raw_bad, adjusted_bad = frame.select(
+            (raw.is_not_null() & ~raw.is_between(*limits)).any(),
+            (wage.is_not_null() & ~wage.is_finite()).any()).collect(engine='streaming').row(0)
+        if raw_bad:
+            raise ValueError('raw wage outside documented seven-digit range')
+        if adjusted_bad:
             raise ValueError('malformed adjusted wage')
 
 
@@ -104,7 +112,7 @@ def _pay_cents(csv_path):
     return _positioned(raw.select(cents))
 
 
-def _identify_periods(frame, source: Delivery):
+def _identify_periods(frame, source: Delivery, sample_counts: Path):
     year = pl.col('YEAR').cast(pl.String)
     if source.profile == 'acs/core':
         mapping = acs_code_mapping.source_sample_mapping(source)
@@ -123,10 +131,31 @@ def _identify_periods(frame, source: Delivery):
     frame = frame.with_columns(source=pl.lit(source.profile),
                                source_delivery_id=pl.lit(source.delivery_id),
                                period=period, sample_id=sample)
-    observed = frame.select(pl.col('sample_id').unique()).collect(engine='streaming').to_series()
+    _check_sample_counts(frame, source, sample_counts)
+    return frame
+
+
+def _check_sample_counts(frame, source, sample_counts):
+    # Stage 7 counts each complete dimension tuple. A set of sample IDs alone loses its
+    # period association and can conceal a transfer of records between two valid samples.
+    survey, product = source.profile.split('/')
+    dims = list(ipums_acceptance.DIMENSIONS)
+    dimensions = ipums_acceptance._dimensions(frame, frame.collect_schema())
+    counts = dimensions.group_by(*dims, 'sample_id').agg(pl.len().cast(pl.UInt64).alias('rows'))
+    labels = (pl.format('{} ACS', 'year') if survey == 'acs' else pl.lit(None, dtype=pl.String))
+    actual = counts.with_columns(
+        extract_key=pl.lit(source.profile), source=pl.lit(survey), set_name=pl.lit(product),
+        delivery_id=pl.lit(source.delivery_id), sample_label=labels,
+    ).select(*ipums_acceptance.SAMPLE_SCHEMA, 'delivery_id').sort(dims).collect(engine='streaming')
+    observed = actual['sample_id']
     if set(observed) != set(source.samples):
         raise ValueError('observed periods differ from selected sample evidence')
-    return frame
+    identity = ((pl.col('extract_key') == source.profile)
+                | (pl.col('delivery_id') == source.delivery_id)
+                | ((pl.col('source') == survey) & (pl.col('set_name') == product)))
+    expected = pl.scan_parquet(sample_counts).filter(identity).sort(dims).collect()
+    if not actual.equals(expected):
+        raise ValueError('observed sample counts differ from Stage 7 measurements')
 
 
 @contextmanager
@@ -153,7 +182,7 @@ def aligned_source(selected: SelectedInputs, delivery: str,
                 cps_flow_weights._check_alignment(source, numeric, diagnostics)
                 base = _positioned(original)
             _check_values(base, rules)
-            base = _identify_periods(base, source)
+            base = _identify_periods(base, source, selected.members['sample_counts'])
             # Joins use unique verified positions, including persons with identical visible data.
             exact = numeric.select('source_row', *WEIGHTS[delivery])
             if delivery == 'cps/monthly':

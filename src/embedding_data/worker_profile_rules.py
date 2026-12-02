@@ -132,7 +132,8 @@ SENTINELS = {
 # Positive documentary statements. Monetary sentinels in the response registry use cents.
 NOTES = {
     'QDEGFIELD': ('Data quality flag for DEGFIELD and DEGFIELD2.',),
-    'INCWAGE': ('999999 = N/A\n999998 = Missing',
+    'INCWAGE': ('CodesINCWAGE is a 7-digit numeric code reporting',
+                '999999 = N/A\n999998 = Missing',
                 'ACS (2003-onward) top code: 99.5th percentile in state'),
     'EARNWEEK2': ('Codes999999.99 = N.I.U.', 'before deductions, rounded to preserve privacy.',
                   'The maximum value of EARNWEEK2 is calculated each month using the weighted '
@@ -237,6 +238,8 @@ def feature_rules(delivery: str, ddi: dict) -> dict:
                         'applicability': applies, 'flags': list(required), 'units': unit,
                         'sentinels': {str(k): v for k, v in
                                       SENTINELS[delivery].get(name, {}).items()}}
+    if delivery == 'acs/core':
+        fields['INCWAGE_CPIU_2010']['applicability_range'] = [0, 9_999_999]
     registry = {'version': VERSION, 'delivery': delivery, 'fields': fields, 'flags': flags,
                 'evidence': evidence, 'unavailable_features': (
                     ['DEGFIELD', 'DEGFIELD2', 'WKSWORK2'] if delivery == 'cps/monthly' else [])}
@@ -275,6 +278,10 @@ def value_status(rules: dict, field: str, value: int | None) -> str:
     if value is None:
         return 'unavailable'
     item = rules['fields'][field]
+    if 'applicability_range' in item:
+        lower, upper = item['applicability_range']
+        if not lower <= value <= upper:
+            return 'unavailable'
     if str(value) in item['sentinels']:
         return item['sentinels'][str(value)]
     if field == 'UHRSWORK1':
