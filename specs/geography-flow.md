@@ -84,6 +84,47 @@ code. The calibration
 evidence must establish independence from the judge, including overlapping
 evidence used for descriptive checks. [O20 read conditions][o20-read]
 
+### Public sources for the prediction package
+
+On 2026-12-01 the owner approved carrying the **2024 BLS QCEW annual-average
+covered payroll jobs at identified worksites** forward as the destination-size
+measure for both predictors. Use the all-industry, all-ownership county total
+(`industry_code=10`, `own_code=0`, `agglvl_code=70`, `size_code=0`,
+`qtr=A`). Sum `annual_avg_emplvl` by the IPUMS 2022 county composition of
+each 2020 workplace PUMA. Count the combined Maui and Kalawao reporting area
+once. A worker with two covered jobs can count twice. The measure can
+include jobs held by people working from home. [BLS employment definition][bls-jobs] ·
+[Public source files and SHA-256 pins][public-jobs-pins]
+
+All 1,004 workplace PUMAs in the 50 states and DC have a positive sum with
+every component disclosed. The 3,143 reporting areas account for 149,493,074
+annual-average jobs. Another 5,497,365 jobs (3.55% of the published U.S.
+total) have an unknown county and stay unassigned. These counts establish
+availability of the jobs measure. Compatibility of the destination registry
+with the judging population still requires the review under
+[Original denominator](#original-denominator).
+
+The owner retained archived **2015 LODES primary-job flows** as a calibration
+candidate. The Connecticut `JT01` main and auxiliary files carry the creation
+date 2019-08-26, before the judging interviews. LODES links residences to
+employer worksites and can include people working from home. A calibration
+proposal still needs to identify the files, years, eligible destinations,
+geographic losses and how the job population compares with non-home
+commuters. Specify the jobs vintage used in fitting separately, since the
+2024 QCEW measure postdates these flows. Calibration and admission await
+review of the concrete package. [Census archive checksums][ct-historical-od] ·
+[Census LODES definitions][lodes-faq]
+
+A public mapping check used both 2015 Connecticut files. For a block
+to resolve, every listed 2010–2020 intersection had to agree on the
+2020 PUMA for its role. Of 1,403,144 within-state primary jobs, 1,401,946
+resolved at both ends. Of 119,894 jobs with a Connecticut workplace and an
+out-of-state residence, 119,525 resolved at both ends. The 1,567 unresolved
+jobs all had ambiguous residence PUMAs. All five Connecticut workplace
+PUMAs were represented. Other states' workplaces fall outside this check,
+so it leaves national destination coverage open.
+[Census block relationships][block-relations] · [IPUMS workplace definitions][place-work]
+
 ### Original denominator
 
 For each origin, define a common complete eligible destination frame
@@ -259,7 +300,7 @@ admission wait for review of a concrete package.
 
 | Evidence pending owner approval | Home in this spec |
 | --- | --- |
-| Specific native artifact, endpoint map, frozen directed predictor, distance and jobs inputs, and independently authorized calibration data and fitted parameters. | [Artifact, endpoint map and prediction](#artifact-endpoint-map-and-prediction) |
+| Specific native artifact, endpoint map, frozen directed predictor, distance inputs, frozen jobs input implementing the selected QCEW measure, and independently authorized calibration data and fitted parameters. | [Artifact, endpoint map and prediction](#artifact-endpoint-map-and-prediction) |
 | Exact eligible workplace-PUMA registry and evidence that both predictors cover the original denominator domain. | [Original denominator](#original-denominator) |
 | Exact r5 member list in the approved upstream commuting entry. Once admitted, use those authenticated members to measure coverage against the approved minima before scoring. | [Authenticated evidence and coverage](#authenticated-evidence-and-coverage) |
 
@@ -292,3 +333,9 @@ approved aggregate judging results with their coverage and limitations.
 [stage28-floor]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/naics-evaluation-data-stage-28-findings.md#55-coverage-at-a-floor-of-32
 [r8]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage
 [am4]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/evaluation-protocol.md#section-4-2023-ita-area-mix
+[bls-jobs]: https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/2024/home.htm
+[public-jobs-pins]: findings/workplace-area-mix-industry-qualification.md#public-county-qcew-feasibility
+[ct-historical-od]: https://lehd.ces.census.gov/data/lodes/LODES7/ct/lodes_ct.sha256sum
+[lodes-faq]: https://lehd.ces.census.gov/applications/help/onthemap/faqs.html
+[block-relations]: https://www2.census.gov/geo/docs/maps-data/data/rel2020/t10t20/
+[place-work]: https://usa.ipums.org/usa/volii/20pwpuma.shtml
