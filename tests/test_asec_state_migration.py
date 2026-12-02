@@ -47,7 +47,7 @@ def delivery_rows(rows):
         rows.append(row)
 
     add(1, 9, 6, AGE=1, reps={1: 2})
-    add(1, 51, 4, reason=7, reps={1: 8})
+    add(1, 51, 4, reason=7, reps={1: 8}, EMPSTAT=10, OCC=10)
     add(9, 1, 3, year=2026)
     add(1, 9, 9, year=2026, reason=8)
     # Last replicate has a negative origin mass. Another origin sums to zero.
@@ -380,3 +380,66 @@ def test_no_eligible_movers(tmp_path):
                 assert partition['movement:1']['n_unweighted'] == (2 if y == 2025 else 1)
                 assert partition['selected']['n_unweighted'] == 0
                 assert not diagnostic(tables, year=y, policy=p, base=u, kind='applicable_evidence')
+
+
+def test_mixed_employment_full_flow(product):
+    selected, tables = product
+    rows = pl.read_parquet(selected.deliveries[PROFILE].parquet).filter(YEAR=2025, MIGSTA1=1)
+    assert rows.select('AGE', 'EMPSTAT', 'OCC').sort('AGE').rows() == [
+        (1, 32, '0000'), (35, 10, '0010')]
+    for policy in POLICIES:
+        totals = tables['targets'].filter(sample_set='asec-2025', universe=f'{ALL}:{policy}',
+                                          unit_a=node(1), measure='annual_total')
+        assert (totals['n_unweighted'].sum(), totals['value'].sum()) == (2, 10)
+        assert dict(totals.select('unit_b', 'value').rows()) == {node(9): 6, node(51): 4}
+        pool = cell(tables, 'support', 1, 51, policy=policy, component='pool')
+        support = pool.row(0, named=True)
+        assert (support['denominator_n_unweighted'],
+                Decimal(support['denominator_weight_sum_exact'])) == (2, 10)
+
+
+def test_policy_specific_origin_denominators(product):
+    _, tables = product
+    for base, strict, sensitivity in [(ALL, 285, 438), (JOB, 190, 379)]:
+        for policy, expected in [('strict', strict), ('sensitivity', sensitivity)]:
+            pair = dict(base=base, policy=policy)
+            actual = cell(tables, 'targets', 4, 11, **pair)['value'].item()
+            support = cell(tables, 'support', 4, 11, **pair, component='pool').row(0, named=True)
+            assert (Decimal(support['cell_weight_sum_exact']),
+                    Decimal(support['denominator_weight_sum_exact']), actual) == (
+                        expected, expected, 1.0)
+
+
+def test_signed_ratio_above_one(product):
+    _, tables = product
+    for base in (ALL, JOB):
+        for policy in POLICIES:
+            pair = dict(base=base, policy=policy)
+            r = cell(tables, 'replicates', 11, 6, **pair, replicate=160).row(0, named=True)
+            assert (Decimal(r['numerator_sum_exact']), Decimal(r['denominator_sum_exact']),
+                    r['estimate'], r['status']) == (-3, -2, 1.5, 'defined')
+            target = cell(tables, 'targets', 11, 6, **pair).row(0, named=True)
+            assert (target['value'], target['se_method']) == (0.35, 'replicate')
+            assert target['se'] == pytest.approx(sqrt(4 / 160 * (1.5 - 0.35)**2))
+
+
+def test_defined_zero_numerator(tmp_path):
+    def with_zero_replicate(rows):
+        # The two 2025 records leave the same origin for different destinations.
+        for row, destination, weight in zip(rows, [6, 11, 6], [3, 2, 1], strict=True):
+            row.update(STATEFIP=destination, ASECWT=weight)
+            row.update({f'REPWTP{i}': weight for i in range(1, 161)})
+        rows[0]['REPWTP158'] = 0
+
+    selected = selected_fixture(tmp_path, state_frame(), rows=with_zero_replicate)
+    paths = migration.write_migration(selected, tmp_path / 'scratch')
+    tables = {k: pl.read_parquet(path) for k, path in paths.items()}
+    for base in (ALL, JOB):
+        for policy in POLICIES:
+            pair = dict(base=base, policy=policy)
+            r = cell(tables, 'replicates', 23, 6, **pair, replicate=158).row(0, named=True)
+            assert (Decimal(r['numerator_sum_exact']), Decimal(r['denominator_sum_exact']),
+                    r['estimate'], r['status'], r['reason']) == (0, 2, 0.0, 'defined', None)
+            target = cell(tables, 'targets', 23, 6, **pair).row(0, named=True)
+            assert (target['value'], target['se_method']) == (0.6, 'replicate')
+            assert target['se'] == pytest.approx(sqrt(4 / 160 * (0 - 0.6)**2))
