@@ -33,7 +33,8 @@ def _acs_units():
     rows = []
     for key, system, members in [
             ('ind', 'naics', ['311811', '333242']), ('amb', 'naics', ['211120', '333415']),
-            ('a', 'soc', ['13-2051']), ('a2', 'soc', ['13-2052', '13-2054']),
+            ('mining', 'naics', ['211120']), ('a', 'soc', ['13-2051']),
+            ('a2', 'soc', ['13-2052', '13-2054']),
             ('b', 'soc', ['25-1011']), ('x', 'soc', ['25-1011', '51-4041']),
             ('special', 'soc', [])]:
         ty, unit = observed_unit(system, key)
@@ -61,7 +62,7 @@ def _acs_products(fixture, extra=None):
                    ('ind', 'b', '2', {37: '6', 80: '1'})]
         if policy == 'sensitivity':
             records += [('ind', 'x', '0.2', {}), ('amb', 'b', '0.1', {}),
-                        ('ind', 'special', '0.7', {})]
+                        ('ind', 'special', '0.7', {}), ('amb', 'x', '0.6', {})]
         if extra:
             records = extra(records)
         members = estimation_rows([dict(year=2023, a=i, b=o, **weights(w, rep))
@@ -96,8 +97,8 @@ def _acs_products(fixture, extra=None):
 def _pair_file(path):
     rows = []
     for policy in POLICIES:
-        cells = [('1370', '0010', '8', {37: '12', 80: '0'}),
-                 ('1370', '0020', '12', {37: '18', 80: '0'}),
+        cells = [('1370', '0010', '8', {37: '16', 80: '0'}),
+                 ('1370', '0020', '12', {37: '24', 80: '0'}),
                  ('1380', '7000', '20', {37: '10', 80: '0'})]
         if policy == 'sensitivity':
             cells += [('1370', '9840', '0.2', {}), ('9890', '7000', '0.1', {})]
@@ -167,17 +168,17 @@ def test_one_sided_destinations_keep_their_mass(result):
         cps = evidence.filter(source='cps', replicate=37).row(0, named=True)
         assert acs['estimate'] == .25
         cps_mass = D(cps['numerator_sum_exact']), D(cps['denominator_sum_exact'])
-        assert (*cps_mass, cps['estimate']) == (30, 40, .75)
+        assert (*cps_mass, cps['estimate']) == (40, 50, .8)
         assert a['acs_share_se'] == pytest.approx(math.sqrt((.5**2 + 1.25**2) / 20))
         assert a['cps_share_se'] is None
-        assert a['cps_total_se'] == pytest.approx(statistics.stdev([1] * 198 + [1.5, 0]))
+        assert a['cps_total_se'] == pytest.approx(statistics.stdev([1] * 198 + [2, 0]))
         assert a['acs_total_se'] == pytest.approx(math.sqrt((2**2 + 4**2) / 20))
 
 
 def test_losses_conserve_mass_and_positions(result):
     diagnostics = result['diagnostics']
     for source, pre, n, retained, retained_n, ind_loss, reasons in [
-        ('acs', '9', 6, '8', 3, '0.1', {'occupation_cross_group': '0.2',
+        ('acs', '9.6', 7, '8', 3, '0.7', {'occupation_cross_group': '0.2',
                                           'occupation_documented_special': '0.7'}),
         ('cps', '40.3', 10, '40', 6, '0.1', {'occupation_special_military': '0.2'})]:
         frame = diagnostics.filter(source=source, policy='sensitivity')
@@ -189,6 +190,22 @@ def test_losses_conserve_mass_and_positions(result):
                 D(mass), count)
         missing = frame.filter(unit_a='unassignable_industry', reason='excluded')
         assert D(missing['weight_sum_exact'].item()) == D(ind_loss)
+        if source == 'acs':
+            losses = frame.filter(partition_kind='rollup_loss')
+            # The 0.6 cross-sector, cross-major pair and 0.1 industry-only loss each
+            # contribute one position to industry loss. Only the separate 0.2 pair
+            # contributes to the cross-major occupation loss.
+            sector_loss = losses.filter(unit_a='unassignable_industry').row(0, named=True)
+            assert losses.filter(unit_a='unassignable_industry').height == 1
+            assert (sector_loss['reason'], sector_loss['n_unweighted'],
+                    D(sector_loss['weight_sum_exact'])) == ('industry_cross_group', 2, D('0.7'))
+            disjoint = {r['reason']: (r['n_unweighted'], D(r['weight_sum_exact']))
+                        for r in losses.filter(unit_a='all').to_dicts()}
+            assert disjoint == {'industry_cross_group': (2, D('0.7')),
+                                'occupation_cross_group': (1, D('0.2')),
+                                'occupation_documented_special': (1, D('0.7'))}
+            assert sum(x[0] for x in disjoint.values()) == n - retained_n
+            assert sum(x[1] for x in disjoint.values()) == D(pre) - D(retained)
         for reason, mass in reasons.items():
             row = frame.filter(unit_a=SECTOR, reason=reason).row(0, named=True)
             assert D(row['weight_sum_exact']) == D(mass)
@@ -361,7 +378,7 @@ def test_zero_acs_denominator_and_complete_cps_share_series(editable, tmp_path):
         assert row['estimate'] == 2 / 3
     table = pl.read_parquet(paths['staffing_comparison']).filter(unit_b=MAJORS[0])
     assert table['acs_present'].to_list() == [False, False]
-    expected = statistics.stdev([.5] * 198 + [.75, 2/3])
+    expected = statistics.stdev([.5] * 198 + [.8, 2/3])
     assert table['cps_share_se'].to_list() == pytest.approx([expected, expected])
 
 
@@ -474,3 +491,101 @@ def test_pair_series_cross_batch_boundaries_without_collecting(base, tmp_path, m
     assert len(seen) == 4
     count = pl.scan_parquet(paths['replicates']).select(pl.len()).collect().item()
     assert count == (80 + 200) * 2 * 2 * 2
+
+
+def test_documented_acs_military_identity_retains_its_special_evidence(result):
+    row = result['staffing_mapping'].filter(unit='feature:acs_occupation_category:special').row(
+        0, named=True)
+    assert (row['native_code'], row['vintage'], row['native_status'], row['disposition']) == (
+        '559830', 'soc2018', 'documented_special', 'documented_special')
+    assert row['frame_unit'] is None and row['frame_unit_type'] is None
+    assert row['candidates'] == row['candidate_paths'] == []
+    assert row['reference_locators'] == ['acs-list#special']
+
+
+@pytest.mark.parametrize('native', [[], ['13-2051']])
+def test_reserved_acs_military_pair_cannot_claim_civilian_paths(editable, tmp_path, native):
+    file = editable.dirs['acs_staffing'] / 'target_units.parquet'
+    table = pl.read_parquet(file)
+    civilian = table.filter(unit='feature:acs_occupation_category:a').row(0, named=True)
+    rows = table.to_dicts()
+    for row in rows:
+        if row['unit'] == 'feature:acs_occupation_category:special':
+            row['code_mapping_status'] = 'mapped'
+            row['code_native_finest_candidates'] = native
+            for name in ('code_canonical_finest_candidates', 'code_canonical_candidate_paths'):
+                row[name] = civilian[name]
+    pl.DataFrame(rows, schema=table.schema).write_parquet(file)
+    editable.repin('acs_staffing', file.name)
+    with pytest.raises(ValueError, match='contradictory ACS special classification'):
+        _run(editable, tmp_path / 'forged')
+
+
+@pytest.mark.parametrize('native,reason', [
+    ([], 'mapped ACS unit lacks native candidates'),
+    (None, 'mapped ACS unit lacks native candidates'),
+    (['51-4041'], 'native ACS candidates differ from same-vintage canonical claims')])
+def test_mapped_acs_unit_requires_native_candidates(editable, tmp_path, native, reason):
+    file = editable.dirs['acs_staffing'] / 'target_units.parquet'
+    table = pl.read_parquet(file)
+    rows = table.to_dicts()
+    for row in rows:
+        if row['unit'] == 'feature:acs_occupation_category:a':
+            row['code_native_finest_candidates'] = native
+    pl.DataFrame(rows, schema=table.schema).write_parquet(file)
+    editable.repin('acs_staffing', file.name)
+    with pytest.raises(ValueError, match=reason):
+        _run(editable, tmp_path / 'no-native-claim')
+
+
+def test_two_industry_sectors_have_distinct_point_and_replicate_denominators(editable, tmp_path):
+    mining = 'naics:2022:sector:21'
+    _acs_products(editable, lambda records: [*records, ('mining', 'a', '1', {37: '8'}),
+                                             ('mining', 'b', '9', {37: '12'})])
+    file = tmp_path / 'native_pair_masses.parquet'
+    table = pl.read_parquet(file)
+    extra = []
+    for row in table.to_dicts():
+        occ = row['unit_b'].rsplit(':', 1)[-1]
+        # Add two mining occupations to both policies using the pinned industry 0170.
+        if row['unit_a'].endswith(':9890') or occ not in ('0010', '7000'):
+            continue
+        point, draw = {'0010': ('5', '3'), '7000': ('15', '7')}[occ]
+        extra.append({**row, 'unit_a': 'feature:cps_industry_category:0170',
+                      'weight_sum_exact': draw if row['replicate'] == 37 else point})
+    pl.concat([table, pl.DataFrame(extra, schema=PAIR_SCHEMA)]).sort(
+        'policy', *PAIRS, 'replicate').write_parquet(file)
+    paths = _run(editable, tmp_path / 'two-sectors')
+    points = pl.read_parquet(paths['staffing_comparison']).filter(unit_b=MAJORS[0])
+    reps = pl.read_parquet(paths['replicates']).filter(unit_b=MAJORS[0], measure='forward_share',
+                                                       replicate=37)
+    for policy in POLICIES:
+        for sector, acs_point, cps_point, acs_rep, cps_draw in [
+                (mining, (5., .1), (1., .25), (8, 20, .4), (3, 10, .3)),
+                (SECTOR, (4., .75), (2., .5), (2, 8, .25), (40, 50, .8))]:
+            point = points.filter(unit_a=sector, policy=policy).row(0, named=True)
+            for source, expected, replicate in [('acs', acs_point, acs_rep),
+                                               ('cps', cps_point, cps_draw)]:
+                assert (point[source + '_denominator'], point[source + '_share']) == expected
+                r = reps.filter(unit_a=sector, universe='civilian_employed:' + policy,
+                                source=source).row(0, named=True)
+                assert (D(r['numerator_sum_exact']), D(r['denominator_sum_exact']),
+                        r['estimate']) == replicate
+        point = points.filter(unit_a=mining, policy=policy).row(0, named=True)
+        assert point['acs_share_se'] == pytest.approx(math.sqrt((.4 - .1)**2 / 20))
+        assert point['cps_share_se'] == pytest.approx(statistics.stdev([.25] * 199 + [.3]))
+
+
+@pytest.mark.parametrize('field', ['code_native_node_id', 'code_canonical_common_node_id',
+                                   'code_canonical_scalar_node_id', 'code_canonical_scalar_code'])
+def test_reserved_acs_special_refuses_scalar_claims(editable, tmp_path, field):
+    file = editable.dirs['acs_staffing'] / 'target_units.parquet'
+    units = pl.read_parquet(file)
+    rows = units.to_dicts()
+    for row in rows:
+        if row['unit'] == 'feature:acs_occupation_category:special':
+            row[field] = '13-2051' if field.endswith('_code') else 'soc:2018:detailed:13-2051'
+    pl.DataFrame(rows, schema=units.schema).write_parquet(file)
+    editable.repin('acs_staffing', file.name)
+    with pytest.raises(ValueError, match='contradictory ACS special evidence'):
+        _run(editable, tmp_path / 'stale-node')

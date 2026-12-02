@@ -133,10 +133,23 @@ class Registry:
                      'unexpected selected ACS native identity')
             _require(claims is not None and all(claims), 'invalid claimed ACS path')
             ids = [path[-1] for path in claims]
-            documented = (status == 'documented_special' and system == 'soc' and code == '559830'
-                          and row['code_paired_census_code'] == '9830'
-                          and row['code_special_reason']
-                          and row['code_native_finest_candidates'] == [])
+            documented = (system == 'soc' and code == '559830'
+                          and row['code_paired_census_code'] == '9830')
+            _require(documented == (status == 'documented_special'),
+                     'contradictory ACS special classification')
+            native = row['code_native_finest_candidates']
+            if documented:
+                scalar_fields = ('code_native_node_id', 'code_canonical_common_node_id',
+                                 'code_canonical_scalar_node_id', 'code_canonical_scalar_code')
+                _require(row['code_special_reason'] and native == [] and codes == []
+                         and claims == [] and all(row[k] is None for k in scalar_fields),
+                         'contradictory ACS special evidence')
+            elif status == 'mapped':
+                _require(native and all(native), 'mapped ACS unit lacks native candidates')
+                # Both sides of these selected core mappings use the same vintage.
+                if codes:
+                    _require(set(native) == set(codes),
+                             'native ACS candidates differ from same-vintage canonical claims')
             self.units[key] = {name: row.get(name) for name in fragments.UNIT_SCHEMA} | {
                 'label': code}
         else:
