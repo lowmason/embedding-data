@@ -129,10 +129,11 @@ The public sources reviewed therefore leave this region unresolved.
 [State town crosswalk][town-map] · [Council profile, printed page 9][ct-profile] ·
 [State release metadata][ct-meta]
 
-The next source is the Connecticut Department of Labor's Office of Research
-(`dol.lmi@ct.gov`). Request one publicly citable, disclosure-cleared 2014
-annual-average employment total across all industries and ownerships for
-identified worksites in those 21 towns, with the source vintage and treatment
+**Owner decision, 2026-12-02.** The owner declined email outreach to the
+Connecticut Department of Labor. The Northwest Hills count remains open.
+A qualifying public source must establish the disclosure-cleared 2014
+annual-average employment total across all industries and ownerships at
+identified worksites in the 21 towns, and document its vintage and treatment
 of unlocated jobs. Keep the suppressed town cell unavailable. The full-frame
 fit awaits that source and review of mapping loss, geographic comparability,
 artifact, endpoint features, representative points and calibration procedure.
