@@ -270,3 +270,10 @@ Differences from the design
 
 - The primary measurement landed in `d25cbfc`. A separate regression test in `c499d33` checked that groups contributing to the same histogram bin are counted across partitions. [Plan 29, Task 1](plans/completed/29-acs-headline-eligibility.md#task-1-measure-per-product-coverage-from-authenticated-matched-cells)
 - Before the production reads, review found that the independent checker could miss duplicate alternatives and skip invalid native measures. Fixes in `0d222e8` and `49bdfd9` closed both gaps. [Plan 29, Task 2](plans/completed/29-acs-headline-eligibility.md#task-2-reproduce-the-histogram-from-the-published-target-files)
+
+## 32-geography-flow — 2026-12-01
+Plan: specs/plans/completed/32-geography-flow.md · Spec: specs/geography-flow.md (live)
+
+Differences from the design:
+- Deviation (Task 2): Read the ordered schema from the literal-path Parquet scan with `glob=False` to avoid glob expansion in the locked Polars version. Source: plan, Task 2.
+- Deviation (Task 6): D4 switched verification to the documented parallel runner with the same selection. The final run passed 11,100 pytest tests and both Behave scenarios. Source: plan, Task 6.
