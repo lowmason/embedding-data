@@ -160,6 +160,7 @@
       Stage 12 of the revised roadmap resumes the worker-profile, CPS staffing
       and state-migration work with the existing ACS and CPS helpers. The
       deliverables remain open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
+      → planned 2026-12-01: specs/plans/33-worker-profiles-cps-cross-sections.md
 - [ ] Full build, size gate and comparators (old Stage 13): the V9 headline
       minimum count for all families, the complete eight-family V12 offline
       contract test, the five-year and 2022 vintage comparators, and IPUMS
