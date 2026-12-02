@@ -1,35 +1,63 @@
-# Historical calibration proposal for the geography flow judge
+# Historical calibration inputs for the geography flow judge
 
-**2026-12-01 · Proposed for owner review.** The proposed fit uses the distance-and-jobs reference and
-the directed predictor with published 2015 LODES primary-job flows and 2014
-covered payroll employment as the historical measure of destination size. Keep all
-1,004 domestic workplace PUMAs available to each included origin. The public jobs
-inputs provide complete counts for 1,003 destinations. A national fit awaits the
-last count, validation of the national flow mapping and review of the concrete
-prediction package. The approved 2024 QCEW measure applies when predicting for the
-2023–2024 judging panel. [Consumer spec](../geography-flow.md#artifact-endpoint-map-and-prediction)
+**Owner decision, 2026-12-01.** Qualify the 2015 public primary-job flows
+and the 2014 destination jobs counts with all 1,004 domestic workplace PUMAs
+available to every included origin. Use the previously selected 2024 QCEW
+measure for predictions on the 2023–2024 judging panel. The historical flow
+mapping reaches every destination. Published 2014 jobs counts cover 1,003.
+The owner will review the concrete prediction package before fitting and
+decide separately on admission to the judge. [Consumer spec](../geography-flow.md#public-sources-for-the-prediction-package)
 
 ## Historical flows and eligible destinations
 
-Use the LODES7 `JT01` origin–destination files for 2015. For each of the 50
-workplace states and DC, `main` covers in-state residences and `aux` covers
-out-of-state residences. The archive lists all 102 files with an August 28,
-2019 modification date. The publisher's checksums identify the **uncompressed**
-CSVs. Both Connecticut payloads matched. The other 100 have published
-checksums and still require payload verification. A missing file or failed
-checksum stops the national fit. [File checksums](geography-flow-2015-lodes-od.sha256) ·
-[Census archive and release notes][archive] · [File layout][layout]
+Use the LODES7 `JT01` origin–destination files for 2015. For each of the
+50 workplace states and DC, `main` covers same-state residences and `aux`
+covers residences in other states. Every uncompressed CSV matched its
+published SHA-256. Each row carries creation date 2019-08-26. The 102 files
+contain 115,908,277 distinct home–work block pairs with positive primary
+jobs in `S000`. Workplace state and residence partition were verified for
+every row. [File checksums](geography-flow-2015-lodes-od.sha256) ·
+[Census archive notes][archive] · [File layout][layout]
 
-Use the independently defined 2020 workplace registry for every origin, including
-within-area destinations. Map 2010 home and work blocks through **all** relevant
-2010–2020 block intersections, including pieces in neighboring states. Accept
-an endpoint when the pieces cover the old block and agree on the typed 2020
-residence or workplace PUMA for that role. Count each unique published block
-pair once using `S000`. Reconcile input jobs to mapped and unresolved jobs by
-partition, state and reason. Report unknown-origin mass separately and
-destination mapping losses by known origin. National mapping loss and its
-concentration still need measurement and owner review. The Connecticut pilot
-covers workplaces in that state. [Block relationships][blocks] · [Connecticut pilot][pilot]
+Trace each 2010 block through every listed 2010–2020 intersection, including
+pieces across state lines. The 51 archives contain 12,603,381 intersections
+for 11,078,297 distinct historical blocks. Land and water each reconcile
+separately to the old block area. Map new blocks through their census tract
+to a residence PUMA and through the IPUMS composition to a workplace PUMA.
+Accept an endpoint when every piece agrees on a single PUMA for its role.
+[Census block relationships][blocks] · [Tract to residence PUMA][tracts] ·
+[Residence to workplace PUMA][roles] · [Geography checksums and counts](geography-flow-2015-block-map.json)
+
+| Residence PUMA | Workplace PUMA | Block pairs | Primary jobs |
+| --- | --- | ---: | ---: |
+| Unique | Unique | 115,502,445 | 127,634,413 |
+| Ambiguous | Unique | 293,985 | 340,050 |
+| Unique | Ambiguous | 110,894 | 122,677 |
+| Ambiguous | Ambiguous | 953 | 1,371 |
+| Total | | 115,908,277 | 128,098,511 |
+
+The uniquely mapped jobs (99.6377%) reach all 2,462 residence PUMAs and all
+1,004 workplace PUMAs. All 464,098 unresolved jobs came from ambiguous
+assignments. The residence is ambiguous for 341,421 jobs. Among jobs with
+a known residence PUMA, 122,677 have an ambiguous workplace. That loss affects
+2,337 origins. The largest share within a known origin is 2,212 of 54,822
+jobs (4.035%) in North Carolina `37/01400`. Rhode Island has the lowest
+share resolved at both ends when grouped by source residence state (98.675%)
+or by source workplace state (98.770%). The Connecticut pilot counts were
+reproduced in both partitions, with all 1,567 unresolved jobs ambiguous at
+residence only. An independent calculation from the original compressed CSVs
+reproduced the national joint statuses and state totals. Evaluate the
+concentration of these losses when reviewing the proposed fit.
+[National, state and partition counts](geography-flow-2015-coverage.json) ·
+[Known-origin denominators and destination losses](geography-flow-2015-origin-loss.csv)
+
+The coverage receipt uses the original block's state for each state total
+and counts a job as mapped only when both ends resolve uniquely. In the
+origin-loss CSV, `origin_id` is the two-digit state plus the five-digit
+2020 residence PUMA, including leading zeroes. Its denominators include
+every pair or job with that known origin, including those with an ambiguous
+workplace. A zero loss indicates that every destination for that origin
+resolved. Both receipts describe the public historical source.
 
 For the proposed conditional likelihood, a mapped cell contributes its released
 job count times the log of its predicted share. Keep the entire choice set in
@@ -45,9 +73,8 @@ denominators and missing-cell rules. [LODES tabulation, §6.2][methods] ·
 
 Use the same QCEW concept as the approved prediction input, measured in 2014.
 The preceding year's jobs give a retrospective size measure. BLS lists the
-source file with a February 2018 modification date. This proposal makes no
-claim that those exact bytes were available at the start of the second quarter
-of 2015. [2014 BLS county file][bls14] · [BLS publication history][publication]
+source file with a February 2018 modification date. Availability of these
+exact bytes at the start of the second quarter of 2015 is unverified. [2014 BLS county file][bls14] · [BLS publication history][publication]
 
 | Public source check | Result on the candidate registry |
 | --- | --- |
@@ -56,9 +83,17 @@ of 2015. [2014 BLS county file][bls14] · [BLS publication history][publication]
 | Remaining destination | Colebrook belongs to workplace PUMA `09/20100`. Its all-industry count is absent from the state series and explicitly withheld in the archived workbook. A public, disclosure-cleared 2014 aggregate covering the PUMA, or disjoint component areas covering it, would close this gap. |
 | Same-year alternative | The 2015 BLS county file also withholds Adams County, Iowa, a component of `19/01800`. Switching to 2015 leaves a second missing destination after the Connecticut town check. |
 
-These availability counts use historical reporting codes and whole-area
-composition. The package still needs to audit historical boundary changes
-that could move workplaces across PUMAs. The 2014 BLS CSV SHA-256 is
+These counts establish availability under the historical reporting codes.
+The Alaska and South Dakota renames preserve assignment, the two successors
+to Valdez-Cordova lie in the same workplace PUMA, and the earlier Petersburg
+and Bedford reorganizations reconcile. One known cross-PUMA uncertainty is
+the North Carolina–South Carolina boundary clarification, effective
+2017-01-01. The law addresses businesses whose jurisdiction could change.
+County totals do not identify how many 2014 jobs would move. The prediction
+package needs to state its treatment of that uncertainty. [Census county changes][county-changes] ·
+[South Carolina Act 270][carolinas]
+
+The 2014 BLS CSV SHA-256 is
 `3b0793bc5a047804899d6b6c06e9efd88491845fd4193632fdfc420df6578e13`.
 The 2014 Connecticut town extract below has SHA-256
 `2a20c3c323d24480c93dd9aa8e53248bde50bd17a7faa823468798faac22ec79`.
@@ -83,21 +118,30 @@ share employer-record inputs. Source independence from the ACS judge requires
 review of the full artifact, covariate and calibration lineage. [Census methods][methods] ·
 [Federal employment exclusions][federal] · [Census commuting FAQ][faq]
 
-**Recommendation.** Carry the full-frame design and the stated population
-difference forward for qualification. Obtain a published, disclosure-cleared
-aggregate for `09/20100` before a full-frame fit. Keep withheld employment
-unavailable. A fallback for separate approval would condition the historical fit
-on destinations among the 1,003 with complete jobs counts, excluding the other
-destination from both historical counts and normalization. That estimates shares
-conditional on that restriction and would require justification for applying
-the fitted coefficients to all 1,004 judging destinations. The native artifact,
-endpoint features, representative points, fit and upstream admission still
-require their respective reviews. [Owner decision home](../geography-flow.md#owner-review-and-decision-homes)
+### Outstanding regional count and approval
+
+Workplace PUMA `09/20100` matches the 21 towns of the Northwest Hills
+Planning Region (FIPS `09160`). The regional council's 2016 profile includes
+a 2014 town jobs chart and lists several economic sources. It gives neither
+a region-wide QCEW total nor a chart-specific definition. The published
+Torrington and Litchfield entries differ from the state's QCEW series.
+The public sources reviewed therefore leave this region unresolved.
+[State town crosswalk][town-map] · [Council profile, printed page 9][ct-profile] ·
+[State release metadata][ct-meta]
+
+The next source is the Connecticut Department of Labor's Office of Research
+(`dol.lmi@ct.gov`). Request one publicly citable, disclosure-cleared 2014
+annual-average employment total across all industries and ownerships for
+identified worksites in those 21 towns, with the source vintage and treatment
+of unlocated jobs. Keep the suppressed town cell unavailable. The full-frame
+fit awaits that source and review of mapping loss, geographic comparability,
+artifact, endpoint features, representative points and calibration procedure.
+Opening r5 remains a separate upstream decision. [Connecticut DOL Office of Research][ct-research] ·
+[Owner decision home](../geography-flow.md#owner-review-and-decision-homes)
 
 [archive]: https://lehd.ces.census.gov/applications/help/onthemap/data_notices.html
 [layout]: https://lehd.ces.census.gov/data/lodes/LODES7/LODESTechDoc7.5.pdf
 [blocks]: https://www2.census.gov/geo/docs/maps-data/data/rel2020/t10t20/
-[pilot]: ../geography-flow.md#public-sources-for-the-prediction-package
 [methods]: https://www2.census.gov/library/working-papers/2025/adrm/ces/CES-WP-25-52.pdf
 [bls14]: https://data.bls.gov/cew/data/api/2014/a/industry/10.csv
 [ct-meta]: https://data.ct.gov/api/views/7zu6-8dcr
@@ -109,3 +153,9 @@ require their respective reviews. [Owner decision home](../geography-flow.md#own
 [bls15]: https://data.bls.gov/cew/data/api/2015/a/industry/10.csv
 [federal]: https://lehd.ces.census.gov/doc/help/onthemap/LODESDataNote-FedEmp2015.pdf
 [faq]: https://lehd.ces.census.gov/applications/help/onthemap/faqs.html
+[tracts]: https://www2.census.gov/geo/docs/maps-data/data/rel2020/2020_Census_Tract_to_2020_PUMA.txt
+[roles]: https://usa.ipums.org/usa/resources/volii/puma_migpuma1_pwpuma00_2020.xls
+[county-changes]: https://www.census.gov/programs-surveys/geography/technical-documentation/county-changes.2010.html
+[carolinas]: https://www.scstatehouse.gov/sess121_2015-2016/bills/667.htm
+[ct-profile]: https://web.archive.org/web/20240731203630/https://northwesthillscog.org/wp-content/uploads/2016/11/NHCOG-Regional-Profile-11-8-16-online.pdf#page=7
+[ct-research]: https://portal.ct.gov/dolresearch/about-us

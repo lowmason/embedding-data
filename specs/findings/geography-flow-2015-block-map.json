@@ -1,0 +1,1354 @@
+{
+  "coverage": {
+    "destinations": 1004,
+    "old_blocks": 11078297,
+    "old_keys": 11078297,
+    "origins": 2462
+  },
+  "input_intersections": 12603381,
+  "input_sha256": {
+    "puma-composition.xls": "022e4784cb08dcf01acfa4f680564cd26ba79e867f6643ee683577fde0b37a5d",
+    "tract-puma.csv": "5262f460b2c8dbe86b00549e916317b1791fdc595c9af72ab18f6f6a67040531"
+  },
+  "public_block_archives_sha256": {
+    "TAB2010_TAB2020_ST01.zip": "ac14f4ce10744510253d52a16fda6dd97409a5357dbfa7dbbdb24a9214ae0dbe",
+    "TAB2010_TAB2020_ST02.zip": "930a490a9967a793de02774a0a0d366bff457f412863a32d67419b95ea5a78c0",
+    "TAB2010_TAB2020_ST04.zip": "4b4e358d2dbd82e466d4950436bfafed446d5078911f38cc7ac70e33068f87f2",
+    "TAB2010_TAB2020_ST05.zip": "c0dfa852b7b13151821d95bb2bf45ae646a194140474b9464e81e82d27d4b94f",
+    "TAB2010_TAB2020_ST06.zip": "264ab3441367e259c5f8a101bf7ad602396bb931116d7b76f3399669a6c112c7",
+    "TAB2010_TAB2020_ST08.zip": "e6132961af928f49b8ea1dc12764257fb8f2846ef844cafaf2fee73b32d4a0a9",
+    "TAB2010_TAB2020_ST09.zip": "bbc2394a3389537f177398da16361dd47df1fba918e1c5bbd053a0f604926555",
+    "TAB2010_TAB2020_ST10.zip": "58749e638a47ffdcf59af782351117a3d8a84ef305f27df1d5d0a3ebe7be4022",
+    "TAB2010_TAB2020_ST11.zip": "136edf3e53bfef65eeaa30ecc48910022070867c3e5ba24d7b4088ae6892d35b",
+    "TAB2010_TAB2020_ST12.zip": "227b4fe41c81e1150cb47525f6fda446b2f8a04625ff320f2d669af8f319c526",
+    "TAB2010_TAB2020_ST13.zip": "51645dacd543ced66398e686d811bf9aa6ec1628ba02a358a54e0c5e11c6661f",
+    "TAB2010_TAB2020_ST15.zip": "55b46f5e469d6b548784f18204cbaa72ebda264d96470684b737f110d598fc0e",
+    "TAB2010_TAB2020_ST16.zip": "9f589c88791e7d71b23b5b321fe0b264f22ef764f26483c0404a7159d32734b1",
+    "TAB2010_TAB2020_ST17.zip": "9b98d25c0cc36046943a3b417ce5143e138c3cbbf14c3d0f04ebaf0a3b16dac3",
+    "TAB2010_TAB2020_ST18.zip": "09a429e0f2ed38a2189d82bbb4aa431be910e77e388ccdec367f905447e2d502",
+    "TAB2010_TAB2020_ST19.zip": "ac464e0e350554f3e0683f3d50142e4921d84057f6f570483a6e9e21dccc4db0",
+    "TAB2010_TAB2020_ST20.zip": "9c7c619d769e82ef6635083fb29e7f7b2e7004a9ac1abb5fadb418783f6a865e",
+    "TAB2010_TAB2020_ST21.zip": "6584ad12ca0a7f6eb782e0bd9b47b47bdc92b2879b037e18be9fe0696e4a0d8e",
+    "TAB2010_TAB2020_ST22.zip": "de758c282fd3894dc66f37caee303c5ddd1c5eec4b0f0321470b0c02899d0e02",
+    "TAB2010_TAB2020_ST23.zip": "4f99824f0026d9a32e5995073a924ddce9e6b90cb79bb3f8d343791697016d0e",
+    "TAB2010_TAB2020_ST24.zip": "d11c9cd677d9d6f3707088f804fa9881ef5fec1c2cd2291e0692f87f582bce35",
+    "TAB2010_TAB2020_ST25.zip": "f0a59a8d6d3e8e418a472deaf3d97e02dd1988eacf051956a0b16406d35d1657",
+    "TAB2010_TAB2020_ST26.zip": "394e9f43f631737ebe1abe7d408c009d1dbf3b2e8c62a8844f915003bc86a43b",
+    "TAB2010_TAB2020_ST27.zip": "b2a664dd8c1528b511d6df17254d12430196f65477599c8997da817d75f5778b",
+    "TAB2010_TAB2020_ST28.zip": "292a2c6e35a661980b37ed265684788c890827bc7dcae4d0e2c1e5a40eb086cd",
+    "TAB2010_TAB2020_ST29.zip": "cab3338aa83f615200406ca93752d4a70c5ee95d47e2cdd0c090019b3fba02ad",
+    "TAB2010_TAB2020_ST30.zip": "7271ebc418b87f379c8a79fb0fd84da30eeed78ed757728d80445caba9526d97",
+    "TAB2010_TAB2020_ST31.zip": "f719abff90d4f432cf7a6a61e80c7ce7eca244a8751294470ecc676a586af830",
+    "TAB2010_TAB2020_ST32.zip": "ac52616cb9ca35602dacb9f00cff1fb3752218b65d81627e5deca32880c27bb0",
+    "TAB2010_TAB2020_ST33.zip": "16856dca6a124ca63c7eafdd10c1bd5704b839994c11fbb80da71c541caa0dad",
+    "TAB2010_TAB2020_ST34.zip": "a4354921d720673a7b49c8f4466b0e45f1dd3c85c9214278a1c22797a89462de",
+    "TAB2010_TAB2020_ST35.zip": "e79296d78d35fb117208f65f1ba3fb83c87c4dbaa58dc6f10b5148017355c921",
+    "TAB2010_TAB2020_ST36.zip": "7dc83f92ef4a73c7a5f1ea5ad9f6774af909b339afb2bd26d302a37dc0bae8ee",
+    "TAB2010_TAB2020_ST37.zip": "b8749f2c00fa4339c107433cc8ff875fbfda1d920a32cfb2f5b731cff3abe8a6",
+    "TAB2010_TAB2020_ST38.zip": "18bd8966b063a3595281d69eb1c4b03f6c8151482ef5c31c7d1e378f633f401f",
+    "TAB2010_TAB2020_ST39.zip": "0bff24c4b558f52439e051d85b355eba70f6ebba330078d28a30b2f5fb34c7f7",
+    "TAB2010_TAB2020_ST40.zip": "38ea6b2f3e54be4f3839b58965bff625257865bb71116a1b740673ed9e2fae49",
+    "TAB2010_TAB2020_ST41.zip": "7e6d8f4d7aa96b9dcd8eb9684ec7015b1caf6e8583b8d3e7b010c21789d0985e",
+    "TAB2010_TAB2020_ST42.zip": "6e8ac323b98bf7259dac59ae7000c14fa72ce38207f77648d08645bbea29a323",
+    "TAB2010_TAB2020_ST44.zip": "97646a4227939e1255af6a612da742016875012dd226cbf150fa5111dd67f47f",
+    "TAB2010_TAB2020_ST45.zip": "769187dc0ec3c0f52d0d5541f1ccba30fb33a316bc5b129d95cf2a874209b6bf",
+    "TAB2010_TAB2020_ST46.zip": "d6d07c99f9d077eb5a43a4e0c0345abf7997e988c85f03c76133641a3a558a31",
+    "TAB2010_TAB2020_ST47.zip": "879cb65f4946b0f2298f8e8e58a168ee131cc717d0a2290b1804a4d4e1415f18",
+    "TAB2010_TAB2020_ST48.zip": "53f5c7419158976f09935ba28a7623681ff97e65619a3cfdaee28c823933f36a",
+    "TAB2010_TAB2020_ST49.zip": "dcf9549047f3fd112cb5e2da1907dee38acbd6a9a8416014d30337e8a6ad5d94",
+    "TAB2010_TAB2020_ST50.zip": "5d322c58760e24db2d20912c1e71a59207deac7970f2a6e5e90a838f8d8d1c37",
+    "TAB2010_TAB2020_ST51.zip": "5ae5b9484b444606a50bdd4db5d4df3c888493d9139a7b6942f66bae66593892",
+    "TAB2010_TAB2020_ST53.zip": "130e86f008a8539fb939c775ea2b54f7093d67d11b0c2e8a330c41b86a839d94",
+    "TAB2010_TAB2020_ST54.zip": "3b68fcb4ab56998fd78e2a1172b9b5eab3615049dee41771b47267dea79f8a51",
+    "TAB2010_TAB2020_ST55.zip": "b55e00c640c8aab764161740304ed0b8bc5cfba8433f623fb14495e0ab8f06de",
+    "TAB2010_TAB2020_ST56.zip": "0c6e5caeff0c2736820d4ca90c13ff348dbb26d087efa33e8ae4f8bbb8eb60d4"
+  },
+  "states": {
+    "01": {
+      "duplicate_intersections": 0,
+      "input_intersections": 292223,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "8690443c7f1f0543ba99a6246c8c120958de20670cf4c5a3a6a0f6c2a71c8c23",
+      "source_blocks": 252266,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 67,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 78,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 252121,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "02": {
+      "duplicate_intersections": 0,
+      "input_intersections": 53144,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "5d5a699e107adfc0da77d7d541b8f6c276b3f1c11ff352ea010ac4fd53e4fab1",
+      "source_blocks": 45292,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 133,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 5,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 45154,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "04": {
+      "duplicate_intersections": 0,
+      "input_intersections": 270858,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "e5c930b53d38c779eb0cc1e4d9b3d5a472e4fc2b1a0dc7aa5e1a8dc763ece938",
+      "source_blocks": 241666,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 123,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 292,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 241251,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "05": {
+      "duplicate_intersections": 0,
+      "input_intersections": 214347,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "b6a7b9e0364856c4a49c6fb32a9914a830c03aa9939e76e2dbd22471d9178a45",
+      "source_blocks": 186211,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 555,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 23,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 185633,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "06": {
+      "duplicate_intersections": 0,
+      "input_intersections": 814735,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "521872edc8a8731bf9b2243da151cdef35124e08f518737e645cd496d90b64d1",
+      "source_blocks": 710145,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 359,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 1381,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 708405,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "08": {
+      "duplicate_intersections": 0,
+      "input_intersections": 235253,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "217281be8a3ac318b9c30fee7e999d050c5417fff3e8cc33bf855d49ec75ac18",
+      "source_blocks": 201062,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 123,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 291,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 200648,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "09": {
+      "duplicate_intersections": 0,
+      "input_intersections": 73235,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "f44a5b84920f7c604b55b8da21251826a8c8cf2040f06bd2f7601f9d9177ac2b",
+      "source_blocks": 67578,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 5,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 37,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 67536,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "10": {
+      "duplicate_intersections": 0,
+      "input_intersections": 27279,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "360aa4645a7f9dff74b693ae4b0a37ac769aba7448e8feffe63a7928ff2ad5b5",
+      "source_blocks": 24115,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 5,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 15,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 24095,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "11": {
+      "duplicate_intersections": 0,
+      "input_intersections": 7454,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "fda20fa409fa1afef65ba46faf5c742264ea763a80332516955371d93967868c",
+      "source_blocks": 6507,
+      "status_counts": [
+        {
+          "dest_status": "unique",
+          "len": 19,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 6488,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "12": {
+      "duplicate_intersections": 0,
+      "input_intersections": 566463,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "1ba6272fd4a9439237620f6bfe1a7101df8b436b8837d04a6b97446ab415e13c",
+      "source_blocks": 484481,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 94,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 463,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 483924,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "13": {
+      "duplicate_intersections": 0,
+      "input_intersections": 346490,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "dd54cbdd19a34e18481f73ae5bebef7a56a663821de67bc4ee50eb4fd59811c0",
+      "source_blocks": 291086,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 147,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 49,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 290890,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "15": {
+      "duplicate_intersections": 0,
+      "input_intersections": 27402,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "6634362f092a510badcb84017be1a31787cf203830624541360380e22e869564",
+      "source_blocks": 25016,
+      "status_counts": [
+        {
+          "dest_status": "unique",
+          "len": 6,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 25010,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "16": {
+      "duplicate_intersections": 0,
+      "input_intersections": 180949,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "6473655749ab8d67e53dd3b7353db40bd255790eb8d0175cccb36443380b13e2",
+      "source_blocks": 149842,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 270,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 63,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 149509,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "17": {
+      "duplicate_intersections": 0,
+      "input_intersections": 509919,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "cee4690a47ee587a6ed6fc908adb6650296058033551b6b783ca166db0ed3ba9",
+      "source_blocks": 451554,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 329,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 488,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 450737,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "18": {
+      "duplicate_intersections": 0,
+      "input_intersections": 293498,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "8d62fec71693dada9c1a7bdd4e88257ad61b633db476c5273ce36dde548a9aba",
+      "source_blocks": 267071,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 25,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 119,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 266927,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "19": {
+      "duplicate_intersections": 0,
+      "input_intersections": 244603,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "d8159c539896332c6bd7cd963762d4d7594dd0ed340f1acff6b378cc6aa644fd",
+      "source_blocks": 216007,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 34,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 36,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 215937,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "20": {
+      "duplicate_intersections": 0,
+      "input_intersections": 256987,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "f115ce2d450c2bf0665dca61a6e578d3be08e40a418f74e08e454d5acfc1ea47",
+      "source_blocks": 238600,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 10,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 13,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 238577,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "21": {
+      "duplicate_intersections": 0,
+      "input_intersections": 197962,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "def095785eccacb9d4485b9aefad4d78aad1ad99ef5235c0999fd2df8357763c",
+      "source_blocks": 161672,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 36,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 3,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 161633,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "22": {
+      "duplicate_intersections": 0,
+      "input_intersections": 226156,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "6c9734d2b8f2428b7fd4c74a9b6f08922c87eeb0d09de52408370d2ad16b2ea7",
+      "source_blocks": 204447,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 254,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 20,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 204173,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "23": {
+      "duplicate_intersections": 0,
+      "input_intersections": 78025,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "f1037b66dceb86655a0a60d98fea1653f3d40946446a51aec070dece1d5656f0",
+      "source_blocks": 69518,
+      "status_counts": [
+        {
+          "dest_status": "unique",
+          "len": 4,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 69514,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "24": {
+      "duplicate_intersections": 0,
+      "input_intersections": 161004,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "fe71998311ded999979251cd538f88e8c8776f0b1e0227304787b75201c6f2a6",
+      "source_blocks": 145247,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 3,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 51,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 145193,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "25": {
+      "duplicate_intersections": 0,
+      "input_intersections": 170562,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "0cf2ce3573804a76c61a0d3c8cb83d00f7ba007731fab7bd7ca25207885d80e0",
+      "source_blocks": 157508,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 292,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 191,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 157025,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "26": {
+      "duplicate_intersections": 0,
+      "input_intersections": 356967,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "720dcf123a8e2bf13aa603e496734b3a2c2c400105ed4f9eba8104e02ad71686",
+      "source_blocks": 329885,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 78,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 194,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 329613,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "27": {
+      "duplicate_intersections": 0,
+      "input_intersections": 296580,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "b37143fbef95d8a3fa0924bfcf316eb577d38b240bf4c6d090927664bd570724",
+      "source_blocks": 259777,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 191,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 253,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 259333,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "28": {
+      "duplicate_intersections": 0,
+      "input_intersections": 184167,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "f3fc03ecd22b9d2687fc5dc8a5fa3c45dde4f07315d28c287372433523156305",
+      "source_blocks": 171778,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 50,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 14,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 171714,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "29": {
+      "duplicate_intersections": 0,
+      "input_intersections": 389948,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "eb3a996f5b626c56ed04981757ba0dcd945313613c18f20d79cfa0ec1d3193ab",
+      "source_blocks": 343565,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 182,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 44,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 343339,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "30": {
+      "duplicate_intersections": 0,
+      "input_intersections": 163998,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "cbb6fe51b200ca44bd49047390f8d77dc786c2242439861ff05673735340e6ca",
+      "source_blocks": 132288,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 338,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 25,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 131925,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "31": {
+      "duplicate_intersections": 0,
+      "input_intersections": 214803,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "4176f1fc3678e67f34bf0776e4d89b851ae570317afb0ed714dc4cc830c32a40",
+      "source_blocks": 193352,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 15,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 6,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 193331,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "32": {
+      "duplicate_intersections": 0,
+      "input_intersections": 99456,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "00186af8fe0ca742ae829537138aaf201b97273aaad517d7a948b9faa71bbca7",
+      "source_blocks": 84538,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 45,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 87,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 84406,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "33": {
+      "duplicate_intersections": 0,
+      "input_intersections": 53994,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "d682f1c7fac0377d086d6a0372a2adbbb91d0ce0402a8daf45546824147449f0",
+      "source_blocks": 48837,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 61,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 189,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 48587,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "34": {
+      "duplicate_intersections": 0,
+      "input_intersections": 191278,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "d35c8973667dba388fa1e8f1ea11eaaf246d5164ffaa3abc79765fcd16cda2ae",
+      "source_blocks": 169588,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 410,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 737,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 168441,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "35": {
+      "duplicate_intersections": 0,
+      "input_intersections": 204334,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "b1a319a5e349d7a7e3172cac5815e64082080f0765de47905477adb5e2324da9",
+      "source_blocks": 168609,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 182,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 42,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 168385,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "36": {
+      "duplicate_intersections": 0,
+      "input_intersections": 382525,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "c5e905c1ce01e297f4c2ce634a31a26038d79b9033ff9fa8463c049ef852c982",
+      "source_blocks": 350169,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 169,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 366,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 349634,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "37": {
+      "duplicate_intersections": 0,
+      "input_intersections": 343212,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "5ad5a01b90f387667919d4972137b3e69034e159c8bac97ca1b24446acbaec51",
+      "source_blocks": 288987,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 1357,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 49,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 287581,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "38": {
+      "duplicate_intersections": 0,
+      "input_intersections": 144825,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "4254351806b95ad28d538236ba5d09c57baa6e827a7d8cc64990a0de57bbbb25",
+      "source_blocks": 133769,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 67,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 133702,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "39": {
+      "duplicate_intersections": 0,
+      "input_intersections": 404900,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "448f1e78e43fe68c66b589b735b7e4b3de82a32394aeb0e8daf18db07778275f",
+      "source_blocks": 365344,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 120,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 340,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 364884,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "40": {
+      "duplicate_intersections": 0,
+      "input_intersections": 294515,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "e47f96bb89d098f029d9ec2df4a7bb34d9d1a901b9212bcac836f6c681ed3a7a",
+      "source_blocks": 269118,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 215,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 3,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 268900,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "41": {
+      "duplicate_intersections": 0,
+      "input_intersections": 227375,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "d2b8cf1d7f1f3afedc13817b4c021bf4123df26bdc6ebb57c96a00f07175701e",
+      "source_blocks": 196621,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 550,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 80,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 195991,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "42": {
+      "duplicate_intersections": 0,
+      "input_intersections": 464526,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "0c30626e70feef8bdefeefcd7ef8396d4ff62a70ca03074f70d1500aa3583d70",
+      "source_blocks": 421545,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 373,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 275,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 420897,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "44": {
+      "duplicate_intersections": 0,
+      "input_intersections": 34247,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "e65b9f947baeebffe926131f778572651a36a3c43d6e7f0ce673dfd3e1ec2b39",
+      "source_blocks": 25181,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 59,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 178,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 24944,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "45": {
+      "duplicate_intersections": 0,
+      "input_intersections": 211568,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "8d4e2bd06e8fc4ddbb35c3ad13e2486dad9a574eb66f0cf204ada96afa2827d6",
+      "source_blocks": 181908,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 557,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 30,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 181321,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "46": {
+      "duplicate_intersections": 0,
+      "input_intersections": 97202,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "2e07de06aa88e2e5face27aa237898bbe62760924290330491c9f233d3485d5b",
+      "source_blocks": 88360,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 17,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 9,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 88334,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "47": {
+      "duplicate_intersections": 0,
+      "input_intersections": 275013,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "17a8f0aeae8c15638711deb68c57eeb1e4f2565c079e6a16c70ee734f9867c40",
+      "source_blocks": 240116,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 82,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 33,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 240001,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "48": {
+      "duplicate_intersections": 0,
+      "input_intersections": 1036385,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "9ee8d06807bf82f5e31b1f4aec1145865a2f8c81c3a42317a1495e965ceea0fa",
+      "source_blocks": 914231,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 541,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 283,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 913407,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "49": {
+      "duplicate_intersections": 0,
+      "input_intersections": 143090,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "3a40f2b3449edb3af820794b565a183bb10d965945ea7c62859b722634ede48f",
+      "source_blocks": 115406,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 244,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 74,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 115088,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "50": {
+      "duplicate_intersections": 0,
+      "input_intersections": 39623,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "b333e138dc7243baadc3e062854ed771170309c79400f63355e6803be83512ee",
+      "source_blocks": 32580,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 26,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 32554,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "51": {
+      "duplicate_intersections": 0,
+      "input_intersections": 322635,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "ad5db8c7cff99cc421021b39f74d81cb80360bff00989e013eb7eb96df2dcc08",
+      "source_blocks": 285762,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 824,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 166,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 284772,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "53": {
+      "duplicate_intersections": 0,
+      "input_intersections": 230625,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "c4e546f9f8e7ebbb630b0c408ae152eede7e914c0dc4e6e150dcec0eb9986d9d",
+      "source_blocks": 195574,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 589,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 180,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 194805,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "54": {
+      "duplicate_intersections": 0,
+      "input_intersections": 151953,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "800a6aec2b5179e72305befec5d81a1968c3f73537f7b98b9e247b8dcc68f80c",
+      "source_blocks": 135218,
+      "status_counts": [
+        {
+          "dest_status": "unique",
+          "len": 135218,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "55": {
+      "duplicate_intersections": 0,
+      "input_intersections": 291326,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "469c80d9ec4f82ef428ce5d284b7e15b3c837d3340c36157f8c8c5754a2225dc",
+      "source_blocks": 253096,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 235,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 217,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 252644,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    },
+    "56": {
+      "duplicate_intersections": 0,
+      "input_intersections": 103763,
+      "land_or_water_separately_unclosed_blocks": 0,
+      "sha256": "a58f5bdfdaf9804ea7ea53077833f531c0358f76c68893d6ec0fd75b117b8cc7",
+      "source_blocks": 86204,
+      "status_counts": [
+        {
+          "dest_status": "ambiguous",
+          "len": 50,
+          "origin_status": "ambiguous"
+        },
+        {
+          "dest_status": "unique",
+          "len": 86154,
+          "origin_status": "unique"
+        }
+      ],
+      "suffixed_source_blocks": 0,
+      "unclosed_area_blocks": 0
+    }
+  }
+}

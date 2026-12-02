@@ -104,30 +104,23 @@ availability of the jobs measure. Compatibility of the destination registry
 with the judging population still requires the review under
 [Original denominator](#original-denominator).
 
-The owner retained archived **2015 LODES primary-job flows** as a calibration
-candidate. The Connecticut `JT01` main and auxiliary files carry the creation
-date 2019-08-26, before the judging interviews. LODES links residences to
-employer worksites and can include people working from home. A calibration
-proposal still needs to identify the files, years, eligible destinations,
-geographic losses and how the job population compares with non-home
-commuters. Specify the jobs vintage used in fitting separately, since the
-2024 QCEW measure postdates these flows. Calibration and admission await
-review of the concrete package. [Census archive checksums][ct-historical-od] ·
-[Census LODES definitions][lodes-faq]
+On 2026-12-01 the owner approved qualifying the historical inputs on the full
+frame of **1,004 workplace PUMAs per included origin**. Use 2015 LODES primary
+jobs as the flow measure and 2014 QCEW annual-average employment as historical
+destination size. Keep within-area flows. LODES follows the worker's
+highest-earning employer-linked job and includes people who work from home.
+The ACS judging population is civilian and travels away from home for work.
+The owner decision covers public-source qualification. Fitting the two
+predictors and opening r5 each require a later decision. [Census LODES definitions][lodes-faq]
 
-A public mapping check used both 2015 Connecticut files. For a block
-to resolve, every listed 2010–2020 intersection had to agree on the
-2020 PUMA for its role. Of 1,403,144 within-state primary jobs, 1,401,946
-resolved at both ends. Of 119,894 jobs with a Connecticut workplace and an
-out-of-state residence, 119,525 resolved at both ends. The 1,567 unresolved
-jobs all had ambiguous residence PUMAs. All five Connecticut workplace
-PUMAs were represented. Other states' workplaces fall outside this check,
-so it leaves national destination coverage open.
-[Census block relationships][block-relations] · [IPUMS workplace definitions][place-work]
-
-The [historical calibration proposal](findings/geography-flow-historical-calibration.md)
-records the 2015 file roster, the prior-year jobs coverage and the population
-difference for owner review. The full-frame fit is pending.
+All 102 historical flow files matched the published checksums. Of 128,098,511
+primary jobs, 127,634,413 (99.64%) mapped uniquely at both ends, reaching
+all 2,462 residence PUMAs and all 1,004 workplace PUMAs. Historical jobs
+counts are available for 1,003 destinations. Northwest Hills, Connecticut
+(`09/20100`), still needs a disclosure-cleared 2014 total. The package also
+needs to address historical boundary changes, including the Carolina state
+line, and the concentration of unresolved flows before a fit decision.
+[Historical source qualification and receipts](findings/geography-flow-historical-calibration.md)
 
 ### Original denominator
 
@@ -339,7 +332,4 @@ approved aggregate judging results with their coverage and limitations.
 [am4]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/evaluation-protocol.md#section-4-2023-ita-area-mix
 [bls-jobs]: https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/2024/home.htm
 [public-jobs-pins]: findings/workplace-area-mix-industry-qualification.md#public-county-qcew-feasibility
-[ct-historical-od]: https://lehd.ces.census.gov/data/lodes/LODES7/ct/lodes_ct.sha256sum
 [lodes-faq]: https://lehd.ces.census.gov/applications/help/onthemap/faqs.html
-[block-relations]: https://www2.census.gov/geo/docs/maps-data/data/rel2020/t10t20/
-[place-work]: https://usa.ipums.org/usa/volii/20pwpuma.shtml
