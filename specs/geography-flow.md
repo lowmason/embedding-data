@@ -84,6 +84,44 @@ code. The calibration
 evidence must establish independence from the judge, including overlapping
 evidence used for descriptive checks. [O20 read conditions][o20-read]
 
+### Public sources for the prediction package
+
+On 2026-12-01 the owner approved carrying the **2024 BLS QCEW annual-average
+covered payroll jobs at identified worksites** forward as the destination-size
+measure for both predictors. Use the all-industry, all-ownership county total
+(`industry_code=10`, `own_code=0`, `agglvl_code=70`, `size_code=0`,
+`qtr=A`). Sum `annual_avg_emplvl` by the IPUMS 2022 county composition of
+each 2020 workplace PUMA. Count the combined Maui and Kalawao reporting area
+once. A worker with two covered jobs can count twice. The measure can
+include jobs held by people working from home. [BLS employment definition][bls-jobs] ·
+[Public source files and SHA-256 pins][public-jobs-pins]
+
+All 1,004 workplace PUMAs in the 50 states and DC have a positive sum with
+every component disclosed. The 3,143 reporting areas account for 149,493,074
+annual-average jobs. Another 5,497,365 jobs (3.55% of the published U.S.
+total) have an unknown county and stay unassigned. These counts establish
+availability of the jobs measure. Compatibility of the destination registry
+with the judging population still requires the review under
+[Original denominator](#original-denominator).
+
+On 2026-12-01 the owner approved qualifying the historical inputs on the full
+frame of **1,004 workplace PUMAs per included origin**. Use 2015 LODES primary
+jobs as the flow measure and 2014 QCEW annual-average employment as historical
+destination size. Keep within-area flows. LODES follows the worker's
+highest-earning employer-linked job and includes people who work from home.
+The ACS judging population is civilian and travels away from home for work.
+The owner decision covers public-source qualification. Fitting the two
+predictors and opening r5 each require a later decision. [Census LODES definitions][lodes-faq]
+
+All 102 historical flow files matched the published checksums. Of 128,098,511
+primary jobs, 127,634,413 (99.64%) mapped uniquely at both ends, reaching
+all 2,462 residence PUMAs and all 1,004 workplace PUMAs. Historical jobs
+counts are available for 1,003 destinations. Northwest Hills, Connecticut
+(`09/20100`), still needs a disclosure-cleared 2014 total. The package also
+needs to address historical boundary changes, including the Carolina state
+line, and the concentration of unresolved flows before a fit decision.
+[Historical source qualification and receipts](findings/geography-flow-historical-calibration.md)
+
 ### Original denominator
 
 For each origin, define a common complete eligible destination frame
@@ -259,7 +297,7 @@ admission wait for review of a concrete package.
 
 | Evidence pending owner approval | Home in this spec |
 | --- | --- |
-| Specific native artifact, endpoint map, frozen directed predictor, distance and jobs inputs, and independently authorized calibration data and fitted parameters. | [Artifact, endpoint map and prediction](#artifact-endpoint-map-and-prediction) |
+| Specific native artifact, endpoint map, frozen directed predictor, distance inputs, frozen jobs input implementing the selected QCEW measure, and independently authorized calibration data and fitted parameters. | [Artifact, endpoint map and prediction](#artifact-endpoint-map-and-prediction) |
 | Exact eligible workplace-PUMA registry and evidence that both predictors cover the original denominator domain. | [Original denominator](#original-denominator) |
 | Exact r5 member list in the approved upstream commuting entry. Once admitted, use those authenticated members to measure coverage against the approved minima before scoring. | [Authenticated evidence and coverage](#authenticated-evidence-and-coverage) |
 
@@ -292,3 +330,6 @@ approved aggregate judging results with their coverage and limitations.
 [stage28-floor]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/naics-evaluation-data-stage-28-findings.md#55-coverage-at-a-floor-of-32
 [r8]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage
 [am4]: https://github.com/lowmason/embedding-data/blob/03def79cda114d4a661083e91286e8a1ef7e1192/specs/evaluation-protocol.md#section-4-2023-ita-area-mix
+[bls-jobs]: https://www.bls.gov/cew/publications/employment-and-wages-annual-averages/2024/home.htm
+[public-jobs-pins]: findings/workplace-area-mix-industry-qualification.md#public-county-qcew-feasibility
+[lodes-faq]: https://lehd.ces.census.gov/applications/help/onthemap/faqs.html
