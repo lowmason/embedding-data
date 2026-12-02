@@ -170,6 +170,10 @@ def test_pilot_enumerates_slice_and_full_wage_group(releases, tmp_path):
         return all(row[k] == v for k, v in keys.items())
     mid, = [r for table, r in subset if table == 'targets' and matches(r)]
     assert (mid['n_unweighted'], mid['value']) == (2, 40000.25)
+    upper_key = dict(keys, measure='quantile_75')
+    upper, = [r for table, r in subset if table == 'targets'
+              and all(r[k] == v for k, v in upper_key.items())]
+    assert upper['value'] == 60000.25
     group = ('civilian_employed', 'industry', 'strict', mid['unit_a'])
     full = list(pilot(root, selected, tmp_path, wage_groups={group}))
     assert len([r for t, r in full if t == 'targets']) == 3
