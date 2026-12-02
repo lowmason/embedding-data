@@ -198,19 +198,50 @@ def _equal(left, right):
     return check['schema_equal'] and check['values_equal']
 
 
+def _feature_membership(bundle, frames):
+    # Target and replicate feature keys are checked against support below. Include
+    # component and undefined support, unused endpoints, and unavailability diagnostics.
+    documented = pl.lit('documented').alias('availability')
+    units = frames['units'].filter(kind='profile_feature').select(
+        pl.lit(bundle).alias('source'), pl.col('unit_type').alias('feature'), documented)
+    support = frames['support'].filter(family='worker_profile').select(
+        'source', pl.col('unit_b_type').alias('feature'), documented)
+    diagnostics = frames['diagnostics'].filter(family='worker_profile').select(
+        'source', 'feature', pl.when(pl.col('reason') == 'source_feature_unavailable')
+        .then(pl.lit('unavailable')).otherwise(pl.lit('documented')).alias('availability'))
+    keys = ['source', 'feature', 'availability']
+    referenced = pl.concat([units, support, diagnostics]).unique().sort(keys)
+    _refuse(_equal(referenced, frames['features'].select(keys)), 'feature_registry')
+
+
+def _comparison_membership(pool, paired):
+    keys = KEYS['staffing_comparison']
+    shared = (pool.filter(frame='sector_major', point_status='defined')
+              .with_columns(pl.col('universe').str.split(':').list.last().alias('policy')))
+    # Each supported side contributes one presence flag, irrespective of its number of measures.
+    sides = ['acs_present', 'cps_present']
+    expected = (shared.group_by(keys).agg((pl.col('source') == source).any().alias(flag)
+                for source, flag in zip(('acs', 'cps'), sides, strict=True)).sort(keys))
+    _refuse(_equal(expected.select(*keys, *sides), paired.select(*keys, *sides)),
+            'comparison_support')
+
+
 def summarize(bundle, directory: Path, design):
     frames = {n: pl.scan_parquet(directory / (n + '.parquet')) for n in tables(bundle)}
     counts = {n: _valid_order(n, frame) for n, frame in frames.items()}
     targets, support, reps = [frames[k] for k in ('targets', 'support', 'replicates')]
     for name in ('support', 'replicates', 'targets'):
         _design_checks(frames[name], name, bundle)
+    _feature_membership(bundle, frames)
     units = frames['units'].select('unit_type', 'unit')
     for side in 'ab':
-        endpoints = targets.select(pl.col('unit_' + side + '_type').alias('unit_type'),
+        endpoints = support.select(pl.col('unit_' + side + '_type').alias('unit_type'),
                                    pl.col('unit_' + side).alias('unit'))
         _refuse(endpoints.join(units, on=['unit_type', 'unit'], how='anti').limit(1)
                 .collect(engine='streaming').is_empty(), 'unit_membership')
     pool = support.filter(record_kind='pool', component='pool')
+    if bundle == 'cps':
+        _comparison_membership(pool, frames['staffing_comparison'])
     native = pool.filter(frame='native', point_status='defined')
     method = (pl.when(pl.col('se_status') != 'defined').then(pl.lit('none'))
               .when(pl.col('sample_set').str.starts_with('monthly')).then(pl.lit('bootstrap'))
@@ -237,8 +268,13 @@ def summarize(bundle, directory: Path, design):
     definitions = ['source', 'family', 'sample_set', 'universe', 'unit_a_type', 'unit_b_type',
                    'measure', 'se_method']
     products = targets.group_by(definitions).len().sort(definitions).collect(engine='streaming')
-    support_keys = ['frame', *definitions[:-1], 'point_status', 'point_reason', 'se_status']
-    availability = pool.group_by(support_keys).len().sort(support_keys).collect(engine='streaming')
+    support_keys = ['frame', *definitions[:-1], 'point_status', 'point_reason', 'se_status',
+                    'se_reason']
+    # Count statistics by cause. Support retains the individual replicate IDs and reasons.
+    cause = (pl.col('se_reason').str.replace_all(r'\b\d+:', '').str.split(',')
+             .list.unique().list.sort().list.join(','))
+    availability = (pool.with_columns(cause).group_by(support_keys).len().sort(support_keys)
+                    .collect(engine='streaming'))
     reasons = ['source', 'family', 'component', 'axis', 'base_universe', 'policy',
                'feature', 'partition_kind', 'reason']
     # Rollup diagnostics contain both a national total and its sector breakdown.

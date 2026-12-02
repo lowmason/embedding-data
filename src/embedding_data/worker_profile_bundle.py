@@ -51,7 +51,11 @@ paths target_contract target_inputs target_io worker_profile_bundle worker_profi
 worker_profile_estimation worker_profile_inputs worker_profile_references worker_profile_rules
 worker_profile_sources worker_profiles
 """.split()
-SOFTWARE_FILES = ('pyproject.toml', 'uv.lock', 'specs/worker-profiles-cps-cross-sections.md',
+# Documentary identity of the design approved with Plan 33. Retirement can move and
+# annotate that document; the executable modules and package resources below remain live inputs.
+APPROVED_DESIGN_COMMIT = '42ee6b526eb473d73333c15b16407184fae2a373'
+APPROVED_DESIGN_SHA256 = '778fa45e68879a17550f38f42fa97b42b278501b95e321aa486c72c5fc8e882e'
+SOFTWARE_FILES = ('pyproject.toml', 'uv.lock',
                   *(f'src/embedding_data/{module}.py' for module in MODULES))
 
 
@@ -81,6 +85,7 @@ def run_directory(data_dir, bundle, run_id):
 
 def software():
     return {'files': {f: target_io.file_record(paths.PROJECT_ROOT / f) for f in SOFTWARE_FILES},
+            'approved_design': dict(commit=APPROVED_DESIGN_COMMIT, sha256=APPROVED_DESIGN_SHA256),
             'python': sys.version, 'implementation': platform.python_implementation(),
             'dependencies': dict(sorted((d.metadata['Name'], d.version) for d in distributions())),
             'uv_lock_sha256': manifest.sha256_file(paths.PROJECT_ROOT / 'uv.lock')}

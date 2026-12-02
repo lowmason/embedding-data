@@ -16,6 +16,7 @@ from worker_profile_fixtures import seed_profiles, seed_stage12_chain
 
 from embedding_data import manifest, target_io
 from embedding_data import worker_profile_bundle as bundles
+from embedding_data import worker_profile_contract as contract
 from embedding_data import worker_profiles as cli
 from embedding_data.worker_profile_estimation import STAT_KEY
 
@@ -67,6 +68,12 @@ def _assert_acs(directory, targets):
 
 
 def _assert_cps(directory, targets, report):
+    groups = [r for r in report['support_availability'] if r['source'] == 'cps'
+              and r['family'] == 'staffing_pattern' and r['frame'] == 'native'
+              and r['universe'] == 'civilian_employed:strict' and r['measure'] == 'forward_share'
+              and r['point_status'] == 'defined' and r['se_status'] == 'undefined']
+    assert [(r['se_reason'], r['len']) for r in groups] == [('zero_denominator', 5)]
+    units = pl.read_parquet(directory / 'units.parquet')
     assert report['monthly_design']['caps_cents'] == [100 * x for x in range(11, 31)]
     # Twenty repeated (two-person) earner households followed in sort order by nine
     # distinct Stage 11 flow-control households. A point cell has mass 20 * 2 * 4.
@@ -118,6 +125,53 @@ def _assert_cps(directory, targets, report):
         assert (paired['acs_total'], paired['cps_total'], paired['delta_pp']) == (4, 8, 0)
         assert paired['acs_total_se'] == pytest.approx(math.sqrt(4 / 80) * 2)
         assert paired['cps_total_se'] == total['se']
+        for survey, n, exact, denominator in [('acs', 4, '8', 4), ('cps', 40, '160.0000', 8)]:
+            assert paired[survey + '_denominator_n_unweighted'] == n
+            assert paired[survey + '_denominator_weight_sum_exact'] == exact
+            assert paired[survey + '_denominator'] == denominator
+            for side, axis, code in [('a', 'industry', '811192' if survey == 'acs' else '8780'),
+                                     ('b', 'occupation', '111021' if survey == 'acs' else '0020')]:
+                kind, node = paired['unit_' + side + '_type'], paired['unit_' + side]
+                assert units.filter(unit_type=kind, unit=node, kind='selected_node').height == 1
+                mapping = units.filter(unit_type=f'{survey}_{axis}_category',
+                                       staffing_source=survey, staffing_native_code=code).row(
+                                           0, named=True)
+                assert mapping['staffing_disposition'] == 'assigned'
+                assert (mapping['staffing_frame_unit_type'], mapping['staffing_frame_unit']) == (
+                    kind, node)
+                assert mapping['staffing_reference_ids'] and mapping['staffing_reference_locators']
+            shared = (pl.scan_parquet(directory / 'support.parquet')
+                      .filter(frame='sector_major', source=survey, measure='forward_share',
+                              universe='civilian_employed:' + policy, component='pool',
+                              unit_a=paired['unit_a'], unit_b=paired['unit_b']).collect())
+            assert shared['denominator_weight_sum_exact'].to_list() == [exact]
+            assert shared['denominator_mass'].to_list() == [denominator]
+
+
+def _reject_incomplete_aggregates(directory, tmp_path):
+    # Isolate each damaged table in a private, unpublished aggregate directory.
+    scratch = tmp_path / 'incomplete'
+    scratch.mkdir()
+    for table in contract.tables('cps'):
+        shutil.copyfile(directory / (table + '.parquet'), scratch / (table + '.parquet'))
+    for table, transform, reason in [
+        ('features', lambda df: df.clear(), 'feature_registry'),
+        ('features', lambda df: df.filter(pl.col('feature') != 'cps_degfield'),
+         'feature_registry'),
+        ('features', lambda df: df.with_columns(pl.lit('unavailable').alias('availability')),
+         'feature_registry'),
+        ('features', lambda df: df.with_columns(pl.lit('documented').alias('availability')),
+         'feature_registry'),
+        ('staffing_comparison', lambda df: df.slice(1), 'comparison_support'),
+        ('staffing_comparison', lambda df: df.with_columns(pl.lit(False).alias('acs_present')),
+         'comparison_support'),
+    ]:
+        path = scratch / (table + '.parquet')
+        original = pl.read_parquet(directory / path.name)
+        transform(original).write_parquet(path)
+        with pytest.raises(ValueError, match=reason):
+            contract.summarize('cps', scratch, {})
+        shutil.copyfile(directory / path.name, path)
 
 
 def test_offline_stage12_chain(tmp_path, monkeypatch, capsys):
@@ -146,7 +200,17 @@ def test_offline_stage12_chain(tmp_path, monkeypatch, capsys):
                            (code_build, 'build'), (ipums_verification_run, 'measure'),
                            (ipums_conversion, 'convert')]:
         monkeypatch.setattr(module, method, forbidden)
-    for bundle in ('acs', 'cps'):
+    retired = tmp_path / 'retired_project'
+    shutil.copytree(bundles.paths.PROJECT_ROOT / 'src', retired / 'src')
+    for resource in ('uv.lock', 'pyproject.toml'):
+        shutil.copyfile(bundles.paths.PROJECT_ROOT / resource, retired / resource)
+    completed = retired / 'specs/completed'
+    completed.mkdir(parents=True)
+    (completed / 'worker-profiles-cps-cross-sections.md').write_text('Retired with closure notes.')
+    acs_root = case.root / 'derived/acs/worker-profiles'
+    for bundle in ('cps', 'acs'):
+        if bundle == 'cps':
+            assert not acs_root.exists()
         run = bundle + '_first'
         args = _replay_inputs(case, bundle, tmp_path)
         built = _cli([bundle, 'build', run, *args], capsys)
@@ -173,8 +237,13 @@ def test_offline_stage12_chain(tmp_path, monkeypatch, capsys):
             _assert_acs(directory, targets)
         else:
             _assert_cps(directory, targets, report)
-        verified = _cli([bundle, 'verify', run, *args, '--outputs-sha256',
-                               built['outputs_sha256']], capsys)
+        with monkeypatch.context() as patch:
+            patch.setattr(bundles.paths, 'PROJECT_ROOT', retired)
+            verified = _cli([bundle, 'verify', run, *args, '--outputs-sha256',
+                             built['outputs_sha256']], capsys)
+        if bundle == 'cps':
+            assert not acs_root.exists()
+            _reject_incomplete_aggregates(directory, tmp_path)
         assert verified['status'] == 'verified'
         assert verified['outputs_sha256'] == built['outputs_sha256']
         _repinned_tampering(case, bundle, directory)
@@ -299,7 +368,7 @@ def _repinned_tampering(case, bundle, original):
 
 
 @pytest.mark.parametrize('change', ['clean', 'late_source', 'late_software', 'other_lineage',
-                                    'shift'])
+                                    'shift', 'missing_registry'])
 def test_build_failures_before_publication(tmp_path, monkeypatch, change):
     from test_acs_worker_profiles import code
 
@@ -327,7 +396,9 @@ def test_build_failures_before_publication(tmp_path, monkeypatch, change):
         fixture.dirs['mapping'] / 'acs_code_lookup.parquet')
     fixture.repin('mapping', 'acs_code_lookup.parquet')
     if change == 'clean':
-        assert bundles.build(fixture.root, 'acs', 'ok', fixture.acs)['outputs_sha256']
+        result = bundles.build(fixture.root, 'acs', 'ok', fixture.acs)
+        receipt = fixture.root / 'derived/acs/worker-profiles/ok/outputs.json'
+        assert result['outputs_sha256'] == manifest.sha256_file(receipt)
         return
 
     reason = 'bundle_invalid'
@@ -351,6 +422,14 @@ def test_build_failures_before_publication(tmp_path, monkeypatch, change):
         monkeypatch.setattr(bundles, 'software', lambda: {**production_software(),
                                                           'changes': len(snapshots)})
         reason = 'input_member' if change == 'late_source' else 'software_changed'
+    elif change == 'missing_registry':
+        write_profiles = bundles.acs_worker_profiles.write_acs_profiles
+
+        def omit_features(selected, directory):
+            fragment = write_profiles(selected, directory)
+            return {name: file for name, file in fragment.items() if name != 'features'}
+
+        monkeypatch.setattr(bundles.acs_worker_profiles, 'write_acs_profiles', omit_features)
     elif change == 'other_lineage':
         file = fixture.dirs['mapping'] / 'inputs.json'
         data = json.loads(file.read_text())
@@ -377,8 +456,11 @@ print(json.dumps(sorted('src/embedding_data/' + Path(m.__file__).name
     run = subprocess.run([sys.executable, '-c', probe], check=True, capture_output=True, text=True)
     frozen = bundles.software()
     assert set(json.loads(run.stdout)) <= set(frozen['files'])
-    assert {'uv.lock', 'pyproject.toml', 'specs/worker-profiles-cps-cross-sections.md'} <= set(
-        frozen['files'])
+    assert {'uv.lock', 'pyproject.toml'} <= set(frozen['files'])
+    assert frozen['approved_design'] == {
+        'commit': '42ee6b526eb473d73333c15b16407184fae2a373',
+        'sha256': '778fa45e68879a17550f38f42fa97b42b278501b95e321aa486c72c5fc8e882e',
+    }
     assert frozen['uv_lock_sha256'] == frozen['files']['uv.lock']['sha256']
     assert frozen['python'] == sys.version
     assert frozen['dependencies']['polars'] == version('polars')
@@ -394,8 +476,6 @@ print(json.dumps(sorted('src/embedding_data/' + Path(m.__file__).name
     ('frame', 'sector_major'), ('sample_set', 'asec-2024'), ('pool_divisor', 2),
 ])
 def test_invalid_aggregate_design(field, value):
-    from embedding_data import worker_profile_contract as contract
-
     row = dict(source='cps', family='migration_flow', unit_a_type='state', unit_b_type='state',
                unit_a='geography:2025:state:06', unit_b='geography:2025:state:01',
                frame='native', measure='annual_total', universe='interstate_movers:strict',
