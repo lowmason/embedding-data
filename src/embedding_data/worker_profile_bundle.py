@@ -1,11 +1,13 @@
 '''Build immutable national worker profile aggregates and verify their complete offline replay.'''
 
+import json
 import os
 import platform
 import shutil
 import sys
 from contextlib import contextmanager
 from importlib.metadata import distributions
+from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -158,6 +160,13 @@ def check_pin(directory, pin):
     return file
 
 
+def _same_json(left, right):
+    # Python equality aliases true to 1 and integral floats to counts. Compare
+    # canonical tokens so object order is immaterial and literal types survive.
+    encode = json.JSONEncoder(sort_keys=True, allow_nan=False).iterencode
+    return all(a == b for a, b in zip_longest(encode(left), encode(right)))
+
+
 def _authenticate(directory, bundle, pin):
     file = check_pin(directory, pin)
     names = _names(bundle)
@@ -165,7 +174,7 @@ def _authenticate(directory, bundle, pin):
         raise BundleError('member_set')
     if any(not target_io.relative_file(directory, name).is_file() for name in names):
         raise BundleError('member_set')
-    if read_json(file) != target_io.inventory(directory, names):
+    if not _same_json(read_json(file), target_io.inventory(directory, names)):
         raise BundleError('output_inventory')
 
 
@@ -176,7 +185,7 @@ def verify(data_dir: Path, bundle: str, run_id: str, selection: dict, *, outputs
         _authenticate(directory, bundle, outputs_sha256)
         frozen = software()
         selected = select_inputs(data_dir, bundle, selection)
-        if read_json(directory / 'inputs.json') != _inputs(run_id, selected, frozen):
+        if not _same_json(read_json(directory / 'inputs.json'), _inputs(run_id, selected, frozen)):
             raise BundleError('recorded_inputs')
         with TemporaryDirectory() as tmp:
             # macOS may spell the system temp directory through /var. The source reader
@@ -192,7 +201,8 @@ def verify(data_dir: Path, bundle: str, run_id: str, selection: dict, *, outputs
                                         chunk_size=contract.BATCH)
                 if not check['schema_equal'] or not check['values_equal']:
                     raise BundleError('table_replay')
-            if read_json(directory / 'report.json') != read_json(replay / 'report.json'):
+            if not _same_json(read_json(directory / 'report.json'),
+                              read_json(replay / 'report.json')):
                 raise BundleError('report_replay')
         _recheck(selected, frozen)
         _authenticate(directory, bundle, outputs_sha256)

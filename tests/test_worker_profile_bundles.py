@@ -238,8 +238,8 @@ def test_wrong_detached_pin_precedes_report_and_selection_parsing(tmp_path, caps
 
 
 def _repinned_tampering(case, bundle, original):
-    mutations = (['se', 'weight', 'report', 'selection', 'member'] if bundle == 'acs' else
-                 ['missing_id', 'state'])
+    mutations = (['se', 'weight', 'report', 'report_type', 'selection', 'input_type',
+                  'inventory_type', 'member'] if bundle == 'acs' else ['missing_id', 'state'])
     for mutation in mutations:
         directory = original.parent / ('alter_' + mutation)
         shutil.copytree(original, directory)
@@ -247,14 +247,23 @@ def _repinned_tampering(case, bundle, original):
         inputs['run_id'] = directory.name
         if mutation == 'selection':
             inputs['selection']['codes']['sha256'] = 'f' * 64
+        if mutation == 'input_type':
+            citation = inputs['deliveries']['acs/core']['raw_citations'][0]
+            citation['size'] = float(citation['size'])
         target_io.write_json(directory / 'inputs.json', inputs)
         reason = 'table_replay'
-        if mutation == 'report':
+        if mutation in ('report', 'report_type'):
             report = json.loads((directory / 'report.json').read_text())
-            report['products'] = []
+            if mutation == 'report':
+                report['products'] = []
+            else:
+                one = next(p for p in report['products'] if p['len'] == 1)
+                one['len'] = True
             target_io.write_json(directory / 'report.json', report)
             reason = 'report_replay'
-        elif mutation == 'selection':
+        elif mutation == 'inventory_type':
+            reason = 'output_inventory'
+        elif mutation in ('selection', 'input_type'):
             reason = 'recorded_inputs'
         elif mutation == 'member':
             (directory / 'scratch').mkdir()
@@ -276,7 +285,11 @@ def _repinned_tampering(case, bundle, original):
                                      .otherwise(pl.col('unit_b')).alias('unit_b'))
             df.write_parquet(file)
         names = [f.name for f in directory.iterdir() if f.is_file() and f.name != 'outputs.json']
-        target_io.write_json(directory / 'outputs.json', target_io.inventory(directory, names))
+        inventory = target_io.inventory(directory, names)
+        if mutation == 'inventory_type':
+            target = inventory['targets.parquet']
+            target['rows'] = float(target['rows'])
+        target_io.write_json(directory / 'outputs.json', inventory)
         before = {p.name: manifest.sha256_file(p) for p in directory.iterdir() if p.is_file()}
         with pytest.raises(bundles.BundleError, match=reason):
             bundles.verify(case.root, bundle, directory.name, getattr(case, bundle),
