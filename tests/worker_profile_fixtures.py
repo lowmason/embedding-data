@@ -1,11 +1,14 @@
 '''Small Stage 12 inputs in the on-disk formats of the five upstream runs.'''
 
+import csv
 import gzip
 import hashlib
+import io
 import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import httpx
 import polars as pl
@@ -15,6 +18,7 @@ from embedding_data import (
     acs_mapping_contract,
     acs_target_contract,
     cps_flow_units,
+    ipums_conversion,
     ipums_ddi,
     ipums_verification_run,
     manifest,
@@ -91,29 +95,32 @@ class ProfileFixture:
                 selection[key]['sha256'] = manifest.sha256_file(file)
 
 
-def _delivery(root, profile, delivery_id):
+def _delivery(root, profile, delivery_id, cases=None):
     directory = root / 'raw' / profile / delivery_id
     directory.mkdir(parents=True)
     samples = SAMPLES[profile]
     collection, number = delivery_id.split('_')
     definition = directory / 'extract.json'
+    xml = directory / f'{delivery_id}.xml'
+    csv_gz = directory / f'{delivery_id}.csv.gz'
+    parquet = root / 'derived' / profile / f'{delivery_id}.parquet'
+    parquet.parent.mkdir(parents=True)
+    if cases is None:
+        years = [int(sample[2:6] if collection == 'usa' else sample[3:7]) for sample in samples]
+        fields = ['YEAR']
+        xml.write_text('<codeBook><dataDscr><var name="YEAR"/></dataDscr></codeBook>')
+        csv_gz.write_bytes(gzip.compress(('YEAR\n' + ''.join(f'{y}\n' for y in years)).encode()))
+        pl.DataFrame({'YEAR': years}).write_parquet(parquet)
+    else:
+        fields = _aligned_delivery(profile, cases, xml, csv_gz, parquet)
     # Keep original insertion order, as in the submitted definition.
     definition.write_text(json.dumps({'collection': collection, 'dataFormat': 'csv',
                                       'samples': dict.fromkeys(samples, {}),
-                                      'variables': {'YEAR': {}}}))
-    xml = directory / f'{delivery_id}.xml'
-    xml.write_text('<codeBook><dataDscr><var name="YEAR"/></dataDscr></codeBook>')
-    csv = directory / f'{delivery_id}.csv.gz'
-    years = [int(sample[2:6] if collection == 'usa' else sample[3:7]) for sample in samples]
-    rows = ''.join(f'{year}\n' for year in years)
-    csv.write_bytes(gzip.compress(('YEAR\n' + rows).encode()))
+                                      'variables': dict.fromkeys(fields, {})}))
     entries = [manifest.describe_file(file, root / 'raw', retrieved_at=datetime.now(UTC),
                client='fixture', client_version='fixture', collection=collection,
-               extract_number=int(number), samples=samples) for file in (definition, xml, csv)]
+               extract_number=int(number), samples=samples) for file in (definition, xml, csv_gz)]
     manifest.append_entries(root / 'raw/manifest.jsonl', entries)
-    parquet = root / 'derived' / profile / f'{delivery_id}.parquet'
-    parquet.parent.mkdir(parents=True)
-    pl.DataFrame({'YEAR': years}).write_parquet(parquet)
     return {'delivery_id': delivery_id, 'parquet': parquet.relative_to(root).as_posix(),
             'parquet_record': target_io.file_record(parquet),
             'raw_citations': json.loads(json.dumps([asdict(entry) for entry in entries])),
@@ -153,7 +160,7 @@ def _receipt_identity(raw_root, registry, name):
             'receipt': json.loads(json.dumps(asdict(entry)))}
 
 
-def seed_profiles(tmp_path):
+def seed_profiles(tmp_path, *, source_cases=None):
     root = tmp_path / 'data'
     dirs = {k: root / 'derived' / sub / (k + '_fixture') for k, sub in ROOTS.items()}
     naics, soc, paths = tree_frames()
@@ -161,15 +168,17 @@ def seed_profiles(tmp_path):
         'naics_nodes': naics, 'soc_nodes': soc, 'code_paths': paths}),
         'geography': _graph_run(dirs['geography'], 'geography-v1', {
             'geography_nodes': pl.DataFrame(schema=naics.schema)})}
-    deliveries = {profile: _delivery(root, profile, delivery_id)
-                  for profile, delivery_id in [('acs/core', 'usa_1'),
-                                               ('cps/monthly', 'cps_4'),
-                                               ('cps/asec', 'cps_5')]}
+    deliveries = {}
+    for profile, delivery_id in [('acs/core', 'usa_1'), ('cps/monthly', 'cps_4'),
+                                 ('cps/asec', 'cps_5')]:
+        cases = None if source_cases is None else source_cases.get(profile, {})
+        deliveries[profile] = _delivery(root, profile, delivery_id, cases)
     receipts = {k: _receipt_identity(root / 'raw', registry, k) for k, registry in [
         ('stage7_receipt', 'ipums-verification'), ('stage8_receipt', 'acs-mapping'),
         ('cps_receipt', 'cps-job-flows')]}
     r7 = receipts['stage7_receipt']
-    parity = pl.DataFrame([(p, d['delivery_id'], True, True, len(SAMPLES[p]), len(SAMPLES[p]))
+    parity = pl.DataFrame([(p, d['delivery_id'], True, True, d['parquet_record']['rows'],
+                            d['parquet_record']['rows'])
                            for p, d in deliveries.items()],
                           schema=ipums_verification_run.PARITY_SCHEMA, orient='row')
     selection_text = json.dumps({p: {'delivery': d['delivery_id'], 'parquet': d['parquet']}
@@ -196,8 +205,7 @@ def seed_profiles(tmp_path):
     pins['mapping'] = _run(dirs['mapping'], {
         'schema_version': 'acs-mapping-v1', 'selected_upstreams': upstreams, 'sources': source,
         'references': references}, {
-        'acs_core_canonical': pl.DataFrame(schema=acs_mapping_contract.companion_schema(
-            {'YEAR': pl.Int64})),
+        'acs_core_canonical': _companion(root, source['acs/core'], source_cases),
         'acs_code_lookup': pl.DataFrame(schema=acs_mapping_contract.CODE_SCHEMA)})
     parent = {'run_id': pins['mapping']['id'], 'outputs_sha256': pins['mapping']['sha256']}
     tables = {key: pl.DataFrame(schema=schema) for key, schema in {
@@ -225,3 +233,470 @@ def seed_profiles(tmp_path):
     return ProfileFixture(root, dirs, {k: pins[k] for k in ['codes', 'ipums', 'mapping']},
                           {k: pins[k] for k in ['codes', 'ipums', 'geography', 'acs_staffing',
                                                 'cps_units', 'earnings']})
+
+
+# Released DDI code/label examples. These fixtures contain no source records.
+def source_metadata(profile):
+    domains = {}
+    domains['acs_SEX'] = {
+        '1': 'Male', '2': 'Female', '9': 'Missing/blank',
+    }
+    domains['acs_AGE'] = (
+        {f'{n:03d}': str(n) for n in range(1, 90)}
+        | {f'{n:03d}': str(n) for n in range(91, 100)}
+        | {f'{n:03d}': str(n) for n in range(101, 112)}
+        | {f'{n:03d}': str(n) for n in range(113, 115)}
+        | {f'{n:03d}': str(n) for n in range(116, 136)}
+        | {f'{n:03d}': str(n) for n in range(140, 141)}
+        | {
+        '000': 'Less than 1 year old', '090': '90 (90+ in 1980 and 1990)',
+        '100': '100 (100+ in 1960-1970)', '112': '112 (112+ in the 1980 internal data)',
+        '115': '115 (115+ in the 1990 internal data)', '999': 'Missing',
+    })
+    domains['acs_EDUCD'] = {
+        '000': 'N/A or no schooling', '001': 'N/A', '002': 'No schooling completed',
+        '010': 'Nursery school to grade 4', '011': 'Nursery school, preschool',
+        '012': 'Kindergarten', '013': 'Grade 1, 2, 3, or 4', '014': 'Grade 1', '015': 'Grade 2',
+        '016': 'Grade 3', '017': 'Grade 4', '020': 'Grade 5, 6, 7, or 8', '021': 'Grade 5 or 6',
+        '022': 'Grade 5', '023': 'Grade 6', '024': 'Grade 7 or 8', '025': 'Grade 7',
+        '026': 'Grade 8', '030': 'Grade 9', '040': 'Grade 10', '050': 'Grade 11',
+        '060': 'Grade 12', '061': '12th grade, no diploma',
+        '062': 'High school graduate or GED', '063': 'Regular high school diploma',
+        '064': 'GED or alternative credential', '065': 'Some college, but less than 1 year',
+        '070': '1 year of college', '071': '1 or more years of college credit, no degree',
+        '080': '2 years of college', '081': "Associate's degree, type not specified",
+        '082': "Associate's degree, occupational program",
+        '083': "Associate's degree, academic program", '090': '3 years of college',
+        '100': '4 years of college', '101': "Bachelor's degree", '110': '5+ years of college',
+        '111': '6 years of college (6+ in 1960-1970)', '112': '7 years of college',
+        '113': '8+ years of college', '114': "Master's degree",
+        '115': "Professional degree beyond a bachelor's degree", '116': 'Doctoral degree',
+        '999': 'Missing',
+    }
+    domains['acs_DEGFIELD'] = {
+        '00': 'N/A', '11': 'Agriculture', '13': 'Environment and Natural Resources',
+        '14': 'Architecture', '15': 'Area, Ethnic, and Civilization Studies',
+        '19': 'Communications', '20': 'Communication Technologies',
+        '21': 'Computer and Information Sciences',
+        '22': 'Cosmetology Services and Culinary Arts',
+        '23': 'Education Administration and Teaching', '24': 'Engineering',
+        '25': 'Engineering Technologies', '26': 'Linguistics and Foreign Languages',
+        '29': 'Family and Consumer Sciences', '32': 'Law',
+        '33': 'English Language, Literature, and Composition',
+        '34': 'Liberal Arts and Humanities', '35': 'Library Science',
+        '36': 'Biology and Life Sciences', '37': 'Mathematics and Statistics',
+        '38': 'Military Technologies',
+        '40': 'Interdisciplinary and Multi-Disciplinary Studies (General)',
+        '41': 'Physical Fitness, Parks, Recreation, and Leisure',
+        '48': 'Philosophy and Religious Studies', '49': 'Theology and Religious Vocations',
+        '50': 'Physical Sciences',
+        '51': 'Nuclear, Industrial Radiology, and Biological Technologies', '52': 'Psychology',
+        '53': 'Criminal Justice and Fire Protection',
+        '54': 'Public Affairs, Policy, and Social Work', '55': 'Social Sciences',
+        '56': 'Construction Services', '57': 'Electrical and Mechanic Repairs and Technologies',
+        '58': 'Precision Production and Industrial Arts',
+        '59': 'Transportation Sciences and Technologies', '60': 'Fine Arts',
+        '61': 'Medical and Health Sciences and Services', '62': 'Business', '64': 'History',
+    }
+    domains['acs_EMPSTATD'] = {
+        '00': 'N/A', '10': 'At work', '11': 'At work, public emerg',
+        '12': 'Has job, not working', '13': 'Armed forces', '14': 'Armed forces--at work',
+        '15': 'Armed forces--not at work but with job', '20': 'Unemployed',
+        '21': 'Unemp, exper worker', '22': 'Unemp, new worker', '30': 'Not in Labor Force',
+        '31': 'NILF, housework', '32': 'NILF, unable to work', '33': 'NILF, school',
+        '34': 'NILF, other', '99': 'Unknown/Illegible',
+    }
+    domains['acs_CLASSWKRD'] = {
+        '00': 'N/A', '10': 'Self-employed', '11': 'Employer', '12': 'Working on own account',
+        '13': 'Self-employed, not incorporated', '14': 'Self-employed, incorporated',
+        '20': 'Works for wages', '21': 'Works on salary (1920)', '22': 'Wage/salary, private',
+        '23': 'Wage/salary at non-profit', '24': 'Wage/salary, government',
+        '25': 'Federal govt employee', '26': 'Armed forces', '27': 'State govt employee',
+        '28': 'Local govt employee', '29': 'Unpaid family worker', '98': 'Illegible',
+        '99': 'Unknown',
+    }
+    domains['acs_WKSWORK2'] = {
+        '0': 'N/A', '1': '1-13 weeks', '2': '14-26 weeks', '3': '27-39 weeks',
+        '4': '40-47 weeks', '5': '48-49 weeks', '6': '50-52 weeks',
+    }
+    domains['acs_UHRSWORK'] = (
+        {f'{n:02d}': str(n) for n in range(1, 99)}
+        | {
+        '00': 'N/A', '99': '99 (Topcode)',
+    })
+    domains['acs_QAGE'] = {
+        '0': 'Entered as written', '1': 'Failed edit', '2': 'Illegible', '3': 'Missing',
+        '4': 'Allocated', '5': 'Illegible', '6': 'Missing', '7': 'Original entry illegible',
+        '8': 'Original entry missing or failed edit',
+    }
+    domains['acs_QEDUC'] = {
+        '0': 'Original entry or Inapplicable (not in universe)', '1': 'Failed edit',
+        '2': 'Failed edit/illegible', '3': 'Failed edit/missing', '4': 'Consistency edit',
+        '5': 'Consistency edit/allocated, hot deck', '6': 'Failed edit/missing',
+        '7': 'Illegible', '8': 'Illegible/missing or failed edit',
+    }
+    domains['acs_QDEGFIELD'] = {
+        '0': 'Not allocated', '4': 'Allocated',
+    }
+    domains['acs_QCLASSWK'] = {
+        '0': 'Original entry or Inapplicable (not in universe)', '1': 'Failed edit',
+        '2': 'Illegible', '3': 'Missing', '4': 'Allocated', '5': 'Illegible', '6': 'Missing',
+        '7': 'Original entry illegible', '8': 'Original entry missing or failed edit',
+    }
+    domains['acs_QUHRSWOR'] = {
+        '0': 'Not allocated', '3': 'Allocated, direct', '4': 'Allocated',
+        '5': 'Allocated, indirect', '9': 'Allocated, direct/indirect',
+    }
+    domains['acs_QWKSWORK2'] = {
+        '0': 'Original entry or Inapplicable (not in universe)', '1': 'Failed edit',
+        '2': 'Illegible', '3': 'Missing', '4': 'Allocated, pre-edit',
+        '5': 'Allocated, hot deck', '6': 'Missing', '7': 'Original entry illegible',
+        '8': 'Original entry missing or failed edit',
+    }
+    domains['cps_MISH'] = {
+        '1': 'One', '2': 'Two', '3': 'Three', '4': 'Four', '5': 'Five', '6': 'Six',
+        '7': 'Seven', '8': 'Eight',
+    }
+    domains['cps_AGE'] = (
+        {f'{n:02d}': str(n) for n in range(1, 90)}
+        | {f'{n:02d}': str(n) for n in range(91, 99)}
+        | {
+        '00': 'Under 1 year', '90': '90 (90+, 1988-2002)', '99': '99+',
+    })
+    domains['cps_SEX'] = {
+        '1': 'Male', '2': 'Female', '9': 'NIU',
+    }
+    domains['cps_QAGE'] = {
+        '00': 'No change', '01': 'Blank to value', '02': 'Value to value', '03': 'Allocated',
+        '04': 'Value to allocated value', '05': 'Blank to allocated value',
+        '06': "Don't know to allocated value", '07': 'Refused to allocated value',
+        '08': 'Blank to longitudinal value', '09': "Don't know to longitudinal value",
+        '10': 'Refused to longitudinal value',
+    }
+    domains['cps_QSEX'] = {
+        '00': 'No change', '01': 'Blank to value', '02': 'Value to value', '03': 'Allocated',
+        '04': "Don't know to value", '05': 'Refused to value', '06': 'Blank to allocated value',
+        '07': "Don't know to allocated value", '08': 'Refused to allocated value',
+        '09': 'Blank to longitudinal value', '10': "Don't know to longitudinal value",
+        '11': 'Refused to longitudinal value', '12': 'Allocated by IPUMS',
+    }
+    domains['cps_EMPSTAT'] = {
+        '00': 'NIU', '01': 'Armed Forces', '10': 'At work',
+        '12': 'Has job, not at work last week', '20': 'Unemployed',
+        '21': 'Unemployed, experienced worker', '22': 'Unemployed, new worker',
+        '30': 'Not in labor force', '31': 'NILF, housework', '32': 'NILF, unable to work',
+        '33': 'NILF, school', '34': 'NILF, other', '35': 'NILF, unpaid, lt 15 hours',
+        '36': 'NILF, retired',
+    }
+    domains['cps_UHRSWORK1'] = {
+        '000': '0 hours', '997': 'Hours vary', '999': 'NIU/Missing',
+    }
+    domains['cps_QUHRSWORK1'] = {
+        '00': 'Not allocated, NIU, or no change', '04': 'Allocated - no method specified',
+        '11': 'Blank to value', '12': "Don't know to value", '13': 'Refused to value',
+        '21': 'Blank to longitudinal value', '22': "Don't know to longitudinal value",
+        '23': 'Refused to longitudinal value', '41': 'Blank to allocated value',
+        '42': "Don't know to allocated value", '43': 'Refused to allocated value',
+    }
+    domains['cps_QEMPSTAT'] = {
+        '0': 'No change or children or armed forces', '1': 'Value to blank',
+        '2': 'Blank to value', '3': 'Value to value', '4': 'Allocated',
+        '5': 'Blank to allocated value', '6': 'Blank to longitudinal value',
+    }
+    domains['cps_QIND'] = {
+        '0': 'No change or children or armed forces', '1': 'Value to blank',
+        '2': 'Blank to value', '3': 'Value to value', '4': 'Allocated',
+        '5': 'Value to allocated value', '6': 'Blank to allocated value',
+        '7': 'Blank to longitudinal value',
+    }
+    domains['cps_EDUC'] = {
+        '000': 'NIU or no schooling', '001': 'NIU or blank', '002': 'None or preschool',
+        '010': 'Grades 1, 2, 3, or 4', '011': 'Grade 1', '012': 'Grade 2', '013': 'Grade 3',
+        '014': 'Grade 4', '020': 'Grades 5 or 6', '021': 'Grade 5', '022': 'Grade 6',
+        '030': 'Grades 7 or 8', '031': 'Grade 7', '032': 'Grade 8', '040': 'Grade 9',
+        '050': 'Grade 10', '060': 'Grade 11', '070': 'Grade 12',
+        '071': '12th grade, no diploma', '072': '12th grade, diploma unclear',
+        '073': 'High school diploma or equivalent', '080': '1 year of college',
+        '081': 'Some college but no degree', '090': '2 years of college',
+        '091': "Associate's degree, occupational/vocational program",
+        '092': "Associate's degree, academic program", '100': '3 years of college',
+        '110': '4 years of college', '111': "Bachelor's degree", '120': '5+ years of college',
+        '121': '5 years of college', '122': '6+ years of college', '123': "Master's degree",
+        '124': 'Professional school degree', '125': 'Doctorate degree',
+        '999': 'Missing/Unknown',
+    }
+    domains['cps_QEDUC'] = {
+        '00': 'No change', '01': 'Allocated', '02': 'Value to blank',
+        '03': 'Blank to allocated value', '04': "Don't know to allocated value",
+        '05': 'Refused to allocated value', '06': 'Blank to longitudinal value',
+        '07': "Don't know to longitudinal value", '08': 'Refused to longitudinal value',
+        '09': "Don't know to blank", '10': 'Refused to blank',
+    }
+    domains['cps_PAIDHOUR'] = {
+        '0': 'NIU', '1': 'No', '2': 'Yes', '6': 'Refused', '7': "Don't Know",
+    }
+    domains['cps_ELIGORG'] = {
+        '0': 'Not eligible', '1': 'Eligible',
+    }
+    domains['cps_QHOURWAG'] = {
+        '0': 'No change or children or armed forces', '1': 'Value to blank',
+        '2': 'Blank to value', '3': 'Value to value', '4': 'Allocated',
+    }
+    domains['cps_QPAIDHOU'] = {
+        '-1': 'No change / not allocated', '00': 'Value - no change', '01': 'Blank - no change',
+        '02': "Don't know - no change", '03': 'Refused - no change',
+        '04': 'Allocated - no method specified', '10': 'Value to value', '11': 'Blank to value',
+        '12': "Don't know to value", '13': 'Refused to value', '50': 'Value to blank',
+        '52': "Don't know to blank", '53': 'Refused to blank',
+    }
+    domains['cps_STATEFIP'] = {
+        '01': 'Alabama', '02': 'Alaska', '04': 'Arizona', '05': 'Arkansas', '06': 'California',
+        '08': 'Colorado', '09': 'Connecticut', '10': 'Delaware', '11': 'District of Columbia',
+        '12': 'Florida', '13': 'Georgia', '15': 'Hawaii', '16': 'Idaho', '17': 'Illinois',
+        '18': 'Indiana', '19': 'Iowa', '20': 'Kansas', '21': 'Kentucky', '22': 'Louisiana',
+        '23': 'Maine', '24': 'Maryland', '25': 'Massachusetts', '26': 'Michigan',
+        '27': 'Minnesota', '28': 'Mississippi', '29': 'Missouri', '30': 'Montana',
+        '31': 'Nebraska', '32': 'Nevada', '33': 'New Hampshire', '34': 'New Jersey',
+        '35': 'New Mexico', '36': 'New York', '37': 'North Carolina', '38': 'North Dakota',
+        '39': 'Ohio', '40': 'Oklahoma', '41': 'Oregon', '42': 'Pennsylvania',
+        '44': 'Rhode Island', '45': 'South Carolina', '46': 'South Dakota', '47': 'Tennessee',
+        '48': 'Texas', '49': 'Utah', '50': 'Vermont', '51': 'Virginia', '53': 'Washington',
+        '54': 'West Virginia', '55': 'Wisconsin', '56': 'Wyoming',
+        '61': 'Maine-New Hampshire-Vermont', '65': 'Montana-Idaho-Wyoming',
+        '68': 'Alaska-Hawaii', '69': 'Nebraska-North Dakota-South Dakota',
+        '70': 'Maine-Massachusetts-New Hampshire-Rhode Island-Vermont',
+        '71': 'Michigan-Wisconsin', '72': 'Minnesota-Iowa',
+        '73': 'Nebraska-North Dakota-South Dakota-Kansas', '74': 'Delaware-Virginia',
+        '75': 'North Carolina-South Carolina', '76': 'Alabama-Mississippi',
+        '77': 'Arkansas-Oklahoma', '78': 'Arizona-New Mexico-Colorado',
+        '79': 'Idaho-Wyoming-Utah-Montana-Nevada', '80': 'Alaska-Washington-Hawaii',
+        '81': 'New Hampshire-Maine-Vermont-Rhode Island', '83': 'South Carolina-Georgia',
+        '84': 'Kentucky-Tennessee', '85': 'Arkansas-Louisiana-Oklahoma',
+        '87': 'Iowa-N Dakota-S Dakota-Nebraska-Kansas-Minnesota-Missouri',
+        '88': 'Washington-Oregon-Alaska-Hawaii',
+        '89': 'Montana-Wyoming-Colorado-New Mexico-Utah-Nevada-Arizona',
+        '90': 'Delaware-Maryland-Virginia-West Virginia', '99': 'State not identified',
+    }
+    domains['cps_MIGSTA1'] = {
+        '00': 'NIU', '01': 'Alabama', '02': 'Alaska', '04': 'Arizona', '05': 'Arkansas',
+        '06': 'California', '08': 'Colorado', '09': 'Connecticut', '10': 'Delaware',
+        '11': 'District of Columbia', '12': 'Florida', '13': 'Georgia', '15': 'Hawaii',
+        '16': 'Idaho', '17': 'Illinois', '18': 'Indiana', '19': 'Iowa', '20': 'Kansas',
+        '21': 'Kentucky', '22': 'Louisiana', '23': 'Maine', '24': 'Maryland',
+        '25': 'Massachusetts', '26': 'Michigan', '27': 'Minnesota', '28': 'Mississippi',
+        '29': 'Missouri', '30': 'Montana', '31': 'Nebraska', '32': 'Nevada',
+        '33': 'New Hampshire', '34': 'New Jersey', '35': 'New Mexico', '36': 'New York',
+        '37': 'North Carolina', '38': 'North Dakota', '39': 'Ohio', '40': 'Oklahoma',
+        '41': 'Oregon', '42': 'Pennsylvania', '44': 'Rhode Island', '45': 'South Carolina',
+        '46': 'South Dakota', '47': 'Tennessee', '48': 'Texas', '49': 'Utah', '50': 'Vermont',
+        '51': 'Virginia', '53': 'Washington', '54': 'West Virginia', '55': 'Wisconsin',
+        '56': 'Wyoming', '91': 'Abroad', '99': 'Same house',
+    }
+    domains['cps_WHYMOVE'] = {
+        '00': 'NIU', '01': 'Change in marital status', '02': 'To establish own household',
+        '03': 'Other family reason', '04': 'New job or job transfer',
+        '05': 'To look for work or lost job', '06': 'For easier commute', '07': 'Retired',
+        '08': 'Other job-related reason', '09': 'Wanted to own home, not rent',
+        '10': 'Wanted new or better housing', '11': 'Wanted better neighborhood',
+        '12': 'For cheaper housing', '13': 'Other housing reason', '14': 'Attend/leave college',
+        '15': 'Change of climate', '16': 'Health reasons', '17': 'Other reasons',
+        '18': 'Natural disaster', '19': 'Foreclosure or eviction',
+        '20': 'Relationship with unmarried partner',
+    }
+    domains['cps_MIGRATE1'] = {
+        '0': 'NIU', '1': 'Same house', '2': 'Different house, place not reported',
+        '3': 'Moved within county', '4': 'Moved within state, different county',
+        '5': 'Moved between states', '6': 'Abroad', '9': 'Unknown',
+    }
+    domains['cps_QMIGRAT1'] = {
+        '0': 'NIU, or not changed', '1': 'Migration status assigned from householder',
+        '2': 'Migration status assigned from spouse',
+        '3': 'Migration status allocated from matrix mob',
+        '4': 'Migration status assigned from parents',
+    }
+    domains['cps_QMIGST1B'] = {
+        '0': 'NIU or not changed', '1': 'Assigned from householder',
+        '2': 'Assigned from spouse', '3': 'Assigned from parents',
+        '4': 'Allocated from matrix MIG1', '5': 'Allocated from matrix MIG2',
+        '6': 'Allocated from matrix MIG3', '7': 'Allocated from matrix MIG4',
+        '8': 'Allocated from matrix MIG5', '9': 'Allocated from matrix MIG6',
+    }
+    domains['cps_QWHYMOVE'] = {
+        '0': 'No change or NIU', '1': 'Assigned from householder', '2': 'Assigned from spouse',
+        '3': 'Assigned from parents',
+    }
+    domains['cps_QMIGRAT1G'] = {
+        '0': 'NIU, or not changed.', '1': 'State and below assigned',
+        '2': 'County and below assigned', '3': 'MCD and below assigned',
+        '4': 'County in New York City', '5': 'Place only',
+    }
+    sources = {
+        'acs/core': {
+            'SEX': ('Sex', 0, domains['acs_SEX']),
+            'AGE': ('Age', 0, domains['acs_AGE']),
+            'EDUCD': ('Educational attainment [detailed version]', 0, domains['acs_EDUCD']),
+            'DEGFIELD': ('Field of degree [general version]', 0, domains['acs_DEGFIELD']),
+            'DEGFIELD2': ('Field of degree (2) [general version]', 0, domains['acs_DEGFIELD']),
+            'EMPSTATD': ('Employment status [detailed version]', 0, domains['acs_EMPSTATD']),
+            'CLASSWKRD': ('Class of worker [detailed version]', 0, domains['acs_CLASSWKRD']),
+            'WKSWORK2': ('Weeks worked last year, intervalled', 0, domains['acs_WKSWORK2']),
+            'UHRSWORK': ('Usual hours worked per week', 0, domains['acs_UHRSWORK']),
+            'INCWAGE': ('Wage and salary income', 0, {}),
+            'INCWAGE_CPIU_2010': ('Wage and salary income [standardized using CPIU_2010]', 0, {}),
+            'QAGE': ('Flag for Age', 0, domains['acs_QAGE']),
+            'QSEX': ('Flag for Sex', 0, domains['acs_QAGE']),
+            'QEDUC': ('Flag for Educrec, Higrade, Educ99', 0, domains['acs_QEDUC']),
+            'QDEGFIELD': (
+                'Data quality flag for DEGFIELD and DEGFIELD2', 0, domains['acs_QDEGFIELD']),
+            'QCLASSWK': ('Flag for Classwkr', 0, domains['acs_QCLASSWK']),
+            'QEMPSTAT': ('Flag for Empstat, Labforce', 0, domains['acs_QCLASSWK']),
+            'QIND': ('Flag for Ind, Ind1950', 0, domains['acs_QCLASSWK']),
+            'QOCC': (
+                'Flag for Occ, Occ1950, SEI, Occscore, Occsoc, Labforce', 0, domains['acs_QAGE']),
+            'QUHRSWOR': ('Flag for Uhrswork', 0, domains['acs_QUHRSWOR']),
+            'QWKSWORK2': ('Flag for Wkswork2', 0, domains['acs_QWKSWORK2']),
+            'QINCWAGE': ('Flag for Incwage, Inctot, Incearn', 0, domains['acs_QCLASSWK']),
+        },
+        'cps/monthly': {
+            'MISH': ('Month in sample, household level', 0, domains['cps_MISH']),
+            'EARNWEEK2': ('Weekly earnings (rounded)', 2, {}),
+            'HOURWAGE2': ('Hourly wage (rounded)', 2, {}),
+            'AGE': ('Age', 0, domains['cps_AGE']),
+            'SEX': ('Sex', 0, domains['cps_SEX']),
+            'QAGE': ('Data quality flag for AGE', 0, domains['cps_QAGE']),
+            'QSEX': ('Data quality flag for SEX', 0, domains['cps_QSEX']),
+            'EMPSTAT': ('Employment status', 0, domains['cps_EMPSTAT']),
+            'UHRSWORK1': (
+                'Hours usually worked per week at main job', 0, domains['cps_UHRSWORK1']),
+            'QUHRSWORK1': (
+                'Data quality flag for UHRSWORK1 (hours usually worked per week at main job)',
+                0, domains['cps_QUHRSWORK1']),
+            'QEMPSTAT': ('Data quality flag for EMPSTAT', 0, domains['cps_QEMPSTAT']),
+            'QIND': ('Data quality flag for IND', 0, domains['cps_QIND']),
+            'QOCC': ('Data quality flag for OCC', 0, domains['cps_QIND']),
+            'EDUC': ('Educational attainment recode', 0, domains['cps_EDUC']),
+            'QEDUC': ('Data quality flag for EDUC', 0, domains['cps_QEDUC']),
+            'QEARNWEE': ('Data quality flag for EARNWEEK', 0, domains['acs_QDEGFIELD']),
+            'PAIDHOUR': ('Paid by the hour', 0, domains['cps_PAIDHOUR']),
+            'ELIGORG': ('(Earnings) eligibility flag', 0, domains['cps_ELIGORG']),
+            'QHOURWAG': ('Data quality flag for HOURWAGE', 0, domains['cps_QHOURWAG']),
+            'QPAIDHOU': ('Data quality flag for PAIDHOUR', 0, domains['cps_QPAIDHOU']),
+        },
+        'cps/asec': {
+            'STATEFIP': ('State (FIPS code)', 0, domains['cps_STATEFIP']),
+            'AGE': ('Age', 0, domains['cps_AGE']),
+            'MIGSTA1': ('State of residence 1 year ago', 0, domains['cps_MIGSTA1']),
+            'WHYMOVE': ('Reason for moving', 0, domains['cps_WHYMOVE']),
+            'MIGRATE1': ('Migration status, 1 year', 0, domains['cps_MIGRATE1']),
+            'QMIGRAT1': ('Data quality flag for MIGRATE1', 0, domains['cps_QMIGRAT1']),
+            'QMIGST1B': ('Data quality flag for MIGSTA1', 0, domains['cps_QMIGST1B']),
+            'QWHYMOVE': ('Data quality flag for WHYMOVE', 0, domains['cps_QWHYMOVE']),
+            'QMIGRAT1G': ('Geography imputation flag for MIGRAT1', 0, domains['cps_QMIGRAT1G']),
+        },
+    }
+    notes = {
+        'QDEGFIELD': [
+            'Data quality flag for DEGFIELD and DEGFIELD2.',
+        ],
+        'INCWAGE': [
+            '999999 = N/A\n999998 = Missing',
+            'ACS (2003-onward) top code: 99.5th percentile in state',
+        ],
+        'HOURWAGE2': [
+            'Codes999.99 = N.I.U. (Not in Universe).',
+            'the topcode in each month is the maximum value of the variable excluding NIU '
+            'records.',
+        ],
+        'EARNWEEK2': [
+            'Codes999999.99 = N.I.U.',
+            'before deductions, rounded to preserve privacy.',
+            'The maximum value of EARNWEEK2 is calculated each month using the weighted '
+            'average of the reported earnings of the top 3% of earners.',
+        ],
+    }
+    return {name: {'label': label, 'implied_decimals': exponent, 'categories': codes,
+                   'instructions': notes.get(name, [])}
+            for name, (label, exponent, codes) in sources[profile].items()}
+
+
+def _aligned_delivery(profile, cases, xml, csv_gz, parquet):
+    '''Convert fixture rows before injecting independently manifested raw discrepancies.'''
+    metadata = source_metadata(profile)
+    rows = []
+    for index, sample in enumerate(SAMPLES[profile]):
+        row = {name: 0 for name in metadata}
+        row.update(AGE=35, SEX=2)
+        if profile == 'acs/core':
+            year = int(sample[2:6])
+            row.update(YEAR=year, SAMPLE=year * 100 + 1, EMPSTATD=10, CLASSWKRD=22, EDUCD=101,
+                       DEGFIELD=11, DEGFIELD2=0, INCWAGE=55000, INCWAGE_CPIU_2010=48567.25,
+                       UHRSWORK=99, WKSWORK2=6, PERWT='0.10', REPWTP=1)
+            row.update({f'REPWTP{r}': '-0.25' if r == 1 else '0.10' for r in range(1, 81)})
+        else:
+            row.update(YEAR=int(sample[3:7]), MONTH=int(sample[8:10]), SERIAL=index + 1)
+            if profile == 'cps/monthly':
+                row.update(EMPSTAT=10, ELIGORG=1, MISH=4, PAIDHOUR=2, EDUC=111, UHRSWORK1=40,
+                           EARNWEEK2='500.05', HOURWAGE2='15.42', EARNWT='0.10', WTFINL='2.51',
+                           IND=170, OCC=10, CLASSWKR=22, CPSID=index + 100, PERNUM=1)
+            else:
+                row.update(MIGRATE1=5, STATEFIP=6, MIGSTA1=23, WHYMOVE=4, ASECWT='0.10',
+                           REPWTP=1)
+                row.update({f'REPWTP{r}': '-0.25' if r == 1 else '0.10' for r in range(1, 161)})
+        rows.append(row)
+    # Two identical visible records can have distinct literal weights.
+    full = {'acs/core': 'PERWT', 'cps/monthly': 'EARNWT', 'cps/asec': 'ASECWT'}[profile]
+    rows.insert(1, {**rows[0], full: '0.20'})
+    if modify := cases.get('rows'):
+        modify(rows)
+    for field in rows[0]:
+        metadata.setdefault(field, {'label': field, 'categories': {}, 'instructions': [],
+                                    'implied_decimals': 0})
+    if profile == 'acs/core':
+        metadata['SAMPLE']['categories'] = {'202301': '2023 ACS', '202401': '2024 ACS'}
+    if modify := cases.get('metadata'):
+        modify(metadata)
+    root = ET.Element('codeBook')
+    section = ET.SubElement(root, 'dataDscr')
+    for name, item in metadata.items():
+        var = ET.SubElement(section, 'var', name=name, dcml=str(item['implied_decimals']))
+        ET.SubElement(var, 'labl').text = item['label']
+        for code, label in item['categories'].items():
+            category = ET.SubElement(var, 'catgry')
+            ET.SubElement(category, 'catValu').text = code
+            ET.SubElement(category, 'labl').text = label
+        for instruction in item['instructions']:
+            ET.SubElement(var, 'notes').text = instruction
+    ET.ElementTree(root).write(xml, encoding='utf-8')
+
+    def write_csv():
+        text = io.StringIO()
+        writer = csv.DictWriter(text, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+        csv_gz.write_bytes(gzip.compress(text.getvalue().encode()))
+
+    write_csv()
+    ipums_conversion.convert(csv_gz, parquet, profile.split('/')[0])
+    if modify := cases.get('raw_after_conversion'):
+        modify(rows)
+        write_csv()
+    if modify := cases.get('stored'):
+        modify(pl.read_parquet(parquet)).write_parquet(parquet)
+    return list(rows[0])
+
+
+def _companion(root, source, cases):
+    frame = pl.read_parquet(root / source['parquet'])
+    schema = acs_mapping_contract.companion_schema(frame.schema)
+    if cases is None:
+        return pl.DataFrame(schema=schema)
+    frame = frame.with_columns(pl.lit(None, dtype=dtype).alias(name)
+                               for name, dtype in schema.items() if name not in frame)
+    frame = frame.with_columns(
+        source_row=pl.int_range(pl.len(), dtype=pl.UInt64),
+        source_parquet_sha256=pl.lit(source['parquet_record']['sha256']),
+        acs_profile=pl.lit('acs/core'), acs_release_year=pl.col('YEAR'),
+        acs_component_year=pl.col('YEAR'), acs_sample_id=pl.format('us{}a', 'YEAR'))
+    if modify := cases.get('acs/core', {}).get('companion'):
+        frame = modify(frame)
+    return frame
