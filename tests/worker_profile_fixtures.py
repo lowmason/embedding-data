@@ -731,3 +731,205 @@ def _companion(root, source, cases):
     if modify := cases.get('acs/core', {}).get('companion'):
         frame = modify(frame)
     return frame
+
+def _stage12_triple(root, profile, number, definition, ddi, rows):
+    from cps_flow_fixtures import _record
+
+    source, subset = profile.split('/')
+    collection = 'usa' if source == 'acs' else 'cps'
+    name = f'{collection}_{number}'
+    directory = root / 'raw' / source / subset / name
+    directory.mkdir(parents=True)
+    samples = SAMPLES[profile]
+    definition['samples'] = dict.fromkeys(samples, {})
+    (directory / 'extract.json').write_text(json.dumps(definition))
+    xml = ET.Element('codeBook', version='2.5')
+    info = ET.SubElement(ET.SubElement(xml, 'stdyDscr'), 'stdyInfo')
+    for sample in samples:
+        ET.SubElement(info, 'notes').text = f'{sample}: {subset}'
+    summary = ET.SubElement(info, 'sumDscr')
+    for note in ddi['time_notes']:
+        ET.SubElement(summary, 'timePrd', date=note['date']).text = note['text']
+    data = ET.SubElement(xml, 'dataDscr')
+    metadata = {v['name']: v for v in ddi['variables']}
+    stages = source_metadata(profile)
+    for field in rows[0]:
+        if field in stages:
+            item = stages[field]
+            labels = item['categories'].items()
+        else:
+            item = metadata.get(field, {})
+            labels = [(c['value'], c['label']) for c in item.get('categories', [])]
+        var = ET.SubElement(data, 'var', name=field, dcml=str(item.get('implied_decimals', 0)))
+        ET.SubElement(var, 'labl').text = item.get('label', field)
+        for code, label in labels:
+            cat = ET.SubElement(var, 'catgry')
+            ET.SubElement(cat, 'catValu').text = code
+            ET.SubElement(cat, 'labl').text = label
+        for note in item.get('instructions', []):
+            ET.SubElement(var, 'notes').text = note
+    ET.ElementTree(xml).write(directory / f'{name}.xml', encoding='utf-8')
+    csv_gz = directory / f'{name}.csv.gz'
+    with gzip.open(csv_gz, 'wt', encoding='utf-8', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    for file in directory.iterdir():
+        _record(root, file, client='fixture', client_version='1', collection=collection,
+                extract_number=number, samples=samples)
+    parquet = root / 'derived' / profile / (name + '.parquet')
+    parquet.parent.mkdir(parents=True)
+    ipums_conversion.convert(csv_gz, parquet, source)
+    return dict(delivery=name, parquet=parquet.relative_to(root).as_posix())
+
+
+def _core_original(root, geography_ddi):
+    from acs_target_fixtures import SUPPORTED_PAIR, prepare_target_delivery
+    from test_ipums_acceptance import delivery
+
+    definition, ddi, frame, *_ = delivery('acs', 'core')
+    ddi, frame = prepare_target_delivery('core', ddi, frame)
+    geo = {'STATEFIP', 'PUMA', 'PWSTATE2', 'PWPUMA00', 'MIGPLAC1', 'MIGPUMA1'}
+    ddi['variables'] = [v for v in ddi['variables'] if v['name'] not in geo] + [
+        v for v in geography_ddi['variables'] if v['name'] in geo]
+    # Four private wage/salary positions. Equal point weights and equal replicate weights
+    # except for the first replicate, whose education share differs by a known amount.
+    rows = frame.collect().to_dicts()
+    for index, row in enumerate(rows):
+        row.update({f'REPWTP{i}': '2.00' for i in range(1, 81)})
+        row.update({field: 0 for field in source_metadata('acs/core') if field.startswith('Q')})
+        row.update(IND=SUPPORTED_PAIR['industry']['IND'], INDNAICS='811192',
+                   AGE=35, SEX=2, EDUCD=62 if index < 2 else 101, DEGFIELD=11, DEGFIELD2=0,
+                   WKSWORK2=6, UHRSWORK=40, INCWAGE=50000,
+                   PUMA=100, STATEFIP=1, PERWT='2.00', REPWTP1='6.00' if index == 0 else '2.00',
+                   QDEGFIELD=4, REPWTP2=('5.00', '-1.00', '2.00', '2.00')[index],
+                   INCWAGE_CPIU_2010=('40000.25', '50000.25', '60000.25', '60000.25')[index])
+    # Weight evidence in Stage 7 checks the original decimal exponents.
+    for variable in ddi['variables']:
+        if variable['name'] == 'PERWT' or variable['name'].startswith('REPWTP'):
+            variable['implied_decimals'] = 2
+    return _stage12_triple(root, 'acs/core', 31, definition, ddi, rows)
+
+
+def _cps_originals(root):
+    from cps_flow_fixtures import (
+        DDI_CATEGORIES,
+        DDI_DECIMALS,
+        asec_row,
+        cps_flow_case,
+        monthly_row,
+    )
+    from test_ipums_acceptance import delivery
+
+    case = cps_flow_case()
+    for r in case['monthly']:
+        r.update(EARNWT='0.0000', HOURWAGE2='999.99')
+    # A separate unlinked member of a control household is singly military. Preserve
+    # every original job-flow link, including the sole strictly observed employer change.
+    case['monthly'].append(dict(case['monthly'][0], IND='9890', CPSIDV=910000,
+                                CPSIDP=910000, PERNUM=2))
+    case['asec'][0].update(MIGRATE1=5, MIGSTA1=72, STATEFIP=6, WHYMOVE=4)
+    case['asec'][1].update(MIGRATE1=5, MIGSTA1=9, STATEFIP=1, WHYMOVE=0)
+    for i, sample in enumerate(SAMPLES['cps/monthly']):
+        year, month = int(sample[3:7]), int(sample[8:10])
+        for j in range(2):
+            person = 400000 + 2 * i + j
+            household = 1000 + (i + j) % len(SAMPLES['cps/monthly'])
+            case['monthly'].append(monthly_row(
+                YEAR=year, MONTH=month, CPSID=household, CPSIDV=person, CPSIDP=person,
+                SERIAL=household, PERNUM=j + 1, MISH=4, ELIGORG=1, PAIDHOUR=2, EARNWT='2.0000',
+                WTFINL='4.0000', HOURWAGE2=f'{10 + i + j}.00', EARNWEEK2='400.00',
+                EDUC=73, QEDUC=0, IND='8780', OCC='0020',
+                LNKFW1MWT=None if (year, month) == (2025, 9) else '1.0000'))
+    for year in (2025, 2026):
+        for j, (dest, reason) in enumerate(((6, 4), (9, 9))):
+            person = 900000 + year * 10 + j
+            case['asec'].append(asec_row(
+                YEAR=year, CPSID=person, CPSIDV=person, CPSIDP=person, ASECWT='4.0000',
+                STATEFIP=dest, MIGSTA1=23, MIGRATE1=5, WHYMOVE=reason,
+                **{f'REPWTP{r}': '-1.0000' if r == 1 and j == 0 else '4.0000'
+                   for r in range(1, 161)}))
+    selections = {}
+    for number, subset in ((32, 'monthly'), (33, 'asec')):
+        rows = case[subset]
+        profile = 'cps/' + subset
+        definition, ddi, *_ = delivery('cps', subset)
+        ddi['variables'] = [
+            dict(name=k, label=k, implied_decimals=DDI_DECIMALS.get(k, 0),
+                 categories=[dict(value=v, label=label) for v, label in
+                             DDI_CATEGORIES[subset].get(k, [])]) for k in rows[0]]
+        periods = ' '.join(s[3:7] + '-' + s[8:10] for s in SAMPLES[profile])
+        ddi['time_notes'] = [dict(date=periods, text=periods)]
+        selections[profile] = _stage12_triple(root, profile, number, definition, ddi, rows)
+    return selections
+
+
+def seed_stage12_chain(tmp_path, monkeypatch):
+    '''Build genuine authenticated upstreams from synthetic deliveries in a fresh local tree.'''
+    import acs_mapping_fixtures as mapping
+    import cps_flow_fixtures as flows
+    import pytest
+    import test_ipums_acceptance
+    from acs_target_fixtures import prepare_target_delivery
+    from test_acs_ct_population import ct_files
+
+    from embedding_data import (
+        acs_target_bundle,
+        cps_flow_bundle,
+        cps_flow_inputs,
+        cps_flow_references,
+    )
+
+    root, setup = tmp_path / 'data', tmp_path / 'setup'
+    setup.mkdir()
+    rp, _ = acquire_fixture(root, 'earnings_fixture')
+    originals = mapping.national_mapping_originals(setup / 'national')
+    ct = ct_files.__wrapped__(setup, monkeypatch)
+    with pytest.MonkeyPatch.context() as partial:
+        partial.setattr(test_ipums_acceptance, 'PROFILES',
+                        [('acs', 'vintage'), ('acs', 'five_year')])
+        file = mapping._authenticated_deliveries(root, setup, monkeypatch,
+                                                prepare_acs=prepare_target_delivery)
+    selected = read_json(file)
+    vintage = selected['acs/vintage']['delivery']
+    geo_ddi = ipums_ddi.read_ddi(root / f'raw/acs/vintage/{vintage}/{vintage}.xml')
+    selected.update({'acs/core': _core_original(root, geo_ddi)}, **_cps_originals(root))
+    file.write_text(json.dumps(selected))
+    dirs = {'codes': mapping._authenticated_codes(root, setup),
+            'geography': mapping._authenticated_geography(root, setup, original_overrides={
+                k: originals[k] for k in ('states_2025', 'counties_2025', 'cbsa_2023')}),
+            'ipums': ipums_verification_run.measure(root, 'fixture_ipums', 'references', file)}
+
+    def pin(key):
+        return manifest.sha256_file(dirs[key] / 'outputs.json')
+
+    r7 = root / 'raw/references/ipums-verification/references/receipt.json'
+    request = acs_mapping_contract.SelectionRequest(
+        dirs['codes'].name, pin('codes'), dirs['geography'].name, pin('geography'),
+        dirs['ipums'].name, pin('ipums'), manifest.sha256_file(r7))
+    upstream = mapping.FixtureInputs(root, request, read_json(dirs['ipums'] / 'inputs.json')[
+        'deliveries'], {k: pin(k) for k in dirs})
+    result = mapping.build_v2_fixture_mapping(upstream, 'fixture_r7', monkeypatch, originals, ct)
+    dirs['mapping'] = Path(result['directory'])
+    result = acs_target_bundle.build(root, 'fixture_r5', dirs['mapping'].name,
+                                     expected_mapping_outputs_sha256=pin('mapping'),
+                                     request=request)
+    dirs['acs_staffing'] = Path(result['directory'])
+    for kind, original in flows.reference_originals(setup / 'stage11-originals').items():
+        cps_flow_references.import_reference(root, 'flow_refs', kind, original)
+    r8 = root / 'raw/references/acs-mapping/fixture_r7_references/receipt.json'
+    r11 = root / cps_flow_references.SNAPSHOT_ROOT / 'flow_refs/receipt.json'
+    request = cps_flow_inputs.InputRequest(
+        stage7_run=dirs['ipums'].name, stage7_outputs_sha256=pin('ipums'),
+        stage7_receipt='references', stage7_receipt_sha256=manifest.sha256_file(r7),
+        stage8_receipt='fixture_r7_references', stage8_receipt_sha256=manifest.sha256_file(r8),
+        stage8_mapping_run=dirs['mapping'].name, stage8_mapping_outputs_sha256=pin('mapping'),
+        codes_run=dirs['codes'].name, codes_outputs_sha256=pin('codes'),
+        cps_receipt='flow_refs', cps_receipt_sha256=manifest.sha256_file(r11))
+    result = cps_flow_bundle.build(root, 'fixture_flow', request)
+    dirs['cps_units'] = Path(result['directory'])
+    pins = {k: {'id': v.name, 'sha256': pin(k)} for k, v in dirs.items()}
+    pins['earnings'] = {'id': 'earnings_fixture', 'sha256': rp}
+    return ProfileFixture(root, dirs, {k: pins[k] for k in ('codes', 'ipums', 'mapping')},
+                          {k: pins[k] for k in ('codes', 'ipums', 'geography', 'acs_staffing',
+                                                'cps_units', 'earnings')})
