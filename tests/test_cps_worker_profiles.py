@@ -2,6 +2,8 @@
 
 import json
 import statistics
+import weakref
+from array import array
 from collections import Counter
 from decimal import Decimal
 
@@ -12,6 +14,7 @@ from test_cps_flow_units import build as stage11_registry
 from worker_profile_fixtures import seed_profiles
 
 from embedding_data import cps_worker_profiles as monthly
+from embedding_data import worker_profile_references
 from embedding_data.cps_flow_estimation import household_draws
 from embedding_data.target_contract import validate_targets
 from embedding_data.worker_profile_inputs import select_inputs
@@ -39,6 +42,11 @@ def people(rows):
             rows.append({**worker, 'IND': 1370, 'EARNWT': str(1 + 2 * i),
                          'HOURWAGE2': ('20.00', '40.00')[i],
                          'EARNWEEK2': ('612.34', '700.10')[i]})
+    # A separate occupation isolates the full hour domain and the sex-specific denominator.
+    for hours, sex, weight in [(0, 1, 1), (99, 2, 3), (40, 9, 1), (100, 2, 1), (998, 1, 9),
+                               (997, 9, 17), (999, 9, 13), (-1, 9, 5), (None, 9, 2)]:
+        rows.append({**rows[0], 'IND': 0, 'OCC': 8025, 'CPSID': 125, 'EARNWT': str(weight),
+                     'UHRSWORK1': hours, 'SEX': sex, 'QSEX': 0, 'QUHRSWORK1': 0})
     extra = {**rows[0], 'IND': 1380, 'OCC': 30, 'CPSID': 125, 'EARNWT': '1.25',
              'WTFINL': '7.50', 'QAGE': 3, 'EDUC': 73}
     for change in ({'QPAIDHOU': 4}, {'PAIDHOUR': 1}, {'UHRSWORK1': 997}, {'UHRSWORK1': 999},
@@ -406,3 +414,74 @@ def test_undocumented_age_cannot_establish_worker_eligibility(tmp_path):
             reasons = dict(rows.filter(pl.col('AGE') >= 99).select('AGE', 'reason').collect(
                 ).iter_rows())
             assert reasons == {99: 'selected', 100: 'outside_civilian_universe'}
+
+def test_hours_release_band_controls_quantiles_support_and_evidence(observed):
+    for policy in ('strict', 'sensitivity'):
+        for measure, expected in [('quantile_25', 40), ('quantile_50', 99), ('quantile_75', 99)]:
+            group = dict(field='uhrswork1', policy=policy, measure=measure, unit=OCC + '8025')
+            assert profile(observed, table='targets', **group)['value'].item() == expected
+            for component in ('2025-01', 'pool'):
+                support = profile(observed, component=component, **group)
+                assert support['denominator_n_unweighted'].item() == 3
+                assert Decimal(support['denominator_weight_sum_exact'].item()) == 5
+        # All four unavailable responses belong to this group; 997/999 are distinct releases.
+        diag = observed['diagnostics'].filter(feature='cps_uhrswork1', component='2025-01',
+            axis='occupation', policy=policy, partition_kind='first_exclusion')
+        missing = diag.filter(reason='unavailable').row(0, named=True)
+        assert missing['n_unweighted'] == 4 and Decimal(missing['weight_sum_exact']) == 17
+        for reason in ('hours_vary', 'not_applicable_or_missing'):
+            assert diag.filter(reason=reason)['n_unweighted'].item() == 2
+    registry = observed['features'].filter(feature='cps_uhrswork1').row(0, named=True)
+    assert registry['topcode'] == '99 = 99 hours per week or more'
+    assert any(r.endswith('uhrswork1.html#99 = 99 hours per week or more')
+               for r in registry['reference_locators'])
+
+
+def test_sex_shares_use_both_released_categories_and_exclude_niu(observed):
+    for policy in ('strict', 'sensitivity'):
+        group = dict(field='sex', policy=policy, unit=OCC + '8025', measure='share')
+        target = profile(observed, table='targets', **group).sort('unit_b')
+        assert target['unit_b'].to_list() == ['feature:cps_sex:1', 'feature:cps_sex:2']
+        assert target['value'].to_list() == pytest.approx([10 / 14, 4 / 14])
+        for component in ('pool', '2025-01'):
+            support = profile(observed, component=component, **group).sort('unit_b')
+            assert support['n_unweighted'].to_list() == [2, 2]
+            assert support['denominator_n_unweighted'].to_list() == [4, 4]
+            assert list(map(Decimal, support['cell_weight_sum_exact'])) == [10, 4]
+            assert list(map(Decimal, support['denominator_weight_sum_exact'])) == [14, 14]
+
+
+def test_monthly_design_serializes_only_aggregate_metadata(observed):
+    prefix = 'references/stage12-cps-earnings/earnings_fixture/hourly_topcodes.html#'
+    locators = [prefix + value for value in
+                worker_profile_references.REGISTRY['hourly_topcodes'].rules.values()]
+    periods = [f'2025-{m:02d}' for m in range(1, 13) if m != 10]
+    periods.extend(f'2026-{m:02d}' for m in range(1, 10))
+    allowed = {
+        'periods': periods, 'caps_cents': [3115] + [5025] * 19, 'ceiling_cents': 3115,
+        'households': 11, 'seed': 20261123, 'replicates': 200, 'pool_divisor': 20,
+        'frame': 'sorted distinct positive CPSID in full monthly labor-force delivery',
+        'algorithm': 'one random.Random stream, choices(range(H), k=H) with replacement',
+        'se_label': 'bootstrap_approximate', 'reference_locators': locators,
+    }
+    # Compare the complete JSON tree including integer vs. floating-point encodings. A label
+    # or extra nested member cannot conceal source positions, household IDs or draw vectors.
+    assert json.dumps(observed['monthly_design'], sort_keys=True) == json.dumps(
+        allowed, sort_keys=True)
+
+
+def test_next_household_vector_is_allocated_after_previous_release(tmp_path, monkeypatch):
+    vectors = []
+
+    class TrackedArray(array):
+        def __mul__(self, size):
+            assert all(ref() is None for ref in vectors), 'previous household counts still live'
+            counts = super().__mul__(size)
+            vectors.append(weakref.ref(counts))
+            return counts
+
+    monkeypatch.setattr(monthly, 'array', TrackedArray)
+    source = pl.DataFrame({'CPSID': list(range(1, 38))}).lazy()
+    path, n = monthly._draw_file(source, tmp_path)
+    assert n == 37 and pl.scan_parquet(path).select(pl.len()).collect().item() == n
+    assert len(vectors) == 200 and all(ref() is None for ref in vectors)

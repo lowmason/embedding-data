@@ -218,14 +218,13 @@ def _feature_value(rules, field, ceiling):
     rule = rules['fields'][field]
     raw = pl.col(rule['value_field'])
     domain = rule['categories']
-    statuses = {int(code): value_status(rules, field, int(code))
-                for code in [*domain, *rule['sentinels']]}
+    codes = [*domain, *rule['sentinels']]
+    if 'valid_range' in rule:
+        lower, upper = rule['valid_range']
+        codes.extend(range(lower, upper + 1))
+    statuses = {int(code): value_status(rules, field, int(code)) for code in codes}
     status = raw.replace_strict(statuses, default='unavailable' if domain else 'valid',
                                 return_dtype=pl.String)
-    if field == 'UHRSWORK1':
-        sentinels = [int(code) for code in rule['sentinels']]
-        ordinary = (raw >= 0) & ~raw.is_in(sentinels)
-        status = pl.when(ordinary).then(pl.lit('valid')).otherwise(status)
     status = pl.when(raw.is_null()).then(pl.lit('unavailable')).otherwise(status)
     if field == 'HOURWAGE2':
         status = pl.when(~(pl.col('PAIDHOUR') == 2).fill_null(False)).then(

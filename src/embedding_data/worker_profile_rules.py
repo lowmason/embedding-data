@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from embedding_data import acs_target_rules, cps_flow_inputs
+from embedding_data import acs_target_rules, cps_flow_inputs, worker_profile_references
 
 VERSION = 'worker-profile-rules-v1'
 
@@ -104,10 +104,13 @@ PERIODS = {'EARNWEEK2': 'usual week at current job', 'HOURWAGE2': 'current job',
            'WKSWORK2': 'past 12 months', 'UHRSWORK': 'usual week in past 12 months',
            'MIGSTA1': 'March 1 of prior year', 'MIGRATE1': 'since March 1 of prior year',
            'WHYMOVE': 'since March 1 of prior year'}
-TOPCODES = {'EARNWEEK2': 'released monthly topcode',
-            'HOURWAGE2': 'minimum of full-delivery monthly non-NIU maxima',
-            'INCWAGE_CPIU_2010': 'released state-specific income edit',
-            'UHRSWORK': '99 (Topcode)'}
+TOPCODES = {
+    'EARNWEEK2': 'released monthly topcode',
+    'HOURWAGE2': 'minimum of full-delivery monthly non-NIU maxima',
+    'INCWAGE_CPIU_2010': 'released state-specific income edit',
+    'UHRSWORK': '99 (Topcode)',
+    'UHRSWORK1': worker_profile_references.REGISTRY['uhrswork1'].rules['maximum_hours_band'],
+}
 
 SENTINELS = {
     'acs/core': {
@@ -238,6 +241,9 @@ def feature_rules(delivery: str, ddi: dict) -> dict:
                         'applicability': applies, 'flags': list(required), 'units': unit,
                         'sentinels': {str(k): v for k, v in
                                       SENTINELS[delivery].get(name, {}).items()}}
+    if delivery == 'cps/monthly':
+        # The sparse DDI lists special codes; the selected public hours reference documents 99+.
+        fields['UHRSWORK1']['valid_range'] = [0, 99]
     if delivery == 'acs/core':
         fields['INCWAGE_CPIU_2010']['applicability_range'] = [0, 9_999_999]
     registry = {'version': VERSION, 'delivery': delivery, 'fields': fields, 'flags': flags,
@@ -284,8 +290,9 @@ def value_status(rules: dict, field: str, value: int | None) -> str:
             return 'unavailable'
     if str(value) in item['sentinels']:
         return item['sentinels'][str(value)]
-    if field == 'UHRSWORK1':
-        return 'valid' if value >= 0 else 'unavailable'
+    if 'valid_range' in item:
+        lower, upper = item['valid_range']
+        return 'valid' if lower <= value <= upper else 'unavailable'
     if item['categories'] and value not in {int(code) for code in item['categories']}:
         return 'unavailable'
     return 'valid'

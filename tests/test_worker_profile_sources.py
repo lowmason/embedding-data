@@ -244,11 +244,14 @@ def test_alignment_rechecks_inputs_on_context_exit(tmp_path):
                 file.write(b' ')
 
 
-def test_hours_have_no_undocumented_99_ceiling(tmp_path):
+def test_monthly_hours_use_released_0_through_99_and_documented_specials(tmp_path):
     selected = select_source(tmp_path, 'cps/monthly')
     rules = feature_rules('cps/monthly', selected.deliveries['cps/monthly'].ddi)
-    assert [value_status(rules, 'UHRSWORK1', v) for v in [0, 99, 100, 997, 999]] == [
-        'valid', 'valid', 'valid', 'hours_vary', 'not_applicable_or_missing']
+    values = [-1, 0, 40, 99, 100, 996, 997, 998, 999, 1000, None]
+    assert [value_status(rules, 'UHRSWORK1', v) for v in values] == [
+        'unavailable', 'valid', 'valid', 'valid', 'unavailable', 'unavailable', 'hours_vary',
+        'unavailable', 'not_applicable_or_missing', 'unavailable', 'unavailable']
+    assert rules['fields']['UHRSWORK1']['topcode'] == '99 = 99 hours per week or more'
 
 
 @pytest.mark.parametrize(('profile', 'field', 'bad'), [
