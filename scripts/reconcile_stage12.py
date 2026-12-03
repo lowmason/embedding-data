@@ -318,13 +318,22 @@ def aligned(*frames):
     require(all(b is None for b in pending), 'source_alignment')
 
 
+def ddi_text(element):
+    if element is None:
+        return None
+    return ''.join(element.itertext()).strip() or None
+
+
 def domains(xml, frozen):
     fields = {}
     for var in ElementTree.parse(xml).findall('.//{*}dataDscr/{*}var'):
         name = var.attrib['name']
         require(name not in fields)
-        categories = {c.findtext('{*}catValu'): c.findtext('{*}labl')
-                      for c in var.findall('{*}catgry')}
+        categories = {}
+        for category in var.findall('{*}catgry'):
+            code = ddi_text(category.find('{*}catValu'))
+            require(code is not None and code not in categories)
+            categories[code] = ddi_text(category.find('{*}labl'))
         fields[name] = categories
     require(fields == {v['name']: {c['value']: c['label'] for c in v['categories']}
                        for v in frozen['variables']})

@@ -115,6 +115,50 @@ def test_historical_delivery_bytes_must_match_agreeing_citations(releases, legac
         audit.read_inputs(root, 'acs', json.loads(releases['acs'][1].read_bytes()))
 
 
+def audit_occ_categories(tmp_path, categories_xml, frozen_pairs):
+    xml = tmp_path / 'codebook.xml'
+    xml.write_text(
+        '<codeBook xmlns="ddi:codebook:2_5"><dataDscr><var name="OCC">'
+        + categories_xml + '</var></dataDscr></codeBook>'
+    )
+    frozen = [{'value': value, 'label': label} for value, label in frozen_pairs]
+    return audit.domains(xml, {'variables': [{'name': 'OCC', 'categories': frozen}]})
+
+
+@pytest.mark.parametrize('label_xml', ['<labl/>', '<labl>  </labl>', ''])
+def test_ddi_domains_empty_label_preserves_occupation_code(tmp_path, label_xml):
+    category = f'<catgry><catValu>0000</catValu>{label_xml}</catgry>'
+    assert audit_occ_categories(tmp_path, category, [('0000', None)]) == {'OCC': {'0000': None}}
+
+
+def test_ddi_domains_read_complete_text_and_preserve_internal_space(tmp_path):
+    category = ('<catgry><catValu>  00<em>0</em>1 </catValu>'
+                '<labl>  Sales  <em>and</em> service </labl></catgry>')
+    label = 'Sales  and service'
+    assert audit_occ_categories(tmp_path, category, [('0001', label)]) == {'OCC': {'0001': label}}
+
+
+@pytest.mark.parametrize('value,label', [
+    ('0', 'Technician'), ('0000', 'Engineer'), ('0000', None),
+])
+def test_ddi_domains_require_frozen_code_and_label(tmp_path, value, label):
+    category = '<catgry><catValu>0000</catValu><labl>Technician</labl></catgry>'
+    with pytest.raises(audit.Invalid, match='^input_evidence$'):
+        audit_occ_categories(tmp_path, category, [(value, label)])
+
+
+@pytest.mark.parametrize('values,frozen_value', [
+    ('<catgry/>', None),
+    ('<catgry><catValu> </catValu></catgry>', ' '),
+    ('<catgry><catValu>0000</catValu></catgry>' * 2, '0000'),
+    ('<catgry><catValu>0000</catValu></catgry><catgry><catValu> 0000 </catValu></catgry>',
+     '0000'),
+])
+def test_ddi_domains_reject_missing_or_duplicate_codes(tmp_path, values, frozen_value):
+    with pytest.raises(audit.Invalid, match='^input_evidence$'):
+        audit_occ_categories(tmp_path, values, [(frozen_value, None)])
+
+
 def test_source_sample_includes_ties_and_remaining_hash():
     stratum = ['acs', 'civilian_employed', 'industry', 'strict', 'acs_sex']
     units = {('acs_industry_category', f'feature:acs_industry_category:{i}'): n
