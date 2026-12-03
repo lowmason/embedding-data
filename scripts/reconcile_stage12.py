@@ -270,7 +270,8 @@ def read_inputs(root, survey, selection):
                     ('extract.json', name + '.xml', name + '.csv.gz')}
         require({r['path'] for r in d['raw_citations']} == expected)
         for r in d['raw_citations']:
-            require(raw[r['path']] == r)
+            # Stage 7 serialized a null through_date for deliveries predating that field.
+            require(({'through_date': None} | raw[r['path']]) == r)
             member(root / 'raw', r['path'], r)
         require(d['parquet'] == f'derived/{key}/{name}.parquet')
         member(root, d['parquet'], d['parquet_record'])

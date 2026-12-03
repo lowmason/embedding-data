@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -54,6 +55,64 @@ def check(release, control, survey, pin=None):
     assert code == (0 if result['status'] == 'equal' else 1)
     assert list(control.iterdir()) == [control / 'result.json']
     return result
+
+
+@pytest.fixture
+def legacy_manifest(releases, tmp_path):
+    root = shutil.copytree(releases['acs'][0], tmp_path / 'data')
+    rows = [json.loads(line) for line in (root / 'raw/manifest.jsonl').read_text().splitlines()]
+    for profile in ('acs/core', 'cps/monthly', 'cps/asec'):
+        triple = [row for row in rows if row['path'].startswith(profile + '/')]
+        assert len(triple) == 3
+        for row in triple:
+            assert row.pop('through_date') is None
+    return root, rows
+
+
+def write_manifest(root, rows):
+    (root / 'raw/manifest.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+
+@pytest.mark.parametrize('survey', ['acs', 'cps'])
+def test_historical_delivery_citations(releases, legacy_manifest, survey):
+    root, rows = legacy_manifest
+    write_manifest(root, rows)
+    _, deliveries = audit.read_inputs(root, survey, json.loads(releases[survey][1].read_bytes()))
+    assert all(citation['through_date'] is None for delivery in deliveries.values()
+               for citation in delivery['raw_citations'])
+
+
+@pytest.mark.parametrize('prefix,field,value,reason', [
+    ('cps/monthly/', 'source_url', None, 'input_evidence'),
+    ('cps/asec/', 'retrieved_at', '2001-01-01T00:00:00+00:00', 'input_evidence'),
+    ('cps/monthly/', 'through_date', '2026-01-01', 'input_evidence'),
+    ('references/ipums-verification/references/receipt.json', 'through_date', None,
+     'input_evidence'),
+    ('references/stage12-cps-earnings/earnings_fixture/hourly_topcodes.html', 'through_date',
+     None, 'earnings_evidence'),
+])
+def test_historical_citation_metadata_remains_binding(releases, legacy_manifest, prefix, field,
+                                                       value, reason):
+    root, rows = legacy_manifest
+    row = next(row for row in rows if row['path'].startswith(prefix))
+    if value is None:
+        del row[field]
+    else:
+        row[field] = value
+    write_manifest(root, rows)
+    with pytest.raises(audit.Invalid, match=f'^{reason}$'):
+        audit.read_inputs(root, 'cps', json.loads(releases['cps'][1].read_bytes()))
+
+
+def test_historical_delivery_bytes_must_match_agreeing_citations(releases, legacy_manifest):
+    root, rows = legacy_manifest
+    write_manifest(root, rows)
+    file, = (root / 'raw/acs/core').glob('*/*.xml')
+    data = bytearray(file.read_bytes())
+    data[-1] ^= 1
+    file.write_bytes(data)
+    with pytest.raises(audit.Invalid, match='^member_identity$'):
+        audit.read_inputs(root, 'acs', json.loads(releases['acs'][1].read_bytes()))
 
 
 def test_source_sample_includes_ties_and_remaining_hash():
