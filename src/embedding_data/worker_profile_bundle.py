@@ -21,6 +21,7 @@ from embedding_data import (
     manifest,
     paths,
     target_io,
+    worker_profile_replicates,
     worker_profile_rules,
 )
 from embedding_data import (
@@ -38,7 +39,8 @@ MODULES = """
 __init__ acs_area_mapping acs_area_references acs_code_mapping acs_code_references
 acs_geography_factors acs_mapping_bundle acs_mapping_companions acs_mapping_contract
 acs_mapping_inputs acs_mapping_io acs_mapping_references acs_target_contract acs_target_estimation
-acs_target_inputs acs_target_membership acs_target_rules acs_target_units acs_target_weights
+acs_target_inputs acs_target_membership acs_target_projection acs_target_tables acs_target_rules
+acs_target_units acs_target_weights
 acs_wage_bundle acs_wage_checks acs_wage_inputs acs_wage_rules acs_worker_profiles
 asec_state_migration classification_tables code_build code_references cps_flow_estimation
 cps_flow_guards cps_flow_inputs cps_flow_linkage cps_flow_lists cps_flow_references cps_flow_units
@@ -48,8 +50,8 @@ ipums_census_access ipums_conversion ipums_ddi ipums_delivery ipums_industry ipu
 ipums_references ipums_totals ipums_verification_run ipums_weights ita_catalog ita_naics_mapping
 ita_references ita_summary manifest naics_relationships osha_benchmark_download osha_encoding
 paths target_contract target_inputs target_io worker_profile_bundle worker_profile_contract
-worker_profile_estimation worker_profile_inputs worker_profile_references worker_profile_rules
-worker_profile_sources worker_profiles
+worker_profile_estimation worker_profile_inputs worker_profile_references worker_profile_replicates
+worker_profile_rules worker_profile_sources worker_profiles
 """.split()
 # Documentary identity of the design approved with Plan 33. Retirement can move and
 # annotate that document; the executable modules and package resources below remain live inputs.
@@ -131,6 +133,20 @@ def _names(bundle):
     return ['inputs.json', 'report.json', *(n + '.parquet' for n in contract.tables(bundle))]
 
 
+def _inventory(directory, bundle, names):
+    if bundle != 'acs':
+        return target_io.inventory(directory, names)
+    name = 'replicates.parquet'
+    file = target_io.relative_file(directory, name)
+    inventory = target_io.inventory(directory, [n for n in names if n != name])
+    with worker_profile_replicates.metadata_reader(file, len(contract.SCHEMAS['replicates'])) as r:
+        schema = pl.Schema(r.schema_arrow)
+        inventory[name] = dict(sha256=manifest.sha256_file(file), size=file.stat().st_size,
+                               rows=r.metadata.num_rows, columns=list(schema),
+                               schema={k: str(t) for k, t in schema.items()})
+    return inventory
+
+
 def _identity(directory):
     stat = directory.lstat()
     return stat.st_dev, stat.st_ino
@@ -151,7 +167,7 @@ def build(data_dir: Path, bundle: str, run_id: str, selection: dict, *,
             names = _names(bundle)
             if set(p.name for p in staging.iterdir()) != set(names):
                 raise BundleError('member_set')
-            target_io.write_json(staging / 'outputs.json', target_io.inventory(staging, names))
+            target_io.write_json(staging / 'outputs.json', _inventory(staging, bundle, names))
             pin = manifest.sha256_file(staging / 'outputs.json')
             _recheck(selected, frozen)
             if _identity(staging) != owned:
@@ -193,7 +209,7 @@ def _authenticate(directory, bundle, pin):
         raise BundleError('member_set')
     if any(not target_io.relative_file(directory, name).is_file() for name in names):
         raise BundleError('member_set')
-    if not _same_json(read_json(file), target_io.inventory(directory, names)):
+    if not _same_json(read_json(file), _inventory(directory, bundle, names)):
         raise BundleError('output_inventory')
 
 
@@ -215,6 +231,12 @@ def verify(data_dir: Path, bundle: str, run_id: str, selection: dict, *, outputs
             _derive(selected, replay, scratch)
             for table in contract.tables(bundle):
                 filename = table + '.parquet'
+                if bundle == 'acs' and table == 'replicates':
+                    from embedding_data.worker_profile_estimation import observe
+                    if not worker_profile_replicates.equal(directory / filename, replay / filename,
+                                                          contract.SCHEMAS[table], observe):
+                        raise BundleError('table_replay')
+                    continue
                 check = ordered_compare(pl.scan_parquet(directory / filename),
                                         pl.scan_parquet(replay / filename),
                                         chunk_size=contract.BATCH)

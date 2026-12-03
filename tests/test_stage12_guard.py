@@ -662,3 +662,121 @@ def test_missing_reconciliation_pin_refused_before_control(host):
     with pytest.raises(guard.Refusal):
         guard.supervise(**(host | {'operation': 'reconcile'}), probes=safe_probes())
     assert not host['control'].exists()
+
+def test_replicate_projection_needs_each_complete_reader_and_writer(measured):
+    from copy import deepcopy
+
+    _, _, pilot = measured
+    original = pilot['resources']
+    # The end-to-end pilot must reach the measured publication, design/key/coverage check,
+    # two-file replay, independent numerical audit and bounded byte-sizing pass in both domains.
+    rows = pilot['slice']['tables']['replicates']
+    memory = guard.replicate_memory(pilot, original, rows)
+    assert memory['method'] == 'bounded_groups'
+    assert memory['charged_bytes'] == sum(memory['allocations'].values()) > 0
+    limit = guard.replicas
+    footer_capacity = (limit.FOOTER_BYTES - 256) // limit.GROUP_RESERVATION * limit.GROUP_ROWS
+    if rows < limit.GROUP_ROWS:
+        assert guard.replicate_memory(pilot, original, footer_capacity)[
+            'method'] == 'complete_table'
+    for domain in ('slice', 'wage_groups'):
+        for op, phase in (('write', 'estimate'), ('publish', 'final_sort_active'),
+                          ('validate', 'report'),
+                          ('replay', 'replay'), ('audit', 'independent'),
+                          ('measure', 'independent')):
+            proof = deepcopy(original)
+            record = proof['replicate_io'][f'{domain}_{phase}'][op]
+            record['rows'] -= 1
+            assert guard.replicate_memory(pilot, proof, rows)['method'] == 'complete_table'
+    proof = deepcopy(original)
+    proof['replicate_io']['slice_independent']['audit']['plain'] = False
+    assert guard.replicate_memory(pilot, proof, rows)['method'] == 'complete_table'
+    projected = pilot['projection']
+    assert projected['replicate_memory']['method'] == 'bounded_groups'
+    other = [max(s['decoded'], s['uncompressed'], s['bytes']) for k, s in
+             pilot['slice']['table_sizes'].items() if k != 'replicates']
+    assert projected['largest_unbounded_table_bytes'] == max(other)
+    full_replicates = projected['replicate_memory']['full_table_bytes']
+    assert projected['output_bytes'] >= full_replicates + max(other)
+
+
+@pytest.fixture
+def replicate_witnesses():
+    limit = guard.replicas
+    domains, receipts = {}, {}
+    for domain, rows in [('slice', 32_800), ('wage_groups', 240)]:
+        domains[domain] = {'tables': {'replicates': rows}}
+        group_rows = min(rows, limit.GROUP_ROWS)
+        groups = (rows + limit.GROUP_ROWS - 1) // limit.GROUP_ROWS
+        batch_rows = min(rows, limit.WRITE_ROWS)
+        operations = {
+            ('estimate', 'write'): dict(max_group_rows=group_rows, max_batch_rows=batch_rows,
+                                        max_group_bytes=group_rows*160,
+                                        max_batch_bytes=batch_rows*160,
+                                        footer_bytes=3000, reserved_footer_bytes=8000*groups),
+            ('final_sort_active', 'publish'): {}, ('report', 'validate'): {},
+            ('replay', 'replay'): dict(max_batch_rows=min(rows, limit.READ_ROWS),
+                                       simultaneous_arrow_bytes=min(rows, limit.READ_ROWS)*320),
+            ('independent', 'audit'): dict(max_group_rows=group_rows, footer_bytes=3000,
+                                           max_compressed_bytes=group_rows*8,
+                                           max_decoded_bytes=group_rows*120,
+                                           max_uncompressed_bytes=group_rows*160, plain=True),
+            ('independent', 'measure'): {},
+        }
+        for (phase, op), fields in operations.items():
+            record = dict(rows=rows, groups=groups, operation=op, **fields)
+            receipts.setdefault(f'{domain}_{phase}', {})[op] = record
+    return domains, {'replicate_io': receipts}
+
+
+def test_multigroup_pilot_projects_through_footer_capacity(replicate_witnesses):
+    limit = guard.replicas
+    capacity = (limit.FOOTER_BYTES - 256) // limit.GROUP_RESERVATION * limit.GROUP_ROWS
+    domains, proof = replicate_witnesses
+    assert domains['slice']['tables']['replicates'] < capacity
+    assert proof['replicate_io']['slice_estimate']['write']['groups'] == 2
+    assert guard.replicate_memory(domains, proof, capacity)['method'] == 'bounded_groups'
+    assert guard.replicate_memory(domains, proof, capacity+1)['method'] == 'complete_table'
+
+
+@pytest.mark.parametrize(('phase', 'op', 'field', 'invalid'), [
+    ('slice_estimate', 'write', 'max_group_rows', guard.replicas.GROUP_ROWS + 1),
+    ('slice_estimate', 'write', 'max_batch_rows', guard.replicas.WRITE_ROWS + 1),
+    ('slice_replay', 'replay', 'max_batch_rows', guard.replicas.READ_ROWS + 1),
+    ('slice_independent', 'audit', 'max_group_rows', guard.replicas.GROUP_ROWS + 1),
+    ('wage_groups_estimate', 'write', 'max_group_rows', 241),
+    ('wage_groups_estimate', 'write', 'max_batch_rows', 241),
+    ('wage_groups_replay', 'replay', 'max_batch_rows', 241),
+    ('wage_groups_independent', 'audit', 'max_group_rows', 241),
+    ('wage_groups_final_sort_active', 'publish', 'rows', 240.0),
+    ('wage_groups_report', 'validate', 'groups', True),
+    ('wage_groups_replay', 'replay', 'max_batch_rows', 240.0),
+    ('slice_estimate', 'write', 'reserved_footer_bytes', 2999),
+    ('wage_groups_estimate', 'write', 'max_group_bytes', True),
+    ('slice_estimate', 'write', 'max_batch_bytes', guard.replicas.layout.BATCH_BYTES + 1),
+    ('wage_groups_replay', 'replay', 'simultaneous_arrow_bytes',
+     2 * guard.replicas.READ_BYTES + 1),
+    ('wage_groups_independent', 'audit', 'max_uncompressed_bytes', guard.replicas.GROUP_BYTES + 1),
+    ('slice_independent', 'audit', 'footer_bytes', 2999),
+    ('slice_independent', 'audit', 'max_decoded_bytes', None),
+    ('slice_report', 'validate', 'operation', 'publish'),
+])
+def test_inconsistent_replicate_witness_falls_back(replicate_witnesses, phase, op, field, invalid):
+    domains, proof = replicate_witnesses
+    witness = proof['replicate_io'][phase][op]
+    if invalid is None:
+        del witness[field]
+    else:
+        witness[field] = invalid
+    assert guard.replicate_memory(domains, proof, 80_000)['method'] == 'complete_table'
+
+
+def test_underfilled_slices_cannot_borrow_wage_group_capacity(replicate_witnesses):
+    domains, proof = replicate_witnesses
+    # Swap independently consistent populations so only the wage group fills a reader.
+    domains['slice'], domains['wage_groups'] = domains['wage_groups'], domains['slice']
+    original = proof['replicate_io']
+    swapped = {k.replace('slice_', 'wage_groups_', 1) if k.startswith('slice_') else
+               k.replace('wage_groups_', 'slice_', 1): v for k, v in original.items()}
+    assert guard.replicate_memory(domains, {'replicate_io': swapped}, 80_000)[
+        'method'] == 'complete_table'

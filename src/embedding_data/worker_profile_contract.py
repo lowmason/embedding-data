@@ -1,5 +1,6 @@
 '''Sorted, bounded serialization and relational checks for Stage 12 aggregate evidence.'''
 
+import shutil
 from bisect import bisect_right
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -10,6 +11,7 @@ import pyarrow.parquet as pq
 from embedding_data import cps_staffing_comparison as comparison
 from embedding_data import target_contract
 from embedding_data import worker_profile_estimation as est
+from embedding_data import worker_profile_replicates as replicas
 from embedding_data.acs_wage_bundle import ordered_compare
 
 VERSION = 'worker-profiles-v1'
@@ -99,6 +101,16 @@ def write_tables(bundle, fragments, destination, work):
         files = [part[name] for part in fragments if name in part]
         arrow = pl.DataFrame(schema=SCHEMAS[name]).to_arrow().schema
         dest = destination / (name + '.parquet')
+        if bundle == 'acs' and name == 'replicates':
+            # The SQLite primary key already orders the one ACS fragment. Retain its
+            # witnessed plain-encoded groups through immutable bundle publication.
+            source, = files
+            with replicas.reader(source, SCHEMAS[name]) as reader:
+                est.observe('replicate_io', operation='publish', rows=reader.metadata.num_rows,
+                            groups=reader.num_row_groups)
+            with source.open('rb') as inp, dest.open('xb') as out:
+                shutil.copyfileobj(inp, out, length=1 << 20)
+            continue
         with (pq.ParquetWriter(dest, arrow, compression='zstd') as writer,
               est.buffer('report_writers')):
             for batch in _merged_batches(files, KEYS[name]):
@@ -121,14 +133,18 @@ def write_tables(bundle, fragments, destination, work):
 
 
 def _valid_order(table, frame):
-    keys = KEYS[table]
     _refuse(list(frame.collect_schema().items()) == list(SCHEMAS[table].items()), 'table_schema')
+    return _ordered_count(table, _batches(frame))
+
+
+def _ordered_count(table, batches):
+    keys = KEYS[table]
     required = [k for k in SCHEMAS[table] if k not in NULLABLE[table]]
     previous = None
     count = 0
     last_stat = None
     last_id = 0
-    for batch in _batches(frame):
+    for batch in batches:
         if batch.is_empty():
             continue
         _refuse(not any(batch.select(required).null_count().row(0)), 'table_null')
@@ -236,12 +252,35 @@ def _comparison_membership(pool, paired):
             'comparison_support')
 
 
+def _acs_replica_checks(file, supported):
+    # Exactly matching each series start to one ordered pooled statistic, consecutive
+    # IDs in [1,80], and 80 rows per expected statistic proves both endpoints.
+    keys = (key for frame in _batches(supported.select(*est.STAT)) for key in frame.iter_rows())
+    expected = 0
+    def checked(reader):
+        nonlocal expected
+        for arrow in replicas.batches(reader):
+            batch = pl.from_arrow(arrow)
+            _design_checks(batch.lazy(), 'replicates', 'acs')
+            for key in batch.filter(replicate=1).select(*est.STAT).iter_rows():
+                _refuse(key == next(keys, None), 'replicate_coverage')
+                expected += 1
+            yield batch
+    with replicas.reader(file, SCHEMAS['replicates']) as reader:
+        count = _ordered_count('replicates', checked(reader))
+        _refuse(next(keys, None) is None and count == 80 * expected, 'replicate_coverage')
+        est.observe('replicate_io', operation='validate', rows=count, groups=reader.num_row_groups)
+    return count
+
+
 def summarize(bundle, directory: Path, design):
-    frames = {n: pl.scan_parquet(directory / (n + '.parquet')) for n in tables(bundle)}
+    frames = {n: pl.scan_parquet(directory / (n + '.parquet')) for n in tables(bundle)
+              if bundle != 'acs' or n != 'replicates'}
     counts = {n: _valid_order(n, frame) for n, frame in frames.items()}
-    targets, support, reps = [frames[k] for k in ('targets', 'support', 'replicates')]
+    targets, support = frames['targets'], frames['support']
     for name in ('support', 'replicates', 'targets'):
-        _design_checks(frames[name], name, bundle)
+        if name in frames:
+            _design_checks(frames[name], name, bundle)
     _feature_membership(bundle, frames)
     units = frames['units'].select('unit_type', 'unit')
     for side in 'ab':
@@ -267,14 +306,18 @@ def summarize(bundle, directory: Path, design):
     # statistic plus equality of first/last statistic keys proves complete series coverage.
     expected = pool.filter((pl.col('frame') == 'sector_major') |
                            (pl.col('point_status') == 'defined'))
-    widths = {n: width for n, (_, width, _) in PERIODS.items()}
-    total = expected.select(pl.col('sample_set').replace_strict(widths, return_dtype=pl.UInt64)
-                            .sum()).collect(engine='streaming').item()
-    _refuse(total == counts['replicates'] and
-            _equal(expected.select(*est.STAT), reps.filter(replicate=1).select(*est.STAT))
-            and _equal(expected.select(*est.STAT), reps.filter(pl.col('replicate') ==
-                       pl.col('sample_set').replace_strict(widths)).select(*est.STAT)),
-            'replicate_coverage')
+    if bundle == 'acs':
+        counts['replicates'] = _acs_replica_checks(directory / 'replicates.parquet', expected)
+    else:
+        reps = frames['replicates']
+        widths = {n: width for n, (_, width, _) in PERIODS.items()}
+        total = expected.select(pl.col('sample_set').replace_strict(widths, return_dtype=pl.UInt64)
+                                .sum()).collect(engine='streaming').item()
+        _refuse(total == counts['replicates'] and
+                _equal(expected.select(*est.STAT), reps.filter(replicate=1).select(*est.STAT))
+                and _equal(expected.select(*est.STAT), reps.filter(pl.col('replicate') ==
+                           pl.col('sample_set').replace_strict(widths)).select(*est.STAT)),
+                'replicate_coverage')
     definitions = ['source', 'family', 'sample_set', 'universe', 'unit_a_type', 'unit_b_type',
                    'measure', 'se_method']
     products = targets.group_by(definitions).len().sort(definitions).collect(engine='streaming')

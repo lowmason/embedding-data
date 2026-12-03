@@ -27,6 +27,7 @@ from embedding_data import worker_profile_bundle as bundle
 from embedding_data import worker_profile_contract as contract
 from embedding_data import worker_profile_estimation as est
 from embedding_data import worker_profile_inputs as inputs
+from embedding_data import worker_profile_replicates as replicas
 
 Limits = stage9.Limits
 Refusal = stage9.GuardRefusal
@@ -180,6 +181,7 @@ class Resources:
         self.live = Counter()
         self.live_bytes = 0
         self.buffers = {}
+        self.replicate_io = {}
 
     def snapshot(self):
         size = sum(tree_bytes(p) for p in self.paths)
@@ -231,6 +233,8 @@ class Resources:
             self.full_sources.add(v['path'])
         elif event == 'before_cleanup':
             self.snapshot()
+        elif event == 'replicate_io':
+            self.replicate_io.setdefault(self.phase, {})[v['operation']] = v
         elif event == 'buffer':
             kind = v['kind']
             self.live[kind] += v['count']
@@ -270,10 +274,10 @@ class Resources:
 
     def result(self):
         return {**self.high, 'phases': self.phases, 'buffers_by_phase': self.buffers,
-                'stop_reason': self.stop_reason}
+                'stop_reason': self.stop_reason, 'replicate_io': self.replicate_io}
 
 
-def compare_domain(expected, directory, scratch):
+def compare_domain(expected, directory, scratch, *, bounded_acs=False):
     with est.tracked_store(scratch / 'expected.sqlite') as db:
         book = independent.Book(db, ('2023', '2024'))
         for table, row in expected:
@@ -282,7 +286,11 @@ def compare_domain(expected, directory, scratch):
             book.add(table, row)
         book.flush()
         for table in SCIENCE_TABLES:
-            book.compare(directory, table)
+            if bounded_acs and table == 'replicates':
+                proof = book.compare(directory, table, bounded_acs=True)
+                est.observe('replicate_io', operation='audit', **proof)
+            else:
+                book.compare(directory, table)
         est.observe('before_cleanup')
         return book.result()
 
@@ -298,25 +306,36 @@ def measure_domain(label, selected, observer, work, **selector):
     report = read(report_file)
     observer.snapshot()
     observer.retained_outputs = [directory, work / 'profiles']
+    observer.set_phase('replay')
+    replicate_path = directory / 'replicates.parquet'
+    if not replicas.equal(replicate_path, parts['replicates'], est.REPLICATE_SCHEMA, est.observe):
+        raise Refusal('pilot replicate replay')
     observer.set_phase('independent_alignment')
     def prepared(path):
         observer('full_source', path=path)
         observer.set_phase('independent')
     expected = independent.acs_pilot_estimates(selected.data_dir, selected.selection, work,
                                                prepared=prepared, **selector)
-    check = compare_domain(expected, directory, work)
+    check = compare_domain(expected, directory, work, bounded_acs=True)
     tables = report['tables']
     sizes = {}
     for name, n in tables.items():
         path = directory / (name + '.parquet')
-        with pq.ParquetFile(path) as file:
+        context = (replicas.reader(path, est.REPLICATE_SCHEMA) if name == 'replicates'
+                   else pq.ParquetFile(path))
+        with context as file:
             metadata = file.metadata
             if metadata.num_rows != n:
                 raise Refusal('table cardinality')
             # Row-group total_byte_size is the uncompressed column-chunk size.
             raw = sum(metadata.row_group(i).total_byte_size
                       for i in range(metadata.num_row_groups))
-            decoded = sum(batch.nbytes for batch in file.iter_batches(batch_size=contract.BATCH))
+            batches = (replicas.batches(file) if name == 'replicates'
+                       else file.iter_batches(batch_size=contract.BATCH))
+            decoded = sum(batch.nbytes for batch in batches)
+            if name == 'replicates':
+                est.observe('replicate_io', operation='measure', rows=n,
+                            groups=file.num_row_groups)
         sizes[name] = dict(rows=n, bytes=path.stat().st_size, uncompressed=raw, decoded=decoded)
     return dict(tables=tables, table_sizes=sizes, report_bytes=report_file.stat().st_size,
                 independent_comparison=check)
@@ -377,12 +396,82 @@ def disk_projection(phases, timed, *, source_factor, output_factor, output_bytes
                    for key in ('data_bytes', 'temp_bytes', 'shared_bytes')})
 
 
+def _has_replicate_witnesses(proof, domain, rows):
+    # The writer fills all nonfinal groups and feeds them equal-size batches. Replay
+    # reads those same groups from two files. Each domain can attest only to its own rows.
+    groups = (rows + replicas.GROUP_ROWS - 1) // replicas.GROUP_ROWS
+    group_rows = min(rows, replicas.GROUP_ROWS)
+    write_rows = min(rows, replicas.WRITE_ROWS)
+    read_rows = min(rows, replicas.READ_ROWS)
+    footer_limit = min(replicas.FOOTER_BYTES, 256 + groups * replicas.GROUP_RESERVATION)
+    decoded_limit = replicas.GROUP_BYTES + group_rows * len(est.REPLICATE_SCHEMA) * 32
+    fields = {
+        ('estimate', 'write'): {
+            'max_group_rows': (group_rows, group_rows), 'max_batch_rows': (write_rows, write_rows),
+            'max_group_bytes': (1, replicas.GROUP_BYTES),
+            'max_batch_bytes': (1, replicas.layout.BATCH_BYTES),
+            'footer_bytes': (1, footer_limit), 'reserved_footer_bytes': (1, footer_limit)},
+        ('final_sort_active', 'publish'): {}, ('report', 'validate'): {},
+        ('replay', 'replay'): {'max_batch_rows': (read_rows, read_rows),
+                               'simultaneous_arrow_bytes': (1, 2 * replicas.READ_BYTES)},
+        ('independent', 'audit'): {
+            'max_group_rows': (group_rows, group_rows), 'footer_bytes': (1, footer_limit),
+            'max_decoded_bytes': (1, decoded_limit),
+            'max_compressed_bytes': (1, replicas.GROUP_BYTES),
+            'max_uncompressed_bytes': (1, replicas.GROUP_BYTES)},
+        ('independent', 'measure'): {},
+    }
+    witnessed = {}
+    for (phase, op), bounds in fields.items():
+        operations = proof.get(f'{domain}_{phase}')
+        if not isinstance(operations, dict):
+            return False
+        record = operations.get(op)
+        if not isinstance(record, dict) or record.get('operation') != op:
+            return False
+        for key, (low, high) in dict(bounds, rows=(rows, rows), groups=(groups, groups)).items():
+            value = record.get(key)
+            if type(value) is not int or not low <= value <= high:
+                return False
+        witnessed[op] = record
+    write, audit = witnessed['write'], witnessed['audit']
+    return (audit.get('plain') is True
+            and audit['footer_bytes'] == write['footer_bytes'] <= write['reserved_footer_bytes']
+            and write['max_batch_bytes'] <= write['max_group_bytes'])
+
+
+def replicate_memory(measured, resources, full_rows):
+    # Fixed group sizes translate the complete source census into a prospective footer
+    # bound. A partial slice must also exercise every window the full run will reach.
+    full_groups = ((full_rows + replicas.GROUP_ROWS - 1) // replicas.GROUP_ROWS
+                   if type(full_rows) is int and full_rows > 0 else 0)
+    details = dict(method='complete_table', full_groups=full_groups)
+    if (not full_groups or full_groups > replicas.GROUPS
+            or 256 + full_groups * replicas.GROUP_RESERVATION > replicas.FOOTER_BYTES):
+        return details
+    proof = resources.get('replicate_io')
+    if not isinstance(proof, dict):
+        return details
+    for domain in ('slice', 'wage_groups'):
+        source = measured.get(domain)
+        tables = source.get('tables') if isinstance(source, dict) else None
+        rows = tables.get('replicates') if isinstance(tables, dict) else None
+        if (type(rows) is not int or not 0 < rows <= full_rows
+                or not _has_replicate_witnesses(proof, domain, rows)):
+            return details
+        if domain == 'slice' and rows < min(full_rows, replicas.GROUP_ROWS):
+            return details
+    allocations = replicas.resident_limits(len(est.REPLICATE_SCHEMA))
+    return dict(details, method='bounded_groups', allocations=allocations,
+                charged_bytes=sum(allocations.values()))
+
+
 def projection(measured, available, census, resources):
     '''Use full input/output cardinalities for data-dependent native and report operations.
 
     No fixed number of scanner batches bounds the engine's final report joins. Charge the
-    full expanded output to resident memory as well as disk. This deliberately refuses a
-    build when batch limits alone cannot demonstrate the 24 GiB envelope.
+    full size of unbounded tables to resident memory. A proven ACS replicate path has
+    a separate fixed working set. Disk includes the entire expanded output in both cases.
     '''
     slice_ = measured['slice']
     physical = resources['peak_footprint_bytes']
@@ -390,6 +479,7 @@ def projection(measured, available, census, resources):
     row_bounds = dict(slice_['tables'])
     if scale > 1:
         row_bounds.update(census)
+    rep_memory = replicate_memory(measured, resources, row_bounds['replicates'])
     output, max_table, scale_tables = 0, 0, 1
     for name, size in slice_['table_sizes'].items():
         full = row_bounds[name]
@@ -399,7 +489,10 @@ def projection(measured, available, census, resources):
         scale_tables = max(scale_tables, factor)
         bytes_ = factor * max(size['bytes'], size['uncompressed'], size['decoded'])
         output += bytes_
-        max_table = max(max_table, bytes_)
+        if name == 'replicates':
+            rep_memory['full_table_bytes'] = bytes_
+        if name != 'replicates' or rep_memory['method'] != 'bounded_groups':
+            max_table = max(max_table, bytes_)
     report = slice_['report_bytes'] * scale_tables
     # A single thread, fixed fan-in and block width. Add the worst-case simultaneous
     # Arrow/Python/native representations plus two live 8 MiB SQLite caches. The
@@ -410,9 +503,9 @@ def projection(measured, available, census, resources):
                    sqlite_caches=2, sqlite_cache_bytes=8 << 20)
     retained = max(v.get('simultaneous_bytes', 0) for v in resources['buffers_by_phase'].values())
     # Reserve a second complete resident buffer set for allocator/native copies and charge
-    # the complete largest decoded aggregate (even in the bounded, two-reader replay).
+    # the largest aggregate whose read, join or publication still depends on full cardinality.
     charged_buffers = (max_table * 8 + report * 16 + 2 * buffers['sqlite_cache_bytes']
-                       + 2 * retained)
+                       + 2 * retained + rep_memory.get('charged_bytes', 0))
     factors = dict(source_factor=scale, output_factor=scale_tables, output_bytes=output + report)
     disk = disk_projection(resources['phases'], {}, **factors)
     n = sum(available.values())
@@ -425,7 +518,8 @@ def projection(measured, available, census, resources):
     missing = missing_capacity(needed, resources) if scale > 1 else []
     return dict(capacity_required=needed, insufficient_evidence=missing, **factors, **disk,
                 footprint=physical + charged_buffers, resident_buffer_bytes=charged_buffers,
-                buffers=buffers, full_table_row_bounds=row_bounds)
+                buffers=buffers, full_table_row_bounds=row_bounds, replicate_memory=rep_memory,
+                largest_unbounded_table_bytes=max_table)
 
 
 def permits(projected, free, same_device, limits):
@@ -494,7 +588,11 @@ def require_pilot(file, identity, free, volumes, limits):
 
 
 def software_identity():
-    frozen = json.dumps(bundle.software(), sort_keys=True, separators=(',', ':')).encode()
+    scripts = [Path(__file__), Path(stage9.__file__), Path(independent.__file__),
+               Path(independent.science.__file__), Path(independent.replica_io.__file__)]
+    frozen = json.dumps(dict(producer=bundle.software(),
+                             scripts={path.name: digest(path) for path in scripts}),
+                        sort_keys=True, separators=(',', ':')).encode()
     return hashlib.sha256(frozen).hexdigest()
 
 

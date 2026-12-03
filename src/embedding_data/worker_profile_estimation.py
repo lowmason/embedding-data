@@ -17,6 +17,7 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from embedding_data import worker_profile_replicates as replicas
 from embedding_data.acs_mapping_contract import CODE_SCHEMA
 from embedding_data.acs_target_estimation import replicate_se
 from embedding_data.cps_flow_estimation import bootstrap_se
@@ -108,7 +109,11 @@ def _write_rows(path, schema, rows):
 class Fragments:
     '''Use disk-backed ordered keys to stream nested aggregate payloads to typed Parquets.'''
 
-    def __init__(self, db, names):
+    def __init__(self, db, names, *, acs_series=False):
+        self.acs_series = acs_series
+        if acs_series:
+            db.execute('PRAGMA mmap_size=0')
+            db.execute('PRAGMA cache_spill=ON')
         self.db = db
         self.names = tuple(names)
         # Store a complete series once under its statistic key. Repeating long lookup
@@ -136,8 +141,18 @@ class Fragments:
         self._append(name, row, [row.get(n) for n in self.fields[name]])
 
     def add_replicates(self, stat, rows):
-        self._append('replicates', stat, [[row[n] for n in self.fields['replicates']]
-                                          for row in rows])
+        if self.acs_series:
+            replicas.check_strings(stat.values())
+        values = []
+        for row in rows:
+            if self.acs_series:
+                if len(values) >= replicas.SERIES_ROWS:
+                    raise ValueError('ACS replicate vector length')
+                replicas.check_strings(row.values())
+            values.append([row[n] for n in self.fields['replicates']])
+        if self.acs_series and len(values) != replicas.SERIES_ROWS:
+            raise ValueError('ACS replicate vector length')
+        self._append('replicates', stat, values)
 
     def flush(self, name):
         marks = ','.join('?' for _ in range(len(self.keys[name]) + 1))
@@ -157,7 +172,11 @@ class Fragments:
         for name in self.names:
             self.flush(name)
             paths[name] = scratch / (name + '.parquet')
-            _write_rows(paths[name], SCHEMAS[name], self._ordered(name))
+            if self.acs_series and name == 'replicates':
+                replicas.write(paths[name], SCHEMAS[name], KEYS[name], self._ordered(name),
+                               observe)
+            else:
+                _write_rows(paths[name], SCHEMAS[name], self._ordered(name))
         observe('before_cleanup')
         return paths
 
@@ -448,7 +467,8 @@ def write_distributions(rows: pl.LazyFrame, *, design: str, scratch: Path) -> di
     '''Consume one feature/axis/policy/universe with point and numbered rep_1…rep_B weights.'''
     scratch.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=scratch) as tmp, closing(disk_store(Path(tmp) / 'out')) as db:
-        out = Fragments(db, ['targets', 'support', 'replicates', 'diagnostics'])
+        out = Fragments(db, ['targets', 'support', 'replicates', 'diagnostics'],
+                        acs_series=design == 'acs')
         config = rows.select(CONFIG).head(1).collect(engine='streaming')
         if config.height:
             meta = config.row(0, named=True)

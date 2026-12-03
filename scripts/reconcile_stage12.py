@@ -8,6 +8,7 @@ import math
 import re
 import shutil
 import sqlite3
+import zlib
 from collections import Counter
 from contextlib import closing
 from decimal import Decimal, localcontext
@@ -19,6 +20,7 @@ from xml.etree import ElementTree
 
 import polars as pl
 import stage12_independent_estimates as science
+import stage12_independent_parquet as replica_io
 
 ROOTS = {'codes': 'derived/codes', 'ipums': 'derived/ipums/verification',
          'mapping': 'derived/acs/mapping', 'geography': 'derived/geography',
@@ -144,15 +146,19 @@ def pin(file, expected, reason):
             and digest(file) == expected, reason)
 
 
-def member(directory, name, record):
+def member(directory, name, record, *, acs_replicates=False):
     file = path(directory, name)
     pin(file, record['sha256'], 'member_identity')
     require(file.stat().st_size == record['size'], 'member_identity')
     if 'columns' in record:
-        schema = pl.read_parquet_schema(file)
+        if acs_replicates:
+            schema, rows = replica_io.identity(file)
+        else:
+            schema = pl.read_parquet_schema(file)
+            rows = pl.scan_parquet(file).select(pl.len()).collect().item()
         require(list(schema) == record['columns'] and
                 {k: str(v) for k, v in schema.items()} == record['schema'] and
-                pl.scan_parquet(file).select(pl.len()).collect().item() == record['rows'],
+                rows == record['rows'],
                 'member_identity')
     return file
 
@@ -513,6 +519,10 @@ class Book:
         self.extra = 0
         self.pending = []
         self.rep_key = None
+        db.execute('PRAGMA cache_size=-8192')
+        db.execute('PRAGMA temp_store=FILE')
+        db.execute('PRAGMA cache_spill=ON')
+        db.execute('PRAGMA mmap_size=0')
         db.execute('CREATE TABLE expected (tab,k,category,identity,payload,'
                    'PRIMARY KEY(tab,k)) WITHOUT ROWID')
         db.execute('CREATE TABLE missing (identity PRIMARY KEY) WITHOUT ROWID')
@@ -529,8 +539,13 @@ class Book:
     def put(self, table, row, payload):
         key = public_key(table, row)
         cat = category(table, row)
+        encoded = science.compact(payload)
+        if table == 'replicates':
+            raw = encoded.encode()
+            require(0 < len(payload) <= 200 and len(raw) <= 1 << 20, 'replicate_vector')
+            encoded = zlib.compress(raw, level=1)
         self.db.execute('INSERT INTO expected VALUES (?,?,?,?,?)', (
-            table, key, cat, missing_key(table, row), science.compact(payload)))
+            table, key, cat, missing_key(table, row), encoded))
         count = len(payload) if table == 'replicates' else 1
         self.expected[cat] += count
         self.population(table, row, 'expected', count)
@@ -562,6 +577,7 @@ class Book:
             if row['replicate'] == 1 and self.pending:
                 self.flush()
                 self.rep_key = row
+            require(len(self.pending) < 200, 'replicate_vector')
             self.pending.append(payload)
         else:
             self.flush()
@@ -609,7 +625,7 @@ class Book:
             return
         cat, identity, payload = row
         self.db.execute('DELETE FROM expected WHERE tab=? AND k=?', (table, key))
-        expected = json.loads(payload)
+        expected = json.loads(zlib.decompress(payload) if table == 'replicates' else payload)
         if table == 'replicates':
             actual_count = 0
             seen = set()
@@ -633,12 +649,19 @@ class Book:
             for _ in group:
                 self.extra += 1
 
-    def compare(self, directory, table):
+    def compare(self, directory, table, *, bounded_acs=False, allow_legacy=False):
         file = directory / (table + '.parquet')
         previous = None
+        proof = {}
+        if table == 'replicates' and bounded_acs:
+            groups = replica_io.windows(file, proof, strict=not allow_legacy)
+            frames = (part for group in groups for part in group.iter_slices(BATCH))
+        else:
+            frames = batches(pl.scan_parquet(file))
+
         def actual():
             nonlocal previous
-            for batch in batches(pl.scan_parquet(file)):
+            for batch in frames:
                 keys = batch.select(ORDER[table])
                 if (not keys.equals(keys.sort(ORDER[table])) or keys.n_unique() != keys.height
                         or (previous is not None and keys.row(0) <= previous)):
@@ -650,11 +673,13 @@ class Book:
                             yield r
         for key, group in groupby(actual(), lambda r: public_key(table, r)):
             self.compare_group(table, key, group)
+        return proof
 
     def result(self):
         remaining = self.db.execute('SELECT tab,identity,payload FROM expected')
         for table, identity, payload in remaining:
-            self.record_missing(identity, len(json.loads(payload)) if table == 'replicates' else 1)
+            self.record_missing(identity, len(json.loads(zlib.decompress(payload)))
+                                if table == 'replicates' else 1)
         missing = self.db.execute('SELECT COUNT(*) FROM missing').fetchone()[0]
         if missing:
             self.reasons['missing_key'] = missing
@@ -678,7 +703,8 @@ def audit_outputs(directory, survey, expected):
     require(set(inventory) == names and {p.name for p in directory.iterdir()} == names |
             {'outputs.json'}, 'member_set')
     for name in names:
-        member(directory, name, inventory[name])
+        member(directory, name, inventory[name],
+               acs_replicates=survey == 'acs' and name == 'replicates.parquet')
     return tables
 
 
@@ -721,7 +747,6 @@ def reconcile(survey, run, root, selection, expected, work):
     coverage, one_sided = [], []
     with closing(sqlite3.connect(work / 'expected.sqlite')) as db, localcontext() as ctx:
         ctx.prec = 100
-        db.execute('PRAGMA temp_store=FILE')
         book = Book(db, meta['components'])
         if survey == 'cps':
             for year in (2025, 2026):
@@ -754,7 +779,7 @@ def reconcile(survey, run, root, selection, expected, work):
                     'samples')) and sorted(actual['raw_citations'], key=lambda r: r['path']) ==
                     sorted(d['raw_citations'], key=lambda r: r['path']), 'output_inputs')
         for name in tables:
-            book.compare(directory, name)
+            book.compare(directory, name, bounded_acs=survey == 'acs', allow_legacy=True)
         if survey == 'cps':
             report = read(directory / 'report.json')
             design = dict(caps_cents=[meta['caps'][c] for c in meta['components']],

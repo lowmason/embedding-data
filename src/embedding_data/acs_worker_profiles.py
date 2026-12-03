@@ -229,7 +229,7 @@ def write_acs_profiles(selected: SelectedInputs, scratch: Path, *, positions=Non
     rules = feature_rules(PROFILE, selected.deliveries[PROFILE].ddi)
     with TemporaryDirectory(dir=scratch) as tmp, estimation.tracked_store(
             Path(tmp) / 'fragments.sqlite') as db:
-        out = estimation.Fragments(db, estimation.SCHEMAS)
+        out = estimation.Fragments(db, estimation.SCHEMAS, acs_series=True)
         registry, special_refs = _unit_table(selected, out)
         _feature_registry(rules, out)
         source = _source_file(selected, rules, registry, Path(tmp))
