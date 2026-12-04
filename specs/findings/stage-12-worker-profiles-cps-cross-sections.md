@@ -469,7 +469,7 @@ There are 406 published configuration–state margins across 51 state/DC entitie
 
 ## Independent reconciliation
 
-Each verified release passed a source implementation independent of the production estimator. It authenticates inventories before reading members, fixes its profile sample from source counts before consulting estimates, uses the smallest and largest supported unit by eligible count with typed identity breaking ties, then the remaining unit with least SHA-256 of compact UTF-8 JSON `["O31-profile-v1", stratum, unit]` when available. It checks all statistics, component support, null reasons and complete replicate vectors within that sample. For the remaining profiles the source-derived census checks statistic and component/pooled support keys, unweighted counts and replicate IDs. It also checks the zero-support placeholders. Unit–stratum entries can repeat a native unit across different strata.
+Each verified release passed a source implementation independent of the production estimator. It authenticates inventories before reading members, fixes its profile sample from source counts before consulting estimates, uses the smallest and largest supported unit by eligible count with typed identity breaking ties, then the remaining unit with least SHA-256 of compact UTF-8 JSON `["O31-profile-v1", stratum, unit]` when available. For sampled profiles it compares every statistic, the numerical support within each component and the pool, null reasons and complete replicate vectors. For unsampled profiles the source-derived census checks each component support key. It compares unweighted counts on pooled support and defined target rows, and checks the expected replicate IDs for those targets. It also checks the zero-support placeholders. Unit–stratum entries can repeat a native unit across different strata.
 
 For ACS, 64/64 strata were covered, 192/24,852 positive-support unit–stratum entries sampled and 1,888/250,661 points recalculated with 80 replicates each. The stratum inventory included 44 undefined unit entries. Every one of 12 population-by-table counts matched. The full census matched 250,661 targets, 752,115 support rows and 20,052,880 replicates. All 14 field maxima were zero.
 
@@ -564,7 +564,7 @@ One production process ran at a time. Each production operation had its own host
 | CPS replay | 1,693.99 | 3,673,653,248 | 2,539,197,744 | 424,113,037,312 | unmeasured | unmeasured |
 | CPS reconciliation | 352.25 | 1,915,322,368 | 1,564,200,752 | 454,078,033,920 | unmeasured | unmeasured |
 
-The first two pilots stopped before a numerical result or capacity projection. R1 exposed historical delivery citations in which an absent optional `through_date` represented the same value as Stage 7's canonical null. The remaining fields matched across all nine ACS/CPS delivery rows. R2 exposed 1,365 empty optional category labels (1,000 OCC and 365 IND) in the ACS DDI. The corrected reader retained the codes and authenticated DDI ordering. These compatibility corrections were fixture-tested against deliberate mutations. R3 completed both prescribed numerical comparisons but projected 75,467,321,360 bytes peak footprint, above the 24 GiB limit. The strategy was revised to bound replicate I/O and independently compare small row windows under the original thresholds.
+The first two pilots stopped before a numerical result or capacity projection. R1 exposed historical delivery citations in which an absent optional `through_date` represented the same value as Stage 7's canonical null. The remaining fields matched across all nine ACS/CPS delivery rows. R2 exposed 1,365 empty optional category labels (1,000 OCC and 365 IND) in the ACS DDI. The corrected reader compares each variable’s category-code and label dictionary with the frozen DDI, treating empty optional labels as null. A separate R3 metadata preflight verified that the schema and DDI agreed on variable order across all three deliveries (147 ACS core variables, 43 CPS monthly and 209 CPS ASEC). These compatibility corrections were fixture-tested against deliberate mutations. R3 completed both prescribed numerical comparisons. Its projected peak footprint of 75,467,321,360 bytes exceeded the 24 GiB ceiling. Its independent-reconciliation disk projection left 44.37 GiB free at launch capacity and 33.46 GiB at the measured low, both below the 50 GiB reserve. The guard did not retain its final instantaneous free-space reading. The strategy was revised to bound replicate I/O and independently compare small row windows under the original thresholds.
 
 R4 used 50,000 deterministic positions per ACS year and the two complete high-support wage groups. It matched 128,331 slice targets, 388,275 support rows and 10,266,480 replicates, and 6/18/480 in the two complete groups. All assigned capacities were exercised (16,384 source rows, 8 merge readers and 8,192 report rows). Physical peak was 11,953,777,872 bytes. Projected peak was 18,744,818,848 bytes and the maximum combined shared-device disk budget was 55,933,281,047 bytes. Only R4 admitted the full build. The run explicitly selected `--pilot-control .../acs-pilot-r4`.
 
@@ -1404,3 +1404,116 @@ These are annual weighted mover counts by prior and current state. A dash means 
 | 56 | 4115.64 / 5484.6 | 12463.68 / 11054.87 | — / 486.48 | 657.43 / 676.56 |
 
 </details>
+
+## CPS process log appendix
+
+The five nonempty logs preserve their original UTF-8 bytes, including leading spaces and one final LF each. The independent audit wrote its scientific result to the control directory and its stdout was zero bytes (SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`). The [scientific control hashes](#published-members-and-scientific-controls) authenticate the other five logs. Each heading is the original filename.
+
+<details>
+<summary>Original CPS build, verification and reconciliation process logs</summary>
+
+#### task-10-cps-build.stdout
+
+```text
+{"directory": "/Users/lowell/Projects/embedding-data/data/derived/cps/cross-sections/stage12_cps_cross_sections_20261202_r1", "outputs_sha256": "f405e9fe349b45dd965015ee8b1dc9412e3b2a79c8416857dcb3f640b3ee04bf", "run_id": "stage12_cps_cross_sections_20261202_r1"}
+```
+
+#### task-10-cps-build.stderr
+
+```text
+     1809.70 real      1958.28 user       397.95 sys
+          3555753984  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             5644348  page reclaims
+                 813  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                3080  voluntary context switches
+            19550375  involuntary context switches
+      35701316465434  instructions retired
+       8550962622424  cycles elapsed
+          2513310736  peak memory footprint
+```
+
+#### task-10-cps-verify.stdout
+
+```text
+{"outputs_sha256": "f405e9fe349b45dd965015ee8b1dc9412e3b2a79c8416857dcb3f640b3ee04bf", "run_id": "stage12_cps_cross_sections_20261202_r1", "status": "verified"}
+```
+
+#### task-10-cps-verify.stderr
+
+```text
+     1693.99 real      1867.19 user       415.53 sys
+          3673653248  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             5645571  page reclaims
+                3287  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                3443  voluntary context switches
+            19944110  involuntary context switches
+      35854339933329  instructions retired
+       8687367985872  cycles elapsed
+          2539197744  peak memory footprint
+```
+
+#### task-10-cps-audit.stdout
+
+```text
+```
+
+#### task-10-cps-audit.stderr
+
+```text
+      352.25 real       382.37 user        60.67 sys
+          1915322368  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1853378  page reclaims
+                1825  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 784  voluntary context switches
+             4063629  involuntary context switches
+       7709177199519  instructions retired
+       1759501715198  cycles elapsed
+          1564200752  peak memory footprint
+```
+
+</details>
+
+The following extraction reads the raw Markdown bytes, including the final LF inside each nonempty block. It prints each recovered filename, length and SHA-256 for comparison with the recorded hashes.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+import re
+
+finding = Path("specs/findings/stage-12-worker-profiles-cps-cross-sections.md")
+blocks = re.compile(
+    rb"^#### (task-10-cps-(?:build|verify|audit)\.(?:stdout|stderr))\n\n"
+    rb"```text\n(.*?)^```$", re.MULTILINE | re.DOTALL
+)
+logs = dict(blocks.findall(finding.read_bytes()))
+assert len(logs) == 6
+for filename, payload in logs.items():
+    print(filename.decode(), len(payload), sha256(payload).hexdigest())
+```
