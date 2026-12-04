@@ -28,6 +28,7 @@ from embedding_data import worker_profile_contract as contract
 from embedding_data import worker_profile_estimation as est
 from embedding_data import worker_profile_inputs as inputs
 from embedding_data import worker_profile_replicates as replicas
+from embedding_data.paths import manifest_path
 
 Limits = stage9.Limits
 Refusal = stage9.GuardRefusal
@@ -610,7 +611,15 @@ def dispatch(operation, run, data_dir, selection, pin, control, observer):
         return measure_pilot(data_dir, selection, control, observer)
     if operation == 'build':
         observer.set_phase('estimate')
+        # Bracket the producer's final input authentication and the handoff to the parent.
+        pins = inputs._pins(data_dir, 'acs', selection)
+        inventory = pins['ipums']
+        file_identity(inventory.with_name('inputs.json'))
+        metadata, _ = inputs._checked_member(inventory.parent, read(inventory), 'inputs.json')
+        delivery = read(metadata)['deliveries'][acs.PROFILE]['delivery_id']
+        baseline = input_snapshot(data_dir, selection, delivery)
         response = bundle.build(data_dir, 'acs', run, selection, prepare_only=True)
+        response['input_snapshot_sha256'] = baseline
         observer.set_phase('authenticate_staging')
         final = bundle.run_directory(data_dir, 'acs', run)
         authenticate_prepared(final.with_name(run + '.part'), response)
@@ -722,19 +731,51 @@ def _preflight(operation, run, data_dir, selection, control, repository, pin, pr
     return final, evidence, volumes, free
 
 
+def file_identity(file):
+    info = file.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise Refusal('expected a regular file')
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def input_snapshot(root, selection, delivery):
+    '''Bind every file authenticated for ACS and the physical directories that name it.'''
+    if set(selection) != set(inputs.KEYS['acs']) or not re.fullmatch(r'usa_[0-9]+', delivery):
+        raise Refusal('invalid ACS input selection')
+    bundle.safe_path(root)
+    files = [manifest_path(root)]
+    for key in inputs.KEYS['acs']:
+        run = selection[key]['id']
+        if not inputs.RUN_ID.fullmatch(run):
+            raise Refusal('invalid ACS input selection')
+        directory = root / inputs.ROOTS[key] / run
+        files.extend(directory / name for name in ('outputs.json', 'inputs.json'))
+        files.extend(directory / (name + '.parquet') for name in inputs.SCHEMAS[key])
+        if key == 'codes':
+            files.append(directory / 'report.json')
+        if key == 'mapping':
+            files.append(directory / 'acs_core_canonical.parquet')
+    raw = root / 'raw' / acs.PROFILE / delivery
+    files.extend((raw / 'extract.json', raw / (delivery + '.xml'), raw / (delivery + '.csv.gz'),
+                  root / 'derived' / acs.PROFILE / (delivery + '.parquet')))
+
+    identities = {}
+    for parent in sorted({p for file in files for p in file.parents}):
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise Refusal('invalid ACS input directory')
+        # Sibling writes, including creation of the run's staging, can change directory times.
+        identities[str(parent)] = [info.st_dev, info.st_ino]
+    identities.update((str(file), file_identity(file)) for file in files)
+    return hashlib.sha256(json.dumps(identities, sort_keys=True).encode()).hexdigest()
+
+
 def staged_members(staged):
     bundle.safe_path(staged)
     expected = set(bundle._names('acs')) | {'outputs.json'}
     if set(os.listdir(staged)) != expected:
         raise Refusal('staging membership changed')
-    members = {}
-    for name in expected:
-        info = (staged / name).lstat()
-        if not stat.S_ISREG(info.st_mode):
-            raise Refusal('staging member changed')
-        members[name] = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-                         info.st_ctime_ns]
-    return members
+    return {name: file_identity(staged / name) for name in expected}
 
 
 def authenticate_prepared(staged, response):
@@ -779,8 +820,25 @@ def _complete(result, response, operation, run, final, pin, limits, probes, cont
     bundle.check_pin(staged, response['outputs_sha256'])
     if min(probes.free_bytes(p) for p in (final.parent, control)) < limits.disk_soft_bytes:
         return False
-    if (staged_members(staged) != response['authenticated_members']
+    baseline = response.get('input_snapshot_sha256')
+    if not isinstance(baseline, str) or not inputs.PIN.fullmatch(baseline):
+        return False
+    bundle.safe_path(staged)
+    metadata = staged / 'inputs.json'
+    if file_identity(metadata) != response['authenticated_members']['inputs.json']:
+        return False
+    recorded = read(metadata)
+    selector = (control / 'selection.json').read_bytes()
+    if hashlib.sha256(selector).hexdigest() != result['identity']['selection_sha256']:
+        return False
+    selection = json.loads(selector)
+    if (recorded['selection'] != selection
+            or staged_members(staged) != response['authenticated_members']
             or bundle._identity(staged) != owner):
+        return False
+    root = Path(result['identity']['root'])
+    delivery = recorded['deliveries'][acs.PROFILE]['delivery_id']
+    if input_snapshot(root, selection, delivery) != baseline:
         return False
     bundle.publish_directory(staged, final)
     result['outputs_sha256'] = response['outputs_sha256']

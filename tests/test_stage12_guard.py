@@ -11,7 +11,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from test_stage9_guard import make_repository
-from worker_profile_fixtures import seed_stage12_chain
+from worker_profile_fixtures import seed_profiles, seed_stage12_chain
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import stage12_guard as guard  # noqa: E402
@@ -356,6 +356,77 @@ else:
         assert observed['stop_reason'] == 'disk_soft'
     else:
         assert observed['refusal'] == 'completion_evidence'
+
+
+@pytest.mark.parametrize('changed', ['none', 'parquet', 'manifest', 'parity', 'directory',
+                                      'after_recheck', 'missing_witness', 'staged_output'])
+def test_input_changes_between_child_authentication_and_publish(tmp_path, monkeypatch, changed):
+    case = seed_profiles(tmp_path)
+    selected = guard.inputs.select_inputs(case.root, 'acs', case.acs)
+    control = tmp_path / 'control'
+    control.mkdir()
+    guard.save(control / 'selection.json', case.acs)
+    def derive(_, staged, work):
+        # Keep the real selection, final input recheck and staged inventory in the child path.
+        for name in guard.contract.tables('acs'):
+            pl.DataFrame(schema=guard.contract.SCHEMAS[name]).write_parquet(
+                staged / (name + '.parquet'))
+        guard.save(staged / 'report.json', {})
+    monkeypatch.setattr(guard.bundle, '_derive', derive)
+    if changed == 'after_recheck':
+        build = guard.bundle.build
+        def edit_before_staging_authentication(*args, **kwargs):
+            result = build(*args, **kwargs)
+            with selected.deliveries['acs/core'].csv_gz.open('ab') as output:
+                output.write(b' ')
+            return result
+        monkeypatch.setattr(guard.bundle, 'build', edit_before_staging_authentication)
+    observer = guard.Resources(control, [control])
+    response = guard.dispatch('build', 'fixture', case.root, case.acs, None, control, observer)
+    final = guard.bundle.run_directory(case.root, 'acs', 'fixture')
+    staged = final.with_name('fixture.part')
+    if changed == 'directory':
+        # Replace an ancestor while keeping both the delivery directory and all its files.
+        parent = selected.deliveries['acs/core'].extract.parent.parent
+        old = parent.rename(parent.with_name('previous'))
+        parent.mkdir()
+        for child in old.iterdir():
+            child.rename(parent / child.name)
+    elif changed == 'missing_witness':
+        del response['input_snapshot_sha256']
+    elif changed == 'staged_output':
+        (staged / 'report.json').write_text('{ }')
+    elif changed in {'parquet', 'manifest', 'parity'}:
+        file = {'parquet': selected.deliveries['acs/core'].parquet,
+                'manifest': case.root / 'raw/manifest.jsonl',
+                'parity': selected.members['conversion_parity']}[changed]
+        with file.open('ab') as output:
+            output.write(b' ')
+    result = {'identity': {'root': str(case.root),
+                           'selection_sha256': guard.digest(control / 'selection.json')}}
+    published = guard._complete(result, response, 'build', 'fixture', final, None,
+                                guard.Limits(), safe_probes(), control)
+    assert published == (changed == 'none')
+    assert final.exists() == published and staged.exists() != published
+
+
+def test_input_snapshot_covers_every_authenticated_acs_file(tmp_path):
+    case = seed_profiles(tmp_path)
+    selected = guard.inputs.select_inputs(case.root, 'acs', case.acs)
+    delivery = selected.deliveries['acs/core']
+    inventories = [case.dirs[key] / 'outputs.json' for key in case.acs]
+    files = [*selected.members.values(), *inventories, delivery.extract, delivery.xml,
+             delivery.csv_gz, delivery.parquet, case.root / 'raw/manifest.jsonl']
+    assert len(set(files)) == 19
+    before = guard.input_snapshot(case.root, case.acs, delivery.delivery_id)
+    (case.dirs['codes'] / 'unselected').touch()
+    assert guard.input_snapshot(case.root, case.acs, delivery.delivery_id) == before
+    for file in files:
+        info = file.stat()
+        os.utime(file, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        after = guard.input_snapshot(case.root, case.acs, delivery.delivery_id)
+        assert after != before, file
+        before = after
 
 
 @pytest.mark.parametrize('subtree', ['raw', 'derived/acs/mapping', 'derived/acs/core',
