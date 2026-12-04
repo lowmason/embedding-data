@@ -1,5 +1,7 @@
 # Stage 12 worker profiles and CPS cross-sections
 
+**Status: COMPLETE (2026-12-04)** — implemented by [Plan 33](../plans/completed/33-worker-profiles-cps-cross-sections.md). Both releases passed independent reconciliation. [Stage 12 finding](../findings/stage-12-worker-profiles-cps-cross-sections.md)
+
 **Approved on 2026-12-01.** The owner selected the shared-level staffing
 approach and approved the full design ("Yes").
 
@@ -9,7 +11,7 @@ Deliver the first verified worker profiles by industry and by occupation for
 ACS and CPS, a CPS cross-check of the observed ACS staffing pattern, and CPS
 ASEC flows between states with a job-related subset. The outputs give Stage 13
 the estimates, support and evidence it needs for eligibility decisions and
-cross-family verification. This is outcome O31. [Roadmap](naics-evaluation-data-roadmap.md#december-1-stage-entries)
+cross-family verification. This is outcome O31. [Roadmap](../naics-evaluation-data-roadmap.md#december-1-stage-entries)
 
 Apply R3 to ACS profiles, R4.4–R4.6 and R4.10–R4.12 to the CPS products, and
 R5–R8 to classification, geography, output and evidence. K7–K9 define the
@@ -18,7 +20,7 @@ national. Migration uses state endpoints. Stage 12 publishes aggregate evidence
 with `size_gate_pending`. Stage 13 owns the remaining V9 decisions, five-year and
 vintage comparisons, and the full eight-family V12 contract. Scoring requires an
 approved evaluation-protocol entry. The ACS person-level wage file serves its
-separate evaluation protocol. [Source spec](embedding-evaluation-data-spec.md#r7--benchmark-targets-and-outputs) · [Methodology](evaluation-targets-methodology.md#k7--resident-survey-estimators)
+separate evaluation protocol. [Source spec](../embedding-evaluation-data-spec.md#r7--benchmark-targets-and-outputs) · [Methodology](../evaluation-targets-methodology.md#k7--resident-survey-estimators)
 
 ## Approaches and decision
 
@@ -57,10 +59,10 @@ For microdata, bind the delivery XML, CSV and Parquet to the Stage 7 record and
 validate exact weight and feature alignment to the raw source positions. Keep
 the selected sample IDs and their order in the run record. Authenticate the
 ACS r5 aggregates for the comparison as a read of existing evidence.
-[Stage 7 verification](findings/stage-7-ipums-extract-verification.md#selected-runs-software-and-preservation) ·
-[ACS r5 pin](plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages) ·
-[Stage 11 and upstream pins](findings/stage-11-cps-job-change-flows.md#selected-runs) ·
-[Geography reference](findings/stage-5-geography-reference-build.md)
+[Stage 7 verification](../findings/stage-7-ipums-extract-verification.md#selected-runs-software-and-preservation) ·
+[ACS r5 pin](../plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages) ·
+[Stage 11 and upstream pins](../findings/stage-11-cps-job-change-flows.md#selected-runs) ·
+[Geography reference](../findings/stage-5-geography-reference-build.md)
 
 Put Stage 12 adapters and estimators in new modules. Reuse the pinned helpers
 for delivery selection, row alignment, category validation, weight parsing,
@@ -84,7 +86,7 @@ and positive `EARNWT`. Both surveys describe records with usable category and
 feature values, with a distinct eligible denominator for each feature. The CPS
 hourly profile additionally requires `PAIDHOUR=2` and a usable hourly wage.
 Hours, age, sex and education in the CPS profile describe the same eligible
-earner-study population with the relevant valid feature. [ACS universes](acs-targets.md#universes) · [IPUMS earner study](https://cps.ipums.org/cps/outgoing_rotation_notes.shtml)
+earner-study population with the relevant valid feature. [ACS universes](../acs-targets.md#universes) · [IPUMS earner study](https://cps.ipums.org/cps/outgoing_rotation_notes.shtml)
 
 Apply the source's adopted strict evidence policy to `QEMPSTAT` and the `QIND`
 or `QOCC` flag for the profile's code axis. Require `QCLASSWK` for the ACS
@@ -157,7 +159,7 @@ multiplicities on fixed membership. Retain signed finite replicate shares,
 as in Stage 9. An undefined point has a support reason and produces no target
 row. A defined point with any undefined replicate retains its support with
 null SE, `se_method=none` and the replicate IDs and reasons. Use the entire
-declared replicate series for a defined SE. [K9](evaluation-targets-methodology.md#k9--uncertainty-support-and-reliability-gate) · [Stage 9 support](acs-targets.md#support-and-undefined-estimates) · [Stage 11 bootstrap](completed/cps-job-change-flows.md#standard-errors)
+declared replicate series for a defined SE. [K9](../evaluation-targets-methodology.md#k9--uncertainty-support-and-reliability-gate) · [Stage 9 support](../acs-targets.md#support-and-undefined-estimates) · [Stage 11 bootstrap](cps-job-change-flows.md#standard-errors)
 
 ## CPS staffing check
 
@@ -203,7 +205,7 @@ movers across employment statuses. A job-related move is a record whose
 primary reason `WHYMOVE` is 04, 05, 06 or 08. These include moves to look for
 work or after losing work, and responses for minors can reflect a household
 adult's reason. Missing reason affects subset membership and its diagnostics.
-[R4.10–R4.11](embedding-evaluation-data-spec.md#r4--cps-microdata-through-ipums-cps) ·
+[R4.10–R4.11](../embedding-evaluation-data-spec.md#r4--cps-microdata-through-ipums-cps) ·
 [IPUMS migration status](https://cps.ipums.org/cps-action/variables/MIGRATE1) ·
 [IPUMS move reason](https://cps.ipums.org/cps-action/variables/WHYMOVE)
 
@@ -238,7 +240,7 @@ plus weighted counts of the four job-related reasons by year and policy.
   ID and required upstream pins. Build into staging and publish after validation.
   Refuse occupied output names. Verify detached output identity, schemas, sorted
   unique keys, inputs, membership, counts, weights, estimates and uncertainty.
-  Reuse the existing contract and atomic publication patterns. [Target contract](../src/embedding_data/target_contract.py)
+  Reuse the existing contract and atomic publication patterns. [Target contract](../../src/embedding_data/target_contract.py)
 - Extend the offline fixture chain to exercise every Stage 12 product through
   the normal entry points. Cover different code sets resolving to one group,
   unassignable and one-sided staffing cells, pay cap/sentinel/feature separation,
@@ -256,8 +258,8 @@ plus weighted counts of the four job-related reasons by year and policy.
 - Follow the repository's host rule and owner checkpoints before production
   writes. For full-data ACS use the Stage 9 guard's process check, 24 GiB
   footprint limit and disk floors. The plan chooses bounded batch sizes and
-  proves the profile estimator fits before a full run. [Host rule](../CLAUDE.md#conventions) ·
-  [ACS production handoff](plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages)
+  proves the profile estimator fits before a full run. [Host rule](../../CLAUDE.md#conventions) ·
+  [ACS production handoff](../plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages)
 
 ## Rollout
 

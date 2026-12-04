@@ -289,3 +289,25 @@ Plan: specs/plans/completed/31-staffing-relatedness.md · Spec: specs/staffing-r
 Differences from the design:
 - Deviation (Tasks 1–4): The initial coverage hook was interrupted. Code commits used the standard file hooks and scripted verification. Source: plan, Tasks 1–4.
 - Deviation (Task 4): The complete offline suite used the locked xdist overlay and a fresh bytecode cache for the relocated checkout. Source: plan, Task 4.
+
+## 33-worker-profiles-cps-cross-sections — 2026-12-04
+Plan: specs/plans/completed/33-worker-profiles-cps-cross-sections.md · Spec: specs/completed/worker-profiles-cps-cross-sections.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 12
+
+Differences from the design:
+- Ruling (Task 4): Correct the Stage 12 Task 2 test that approved UHRSWORK1=100 and its shared rule. The specification says “Use source-specific feature IDs and keep released labels, pay units, periods and topcode information in the registry.” The approved Stage 12 reference snapshot requires uhrswork1.maximum_hours_band to say 99 represents 99 or more. The original IPUMS page confirms that band applies to all samples (https://cps.ipums.org/cps-action/variables/UHRSWORK1). The sparse DDI does not list each ordinary hour. Keep released 0–99, distinguish 997 and 999, classify other out-of-band values as unavailable. Changing the Stage 12-only test is necessary to implement the already-approved guidance; treating 100 as valid could bias monthly quantiles.
+- Ruling (Task 7): The later pilot and Task 10 independent acceptance supply production evidence. Retiring plan/spec must preserve runtime verifier replay; documentary bytes can be identified from the approved commit independently of the mutable file layout.
+- Ruling (Task 8): Maintain strict comparisons for weights. The approved plan says “Require exact agreement on counts, weights, keys, integer cents, quantile support values and statuses.” Divide exact monthly mass by 20 first and convert that scaled result once for the Float64 publication; use the same public convention across native and shared products and an independent calculation. Narrow Stage 12 producer edits within the execution branch are warranted because reproducing a false unequal requires correcting the public computation before any actual output pin. Production identities, full-data resource measurements and Stage 13 handoff remain owner-gated later work.
+- Deviation (Task 1): Split source authentication and crash-safe reference registration across three commits. Source: plan, Task 1.
+- Deviation (Task 2): Bound raw wage checks and validated sample identity against actual Stage 7 evidence. Source: plan, Task 2.
+- Deviation (Task 3): Added source evidence to ACS membership diagnostics in a review fix. Source: plan, Task 3.
+- Deviation (Task 4): Added fixtures and fixes for age, absent quality flags and released usual-hours values. Source: plan, Task 4.
+- Deviation (Task 5): Added mover and signed-ratio discrimination fixtures after the ASEC feature commit. Source: plan, Task 5.
+- Deviation (Task 6): Corrected exact staffing accumulation and verified reserved mapping evidence. Source: plan, Task 6.
+- Deviation (Task 7): Closed JSON/registry replay checks and bound the approved design to its immutable Git identity. Source: plan, Task 7.
+- Deviation (Task 8): Added independent sample-position, exact monthly weight and reference checks. Source: plan, Task 8.
+- Deviation (Task 9): Strengthened staging and capacity checks. Separate owner-approved hook policy 791bfb0 moved full offline testing to each integration candidate. Source: plan, Task 9.
+- Deviation (Task 10): Only pilot R4 admitted the full build after two input compatibility failures and R3’s refusal on projected memory and disk headroom. Source: plan, Task 10.
+- Deviation (Task 10): The verified production candidate was 384db5a. Post-publication guard correction 359dd81 checks 19 ACS input leaves and their directories before promotion. Source: plan, Task 10.
+
+Closed earlier deferred items:
+- "Worker profiles and CPS cross-sections (old Stage 12): worker profiles," (deferred by embedding-evaluation-data-spec-roadmap).
