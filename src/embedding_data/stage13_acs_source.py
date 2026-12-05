@@ -31,20 +31,36 @@ COMPONENTS = tuple(range(2020, 2025))
 SAMPLE_LABEL = '2020-2024, ACS 5-year'
 
 
-def _members(root, run, key, names):
+def _remember(identities, *paths):
+    if identities is not None:
+        for path in paths:
+            identities[path] = pins._file_identity(path.lstat())
+
+
+def _unchanged(identities):
+    for path, identity in identities.items():
+        pins._still_selected(path, identity)
+
+
+def _members(root, run, key, names, identities):
     if run.key != key or run.data_dir != root:
         raise ValueError(f'wrong selected {key} run')
+    if identities is not None:
+        directory = target_io.relative_file(root, f'{pins.ROOTS[key]}/{run.run_id}')
+        _remember(identities, *(target_io.relative_file(directory, name)
+                               for name in ('outputs.json', 'inputs.json', *names)))
     return pins.open_run(root, key, dict(id=run.run_id, sha256=run.pin),
                          members=frozenset(names))
 
 
-def _county_reference(root, upstream):
+def _county_reference(root, upstream, identities):
     request, geo = upstream['request'], upstream['provenance']['geography']
     run_id, pin = geo['run_id'], geo['outputs_sha256']
     pins._record(dict(id=run_id, sha256=pin))
     if (run_id, pin) != (request['geography_run'], request['geography_outputs_sha256']):
         raise ValueError('Stage 8 geography lineage differs')
     inventory = target_io.relative_file(root, f'derived/geography/{run_id}/outputs.json')
+    _remember(identities, inventory)
     raw = pins._RegularFile(inventory).read_bytes()
     if hashlib.sha256(raw).hexdigest() != pin:
         raise ValueError('Stage 5 detached inventory pin')
@@ -55,26 +71,34 @@ def _county_reference(root, upstream):
         raise ValueError('Stage 5 county reference provenance differs')
     path = target_io.relative_file(inventory.parent, name)
     identity = pins._bytes(path, record)
+    if identities is not None:
+        identities[path] = identity
     pins._check_table(path, provenance, identity)
     return path
 
 
-def _selection(root, ipums, mapping, *, observations):
-    ipums = _members(root, ipums, 'ipums', [COUNTS])
+def _selection(root, ipums, mapping, *, observations, identities=None):
+    ipums = _members(root, ipums, 'ipums', [COUNTS], identities)
     names = [f'{key}.parquet' for key in REGISTRIES]
     if observations:
         names.extend([COMPANION, 'puma_msa_factors.parquet', 'puma_msa_coverage.parquet'])
-    mapping = _members(root, mapping, 'mapping', names)
+    mapping = _members(root, mapping, 'mapping', names, identities)
     pins.validate_lineage({'mapping': mapping, 'ipums': ipums})
-    delivery = pins.open_delivery(root, ipums, PROFILE, data_members=observations)
     parent = ipums.inputs['deliveries'][PROFILE]
+    if identities is not None:
+        _remember(identities, target_io.relative_file(root, parent['parquet']),
+                  target_io.relative_file(root, 'raw/manifest.jsonl'),
+                  *(target_io.relative_file(root / 'raw', c['path'])
+                    for c in parent['raw_citations']))
+    delivery = pins.open_delivery(root, ipums, PROFILE, data_members=observations)
     if mapping.inputs['sources'][PROFILE] != {
         'profile': PROFILE, **{key: parent[key] for key in (
             'delivery_id', 'parquet', 'parquet_record', 'raw_citations', 'definition', 'ddi')}
     }:
         raise ValueError('Stage 8 five-year delivery lineage differs')
     paths = {key: mapping.members[f'{key}.parquet'] for key in REGISTRIES}
-    paths['county_reference'] = _county_reference(root, mapping.inputs['selected_upstreams'])
+    paths['county_reference'] = _county_reference(
+        root, mapping.inputs['selected_upstreams'], identities)
     counts = pl.read_parquet(ipums.members[COUNTS]).filter(pl.col('extract_key') == PROFILE)
     expected = [('acs', 'five_year', 2024, None, '202403', y, 'us2024c', SAMPLE_LABEL)
                 for y in COMPONENTS]
@@ -119,8 +143,9 @@ def _weights(csv, ddi):
 def open_five_year(data_dir: Path, ipums: PinnedRun, mapping: PinnedRun, scratch: Path
                   ) -> Iterator[pl.LazyFrame]:
     '''Yield checked ordinal joins inside the lifetime of private decompression scratch.'''
-    ipums, mapping, delivery, counts, paths = _selection(data_dir, ipums, mapping,
-                                                         observations=True)
+    identities = {}
+    ipums, mapping, delivery, counts, paths = _selection(
+        data_dir, ipums, mapping, observations=True, identities=identities)
     source = SourceInput(PROFILE, delivery.delivery_id, delivery.parquet, delivery.parquet_record,
                          delivery.raw_citations, delivery.definition, delivery.ddi)
     original = pl.scan_parquet(source.parquet)
@@ -138,6 +163,7 @@ def open_five_year(data_dir: Path, ipums: PinnedRun, mapping: PinnedRun, scratch
         pl.read_parquet(paths['acs_area_lookup']), factors)
     base = pl.scan_parquet(companion)
     with ipums_conversion.decompressed_csv(delivery.csv_gz, scratch) as csv:
+        _remember(identities, csv)
         exact, diagnostics = _weights(csv, delivery.ddi)
         _validate_alignment(source, exact, base, diagnostics)
         converted = ipums_conversion.scan_delivered_csv(csv, 'acs')
@@ -149,7 +175,8 @@ def open_five_year(data_dir: Path, ipums: PinnedRun, mapping: PinnedRun, scratch
         frame = base.select(n for n in base.collect_schema() if n in wanted).join(
             exact.select('source_row', *WEIGHT_NAMES), on='source_row', validate='1:1',
             maintain_order='left').with_columns(pl.lit(source.delivery_id).alias('source_delivery_id'))
+        _unchanged(identities)
         try:
             yield frame
         finally:
-            _selection(data_dir, ipums, mapping, observations=True)
+            _unchanged(identities)

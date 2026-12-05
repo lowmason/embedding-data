@@ -131,7 +131,7 @@ def test_context_reauthenticates_original_on_exit(selection, tmp_path):
                                      members=frozenset()) for r in (old_ipums, old_mapping))
     original = root / ipums.inputs['deliveries'][source.PROFILE]['parquet']
     scratch = tmp_path / 'scratch'
-    with pytest.raises(ValueError, match='hash or size'):
+    with pytest.raises(ValueError, match='selected file changed'):
         with source.open_five_year(root, ipums, mapping, scratch) as rows:
             assert rows.select(pl.len()).collect().item() == 6
             with original.open('ab') as stream:
@@ -171,3 +171,43 @@ def test_metadata_rejects_substituted_geography_inventory(selection, tmp_path):
         stream.write(b' ')
     with pytest.raises(ValueError, match='Stage 5 detached inventory pin'):
         source.five_year_metadata(ipums, mapping, root)
+
+
+@pytest.mark.parametrize('change', ['identical_original', 'restore_companion', 'before_yield'])
+def test_file_identity_survives_selection_and_collect(selection, tmp_path, monkeypatch, change):
+    old_root, old_ipums, old_mapping = selection
+    root = tmp_path / 'copy'
+    shutil.copytree(old_root, root)
+    ipums, mapping = (inputs.open_run(root, r.key, dict(id=r.run_id, sha256=r.pin),
+                                     members=frozenset()) for r in (old_ipums, old_mapping))
+    original = root / ipums.inputs['deliveries'][source.PROFILE]['parquet']
+    companion = mapping.members['inputs.json'].parent / source.COMPANION
+    temp = tmp_path / 'replacement'
+    if change == 'before_yield':
+        align = source._ordered_weights
+
+        def replace_after_alignment(*args):
+            align(*args)
+            shutil.copyfile(original, temp)
+            temp.replace(original)
+
+        monkeypatch.setattr(source, '_ordered_weights', replace_after_alignment)
+    collected_years = None
+    yielded = False
+    with pytest.raises(ValueError, match='selected file changed'):
+        with source.open_five_year(root, ipums, mapping, tmp_path / 'scratch') as rows:
+            yielded = True
+            if change == 'identical_original':
+                shutil.copyfile(original, temp)
+                temp.replace(original)
+            elif change == 'restore_companion':
+                companion.rename(temp)
+                try:
+                    pl.scan_parquet(temp).with_columns(pl.lit(1999, dtype=pl.Int64).alias(
+                        'YEAR')).sink_parquet(companion, maintain_order=True)
+                    collected_years = rows.select('YEAR').collect()['YEAR'].unique().to_list()
+                finally:
+                    temp.replace(companion)
+    assert yielded == (change != 'before_yield')
+    if change == 'restore_companion':
+        assert collected_years == [1999]
