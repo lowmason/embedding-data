@@ -1,13 +1,14 @@
 # Stage 34a alternative DBE source qualification
 
-**Draft for owner review · Stage 34a · O34a**
+**Owner approved 2026-12-05 · Stage 34a · O34a**
 
 Qualify one alternative state DBE export for independently worded,
 verifiable NAICS 2022 training pairs. Start with publisher documentation.
 Run a bounded local pilot only when the evidence supports the same export,
 fields, eligible population and proposed uses. A documentation Hold is a
-valid stage outcome. The owner approved adding Stage 34a and starting the
-screen on 2026-12-05. The candidate order and pilot design below are proposals.
+valid stage outcome. The roadmap records the owner's approval to add Stage
+34a and start screening. This design records the subsequent approvals for
+candidate order, question routing and the conditional pilot.
 [Stage 34a roadmap and owner decision](naics-evaluation-data-roadmap.md#stage-34a) ·
 [Initial screen](findings/stage-34a-alternative-dbe-source-screen.md#what-would-advance-a-candidate)
 
@@ -15,7 +16,7 @@ screen on 2026-12-05. The candidate order and pilot design below are proposals.
 
 | Approach | Trade-off |
 | --- | --- |
-| **Proposed: Arizona first, North Dakota as fallback** | ADOT describes firm contacts editing the public profile, a Business Description search separate from the certified-NAICS search, and certifiers handling corrections to certification details. This gives a direct question about whether those fields are exported together. The AZ UTRACS search-results export requires sign-in and a manual CAPTCHA. The manual mentions account terms, and ADOT's website disclaimer reserves distribution rights. The applicable export and field terms remain open. |
+| **Owner approved: Arizona first, North Dakota as fallback** | ADOT describes firm contacts editing the public profile, a Business Description search separate from the certified-NAICS search, and certifiers handling corrections to certification details. This gives a direct question about whether those fields are exported together. The AZ UTRACS search-results export requires sign-in and a manual CAPTCHA. The manual mentions account terms, and ADOT's website disclaimer reserves distribution rights. The applicable export and field terms remain open. |
 | North Dakota first | The publisher documents a full-directory download, and the screen identifies CSV or Excel export with a manual security prompt. Business Description can contain standard work categories, so qualification also depends on whether the export distinguishes firm-submitted prose from those categories. Native edition, assignment evidence and use rights also need confirmation. |
 
 Follow up on Arizona's documentation first. If it leaves material gaps,
@@ -36,7 +37,7 @@ their own scopes. [AZ UTRACS manual, pp. 11–13 and 19–21](https://apps.azdot
 Prepare a proposed source-role entry for the exact product and release as a
 NAICS training pilot candidate. Name the publisher, certifying authorities,
 export route and format, revision or snapshot definition, filters, population,
-record grain, and fields in scope. Propose DBE records only, with any further
+record grain, and fields in scope. Scope the pilot to DBE records, with any further
 restriction defined by publisher-documented fields before selection. Freeze
 the expected schema and export settings. Leave the byte hash and retrieval
 time pending until authorized acquisition. A different export or revision
@@ -137,7 +138,7 @@ agreement can establish. [New York finding](findings/stage-34-new-york-dbe-naics
 2. **Freeze a bounded sample.** Profile the one export within authorized
    fields. Use each nonblank normalized description within a confirmed
    firm as a unit, collapsing repeated firm-description rows. Retain
-   unresolved firm links in provisional row-level units. Proposed review
+   unresolved firm links in provisional row-level units. Approved review
    cap: 200 units, or all eligible nonblank units if fewer. Freeze a
    seeded, reproducible draw over those units before annotation, with no
    selection by certified code. Count each distinct sampled description
@@ -184,12 +185,12 @@ agreement can establish. [New York finding](findings/stage-34-new-york-dbe-naics
    local candidate inventory under approved access.
 
 Before acquisition, agree on reviewer staffing and a time budget that
-allows a full second pass, using timed calibration. Propose zero direct
+allows a full second pass, using timed calibration. Budget zero direct
 spend. If the review exceeds the agreed envelope, record it as incomplete
 and seek an owner decision on additional capacity. A partial review cannot
 support admission under this design.
 
-## Disposition and owner review
+## Disposition and owner decisions
 
 | Outcome | Evidence and handoff |
 | --- | --- |
@@ -204,15 +205,14 @@ Hold, Stage 36 release and protected benchmark access remain outside its scope.
 [Roadmap from Stage 34a](naics-evaluation-data-roadmap.md#stage-34a) ·
 [Protected-source audit contract](completed/code-text-corpus.md#read-authority-and-outputs)
 
-Record owner design decisions here, with their date and scope when approved.
-
-| Decision for review | Proposal | Status |
+| Decision | Approved scope | Approval |
 | --- | --- | --- |
-| First focused follow-up and fallback | Arizona first. Hold for clarifiable material evidence gaps. Switch to North Dakota if Arizona has no eligible export or applicable terms prohibit the use. | Pending design review |
-| Publisher question routing | Bring the exact questions and affected fields to the owner. Any publisher contact requires separate authorization. | Pending design review |
-| Evidence gate and pilot | Require the same-export evidence above before pilot acquisition. Use one pinned export, a reproducible cap of 200 units and the blind review and verification rules above. Confirm staffing, time and any spend before acquisition. | Pending design review |
+| D2. First focused follow-up and fallback | Arizona first. Hold for clarifiable material evidence gaps. Switch to North Dakota if Arizona has no eligible export or applicable terms prohibit the use. | Owner, 2026-12-05 |
+| D3. Publisher question routing | Bring the exact questions and affected fields to the owner. Any publisher contact requires separate authorization. | Owner, 2026-12-05 |
+| D4. Evidence gate and pilot | Require the same-export evidence above before pilot acquisition. Use one pinned export, a reproducible cap of 200 units and the blind review and verification rules above. Confirm staffing, time and the zero-direct-spend budget before acquisition. | Owner, 2026-12-05 |
 
-Design review is the current checkpoint. The later production gate requires a
+The owner approved moving to implementation planning on 2026-12-05.
+The later production gate requires a
 passing full-suite receipt for the candidate, the README host process
 checks, confirmation that no other acquisition or full build is running and
 that the Stage 9 freeze window is closed, and the owner's go-ahead for
