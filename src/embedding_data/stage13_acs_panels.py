@@ -1,8 +1,9 @@
 '''Matched estimates from the delivered five-year ACS and its recent components.'''
 
+import json
+from contextlib import ExitStack, closing
 from dataclasses import replace
 from itertools import batched, groupby
-from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,7 +14,7 @@ from embedding_data import acs_target_membership as membership
 from embedding_data import acs_target_projection as projection
 from embedding_data import acs_worker_profiles as profiles
 from embedding_data import worker_profile_estimation as estimation
-from embedding_data.acs_target_contract import DIAGNOSTIC_SCHEMA, PRODUCTS, observed_counterpart
+from embedding_data.acs_target_contract import PRODUCTS, observed_counterpart
 from embedding_data.acs_target_estimation import replicate_se
 from embedding_data.acs_target_rules import required_flags
 from embedding_data.acs_target_units import observed_unit, puma_unit
@@ -163,7 +164,7 @@ def _support(series, components, flags, years):
 
 def _profile(source, rows, metadata, years, scratch):
     '''Estimate a feature for selected origins, retaining their complete eligible distributions.'''
-    head = rows[0]
+    head = rows.head(1).collect().row(0, named=True)
     axis = {'acs_industry_category': 'industry', 'acs_occupation_category': 'occupation'}[
         head['unit_a_type']
     ]
@@ -187,10 +188,12 @@ def _profile(source, rows, metadata, years, scratch):
             dtype=pl.String,
         )
     )
-    origins = [row['unit_a'] for row in rows]
-    domain = source.join(
-        lookup.lazy(), on=axis + '_code_lookup_id', how='inner', validate='m:1'
-    ).filter(pl.col(axis + '_unit').is_in(origins))
+    origins = rows.select('unit_a').unique()
+    domain = (
+        source.drop(axis + '_unit', strict=False)
+        .join(lookup.lazy(), on=axis + '_code_lookup_id', how='inner', validate='m:1')
+        .join(origins.rename({'unit_a': axis + '_unit'}), on=axis + '_unit', how='semi')
+    )
     schema = domain.collect_schema()
     expressions = []
     for name, flag in rules['flags'].items():
@@ -212,63 +215,87 @@ def _profile(source, rows, metadata, years, scratch):
             flags['source_evidence_' + name + '_' + status] = pl.col(name) == status
     if axis == 'industry':
         flags['flag_source_industry_recoded'] = pl.col('flag_source_industry_recoded')
-    observed = (
-        members.filter(reason='selected')
-        .group_by('unit_a')
-        .agg(predicate.any().alias(name) for name, predicate in flags.items())
-        .collect()
-    )
-    present = {row['unit_a']: [k for k in flags if row[k]] for row in observed.to_dicts()}
+    # Materialize normalized eligibility once, then obtain both flags and distributions from disk.
     members = members.filter(population='usable_axis').select(
         'unit_a',
         'component',
         pl.when(pl.col('reason') == 'selected').then(pl.col('released_value')).alias('value'),
         pl.col('PERWT').alias('point'),
         *[pl.col(f'REPWTP{i}').alias(f'rep_{i}') for i in IDS],
+        *[
+            (predicate & (pl.col('reason') == 'selected')).alias(name)
+            for name, predicate in flags.items()
+        ],
     )
     path = scratch / 'members.parquet'
     members.sink_parquet(path, engine='streaming')
-    wanted = {(r['unit_a'], r['unit_b'], r['measure']) for r in rows}
-    emitted, witness = {}, {}
-
-    def emit(out, key, meta, design, parts, series):
-        unit, endpoint, measure = key
-        stat = (unit, 'feature:' + feature + ':' + endpoint, measure)
-        witness.setdefault(unit, (parts, series))
-        if stat in wanted:
-            emitted[stat] = parts, series
-
-    kind = 'quantile' if field in profiles.QUANTILES else 'share'
-    estimation.estimate_into(
-        pl.scan_parquet(path),
-        design='acs',
-        scratch=scratch,
-        out=None,
-        meta={'kind': kind},
-        emit_stat=emit,
-    )
-    for row in rows:
-        stat = (row['unit_a'], row['unit_b'], row['measure'])
-        absent = stat not in emitted
-        parts, raw = emitted.get(
-            stat, witness.get(row['unit_a'], ({}, [('0', '0', None, False)] * 81))
+    members = pl.scan_parquet(path)
+    observed = members.group_by('unit_a').agg(pl.col(k).any() for k in flags).collect()
+    present = {row['unit_a']: [k for k in flags if row[k]] for row in observed.to_dicts()}
+    with closing(estimation.disk_store(scratch / 'distributions.sqlite')) as db:
+        db.execute(
+            'CREATE TABLE results (unit, endpoint, measure, series, '
+            'PRIMARY KEY(unit,endpoint,measure)) WITHOUT ROWID'
         )
-        reason = 'zero_denominator' if kind == 'share' else 'nonpositive_total'
-        series = []
-        flags_used = ['size_gate_pending', *present.get(row['unit_a'], [])]
-        for replicate, (n, d, value, decline) in enumerate(raw):
-            if absent:
-                n, value = '0', 0.0 if kind == 'share' and float(d) else None
-            series.append(
-                _mass(n if kind == 'share' or replicate == 0 else None, d, value, reason)
+        db.execute('CREATE TABLE witnesses (unit PRIMARY KEY, series) WITHOUT ROWID')
+        db.execute(
+            'CREATE TABLE wanted (unit, endpoint, measure, '
+            'PRIMARY KEY(unit,endpoint,measure)) WITHOUT ROWID'
+        )
+        db.executemany(
+            'INSERT INTO wanted VALUES(?,?,?)',
+            (
+                (r['unit_a'], r['unit_b'], r['measure'])
+                for r in ordered_rows(rows.select('unit_a', 'unit_b', 'measure').unique())
+            ),
+        )
+
+        def emit(out, key, meta, design, parts, series):
+            unit, endpoint, measure = key
+            payload = json.dumps((parts, series), allow_nan=False)
+            db.execute('INSERT OR IGNORE INTO witnesses VALUES(?,?)', (unit, payload))
+            db.execute(
+                'INSERT INTO results SELECT unit,endpoint,measure,? FROM wanted '
+                'WHERE unit=? AND endpoint=? AND measure=?',
+                (payload, unit, 'feature:' + feature + ':' + endpoint, measure),
             )
-            if decline:
-                flags_used.append('nonmonotone_signed_cdf')
-        components = [
-            _component(y, 0 if absent else n, '0' if absent else w, dn, dw)
-            for y, (n, w, dn, dw) in sorted(parts.items())
-        ]
-        yield _support(series, components, set(flags_used), years), series
+
+        kind = 'quantile' if field in profiles.QUANTILES else 'share'
+        estimation.estimate_into(
+            pl.scan_parquet(path),
+            design='acs',
+            scratch=scratch,
+            out=None,
+            meta={'kind': kind},
+            emit_stat=emit,
+        )
+        for row in ordered_rows(rows):
+            stat = (row['unit_a'], row['unit_b'], row['measure'])
+            found = db.execute(
+                'SELECT series FROM results WHERE unit=? AND endpoint=? AND measure=?', stat
+            ).fetchone()
+            absent = found is None
+            if absent:
+                found = db.execute(
+                    'SELECT series FROM witnesses WHERE unit=?', (row['unit_a'],)
+                ).fetchone()
+            parts, raw = json.loads(found[0]) if found else ({}, [('0', '0', None, False)] * 81)
+            reason = 'zero_denominator' if kind == 'share' else 'nonpositive_total'
+            series = []
+            flags_used = ['size_gate_pending', *present.get(row['unit_a'], [])]
+            for replicate, (n, d, value, decline) in enumerate(raw):
+                if absent:
+                    n, value = '0', 0.0 if kind == 'share' and float(d) else None
+                series.append(
+                    _mass(n if kind == 'share' or replicate == 0 else None, d, value, reason)
+                )
+                if decline:
+                    flags_used.append('nonmonotone_signed_cdf')
+            components = [
+                _component(y, 0 if absent else n, '0' if absent else w, dn, dw)
+                for y, (n, w, dn, dw) in sorted(parts.items())
+            ]
+            yield _support(series, components, set(flags_used), years), series
 
 
 def _write_group(rows, panels, directory, index):
@@ -354,14 +381,33 @@ def estimate_panels(
                 for role in ('residence', 'migration', 'workplace')
                 for field in ('factor_key', 'area_status', 'state_fips')
             )
+            if ledger.filter(pl.col('family') != 'worker_profile').limit(1).collect().height:
+                source = _with_evidence(
+                    source, metadata['flag_rules'], _units(metadata['registry_paths'])
+                )
+                keys.update('_evidence_' + k for k in membership.SUBSTANTIVE_FIELDS)
+                keys.update(
+                    d + '_unit' + suffix
+                    for d in ('industry', 'occupation', 'residence', 'workplace', 'migration')
+                    for suffix in ('', '_type')
+                )
             schema = source.collect_schema()
             source.select(
                 k for k, t in schema.items() if k in keys or t == pl.Boolean
             ).sink_parquet(work / 'aligned.parquet', row_group_size=16384, engine='streaming')
             source = pl.scan_parquet(work / 'aligned.parquet')
-        for _, scope in groupby(ordered_rows(ledger.sort(group)), key=itemgetter(*group)):
-            for rows in batched(scope, 128):
-                run = _profile if rows[0]['family'] == 'worker_profile' else _stage9
+        for scope in ordered_rows(ledger.select(group).unique().sort(group)):
+            selected = ledger.filter(
+                pl.all_horizontal(pl.col(k).eq_missing(v) for k, v in scope.items())
+            )
+            with TemporaryDirectory(dir=work) as scope_dir, ExitStack() as stack:
+                root = Path(scope_dir)
+                selection = root / 'selection.parquet'
+                selected.sort('unit_a', 'unit_b', 'measure').sink_parquet(
+                    selection, engine='streaming'
+                )
+                rows = pl.scan_parquet(selection)
+                run = _profile if scope['family'] == 'worker_profile' else _stage9
                 panels = []
                 for years in (YEARS, YEARS[-2:]):
                     domain = source.filter(
@@ -369,10 +415,16 @@ def estimate_panels(
                         pl.col('YEAR').cast(pl.Int64) == 2024,
                         pl.col('SAMPLE').cast(pl.Int64) == 202403,
                     )
-                    with TemporaryDirectory(dir=work) as folder:
-                        panels.append(list(run(domain, rows, metadata, years, Path(folder))))
-                _write_group(rows, panels, work, count)
-                count += 1
+                    folder = root / str(years[0])
+                    folder.mkdir()
+                    panels.append(
+                        stack.enter_context(closing(run(domain, rows, metadata, years, folder)))
+                    )
+                matched = zip(ordered_rows(rows), *panels, strict=True)
+                for batch in batched(matched, 128):
+                    selected_rows, full, recent = zip(*batch, strict=True)
+                    _write_group(selected_rows, (full, recent), work, count)
+                    count += 1
         for name, schema in [('comparison', COMPARISON), ('replicates', REPLICATES)]:
             output = 'five_year_' + name
             paths[output] = scratch / (output + '.parquet')
@@ -414,16 +466,26 @@ def _units(paths):
     )
 
 
-def _native_members(source, product, rules, units):
-    '''Apply the annual family predicates to actual comparator years and used endpoint roles.'''
-    schema = source.collect_schema()
-    dims, roles = membership.FAMILY_INPUTS[product.family, product.dimension]
-    source = membership._attach_units(source, units)
-    usable = {
+def _usable_codes():
+    return {
         d: pl.col(d + '_unit').is_not_null() & pl.col(code).str.strip_chars().ne('')
         for d, code in [('industry', 'INDNAICS'), ('occupation', 'OCCSOC')]
     }
-    source = membership._evidence(source, rules, schema, usable)
+
+
+def _with_evidence(source, rules, units):
+    return membership._evidence(
+        membership._attach_units(source, units), rules, source.collect_schema(), _usable_codes()
+    )
+
+
+def _native_members(source, product, rules, units=None):
+    '''Apply the annual family predicates to actual comparator years and used endpoint roles.'''
+    if units is not None:
+        source = _with_evidence(source, rules, units)
+    schema = source.collect_schema()
+    dims, roles = membership.FAMILY_INPUTS[product.family, product.dimension]
+    usable = _usable_codes()
     codes = membership._in_codes
     tests = [codes('EMPSTATD', ('10', '12'), schema)]
     if product.base_universe == 'private_wage_salary':
@@ -514,19 +576,14 @@ def _canonical(frame, product, metadata):
             pl.lit(kind).alias('unit_' + side + '_type'),
             pl.col(d + '_canonical_scalar_node_id').alias('unit_' + side),
         )
-    return frame.join(coverage, on=native.DENOMINATOR_KEYS, how='left', validate='m:1'), coverage
+    return frame, coverage
 
 
-def _allocate(aggregate, relations, counties, product, selected, scratch):
+def _allocate(cells, relations, counties, product, selected, scratch):
     '''Reduce native workplaces through counties, preserving residuals during metro closure.'''
-    # Native aggregate spills already hold exact wide vectors at pool and component grain.
-    root = scratch / ('native-' + aggregate.product.product_id)
-    cells = pl.concat(
-        [pl.scan_parquet(root / ('cells-' + c + '.parquet')) for c in ('annual', 'pooled')]
-    )
     if cells.select(pl.len()).collect().item() == 0:
-        empty, _ = projection._empty_projection(aggregate, product, scratch)
-        return empty.cells, empty.denominators
+        empty = projection._float_native_vectors(cells)
+        return empty, empty.drop('unit_b_type', 'unit_b')
     masses = projection._MASS_COLUMNS
     source = projection._float_native_vectors(cells).rename({'unit_a': 'origin_workplace_unit'})
     both = source.join(relations, on='origin_workplace_unit', how='inner').filter(
@@ -582,14 +639,22 @@ def _allocate(aggregate, relations, counties, product, selected, scratch):
             .then(pl.lit('micropolitan'))
             .otherwise(pl.lit('no_cbsa'))
         )
-        residual = projection._spill_residual_long(
-            projection._wide_residuals(residual, product), product, scratch, 128
+        # The panel divisor is one; the residual vectors already contain each raw signed mass.
+        residual = projection._sink_projection(
+            projection._wide_residuals(residual, product),
+            scratch,
+            'residual-wide',
+            engine='streaming',
         )
         keys = ['unit_b_type', 'unit_b', 'component_year']
         actual = pl.concat(
             [
                 metro_cells.select(*keys, 'unit_a', *masses),
-                projection._residual_conservation_vectors(residual, product),
+                residual.select(
+                    *keys,
+                    pl.concat_str('origin_workplace_unit', 'residual_type').alias('unit_a'),
+                    *masses,
+                ),
             ]
         )
         projection._wide_conservation(
@@ -599,29 +664,34 @@ def _allocate(aggregate, relations, counties, product, selected, scratch):
         )
         cells = metro_cells
     denominators = projection._wide_denominators(cells).join(
-        selected.select('unit_a').unique().lazy(), on='unit_a', how='semi'
+        selected.select('unit_a').unique(), on='unit_a', how='semi'
     )
-    cells = cells.join(selected.lazy(), on=['unit_a', 'unit_b'], how='semi')
-    return (
-        projection._spill_projected_long(cells, native.PAIR_KEYS, scratch, 'selected-cells', 128),
-        projection._spill_projected_long(
-            denominators, native.DENOMINATOR_KEYS, scratch, 'selected-denominators', 128
-        ),
-    )
+    cells = cells.join(selected, on=['unit_a', 'unit_b'], how='semi')
+    return cells, denominators
 
 
 def _stage9(source, rows, metadata, years, scratch):
     '''Estimate one published product with its typed endpoints and the panel delivered weights.'''
-    head = rows[0]
+    head = rows.head(1).collect().row(0, named=True)
     annual = next(p for p in PRODUCTS if p.product_id == head['product_id'])
     product = replace(annual, years=tuple(years), pool_divisor=1, sample_set='us2024c')
     paths = metadata['registry_paths']
-    members = _native_members(source, product, metadata['flag_rules'], _units(paths))
+    members = _native_members(source, product, metadata['flag_rules'])
     coverage = {}
     if product.view == 'canonical':
+        origin = (
+            'industry_canonical_scalar_node_id'
+            if product.family == 'staffing_pattern'
+            else 'unit_a'
+        )
+        members = members.join(
+            rows.select(pl.col('unit_a').alias(origin)).unique(), on=origin, how='semi'
+        )
+        members.sink_parquet(scratch / 'native-members.parquet', engine='streaming')
+        members = pl.scan_parquet(scratch / 'native-members.parquet')
         members, baseline = _canonical(members, product, metadata)
         baseline = (
-            baseline.filter(pl.col('unit_a').is_in([r['unit_a'] for r in rows]))
+            baseline.join(rows.select('unit_a').unique(), on='unit_a', how='semi')
             .explode(projection.COVERAGE_COLUMN)
             .unnest(projection.COVERAGE_COLUMN)
         )
@@ -633,7 +703,7 @@ def _stage9(source, rows, metadata, years, scratch):
         }
     allocated = product.view.startswith('allocated_')
     native_product = product
-    origins = [r['unit_a'] for r in rows]
+    origins = rows.select('unit_a').unique().collect()['unit_a'].to_list()
     if allocated:
         counties = pl.read_parquet(paths['county_reference'])
         relations = projection._allocation_relations(
@@ -656,38 +726,34 @@ def _stage9(source, rows, metadata, years, scratch):
     else:
         members = members.filter(pl.col('unit_a').is_in(origins), unit_a_type=head['unit_a_type'])
     path = scratch / 'eligible.parquet'
-    members.sink_parquet(path, engine='streaming')
-    aggregate = native._aggregate_native_spilled(
-        membership.FamilyRows(
-            pl.scan_parquet(path), pl.LazyFrame(schema=DIAGNOSTIC_SCHEMA), native_product
-        ),
-        scratch,
+    members.select('YEAR', *native.PAIR_KEYS, 'flags', *native.WEIGHT_NAMES).sink_parquet(
+        path, engine='streaming'
     )
-    selected = pl.DataFrame(
-        [(r['unit_a'], r['unit_b']) for r in rows],
-        orient='row',
-        schema={'unit_a': pl.String, 'unit_b': pl.String},
-    ).unique()
-    cells, denoms = (
-        _allocate(aggregate, relations, counties, product, selected, scratch)
-        if allocated
-        else (aggregate.cells, aggregate.denominators)
-    )
+    members = pl.scan_parquet(path)
+    scale = native._weight_scale(membership.FamilyRows(members, pl.LazyFrame(), native_product))
 
-    def index(frame, by):
-        return {tuple(r[k] for k in by): r for r in ordered_rows(frame)}
+    def wide(keys, name):
+        annual, pooled = native._native_wide_groups(members, keys, scale)
+        frame = pl.concat([annual, pooled], how='diagonal')
+        return projection._sink_projection(frame, scratch, name, engine='streaming')
 
-    den = index(
-        denoms.filter(pl.col('unit_a').is_in(origins)), ['unit_a', 'component_year', 'replicate']
-    )
-    cell = index(
-        cells.filter(unit_b_type=head['unit_b_type']).join(
-            selected.lazy(), on=['unit_a', 'unit_b'], how='semi'
-        ),
-        ['unit_a', 'unit_b', 'component_year', 'replicate'],
-    )
-    mass = 'mass' if allocated else 'sum_exact'
-    for row in rows:
+    cells = wide(native.PAIR_KEYS, 'native-cells')
+    native._reject_any(cells, pl.col('PERWT') < 0, 'negative full cell mass')
+    selected = rows.select('unit_a', 'unit_b').unique()
+    if allocated:
+        cells, denoms = _allocate(cells, relations, counties, product, selected, scratch)
+        weights = projection._MASS_COLUMNS
+    else:
+        denoms = wide(native.DENOMINATOR_KEYS, 'native-denominators')
+        cells = cells.filter(unit_b_type=head['unit_b_type']).join(
+            selected, on=['unit_a', 'unit_b'], how='semi'
+        )
+        weights = native.WEIGHT_NAMES
+    den = _ordered_lookup(denoms, ['unit_a'])
+    cell = _ordered_lookup(cells, ['unit_a', 'unit_b'])
+    for row in ordered_rows(rows):
+        denominator = den(row)
+        numerator = cell(row)
 
         def supplement(year, numerator, denominator):
             extra = coverage.get((row['unit_a'], year), {})
@@ -706,9 +772,11 @@ def _stage9(source, rows, metadata, years, scratch):
         series, components = [], []
         for y in (0, *years):
             for i in [0, *IDS] if y == 0 else [0]:
-                a = cell.get((row['unit_a'], row['unit_b'], y, i), {})
-                b = den.get((row['unit_a'], y, i), {})
-                n, d = a.get(mass, 0), b.get(mass, 0)
+                a = numerator.get(y, {})
+                b = denominator.get(y, {})
+                n, d = a.get(weights[i], 0), b.get(weights[i], 0)
+                if not allocated:
+                    n, d = _decimal_string(n), _decimal_string(d)
                 if y:
                     components.append(
                         _component(
@@ -730,8 +798,35 @@ def _stage9(source, rows, metadata, years, scratch):
                     else:
                         value, reason = None, 'inapplicable_total_weight_interpretation'
                 series.append(_mass(n, d, value, reason, exact=not allocated))
-        point_den = den.get((row['unit_a'], 0, 0), {})
-        point_cell = cell.get((row['unit_a'], row['unit_b'], 0, 0), {})
+        point_den = denominator.get(0, {})
+        point_cell = numerator.get(0, {})
         panel = _support(series, components, point_den.get('flags', []), years)
         panel.update(supplement(0, point_cell, point_den))
         yield panel, series
+
+
+def _ordered_lookup(frame, keys):
+    '''Merge sorted selection slots with one aggregate series at a time.'''
+
+    def key(row):
+        return tuple(row[k] for k in keys)
+
+    groups = (
+        (k, {r['component_year']: r for r in group})
+        for k, group in groupby(ordered_rows(frame.sort(keys)), key=key)
+    )
+    current, values = next(groups, (None, {}))
+
+    def lookup(row):
+        nonlocal current, values
+        wanted = key(row)
+        while current is not None and current < wanted:
+            current, values = next(groups, (None, {}))
+        return values if current == wanted else {}
+
+    return lookup
+
+
+def _decimal_string(value):
+    text = format(value, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text

@@ -1,4 +1,5 @@
 import math
+from unittest.mock import Mock
 
 import polars as pl
 import pytest
@@ -30,7 +31,7 @@ def test_paired_uncertainty_uses_common_signed_replicates():
 
 
 @pytest.mark.parametrize('zero_last', [False, True])
-def test_profile_domain_and_signed_pair(tmp_path, zero_last):
+def test_profile_domain_and_signed_pair(tmp_path, zero_last, monkeypatch):
     lookup = tmp_path / 'codes.parquet'
     pl.DataFrame(
         {'system': ['naics'], 'code_lookup_id': ['x'], 'mapping_status': ['native']}
@@ -88,9 +89,12 @@ def test_profile_domain_and_signed_pair(tmp_path, zero_last):
             {**key, 'universe': 'civilian_employed:strict'},
             {**key, 'unit_b': 'feature:acs_sex:3'},
             {**key, 'unit_a': 'absent'},
+            *[{**key, 'unit_b': f'feature:acs_sex:extra-{i}'} for i in range(128)],
         ],
         schema=LEDGER,
     )
+    counted = Mock(wraps=panels.profiles._membership)
+    monkeypatch.setattr(panels.profiles, '_membership', counted)
     paths = panels.estimate_panels(
         source,
         ledger.lazy(),
@@ -122,11 +126,14 @@ def test_profile_domain_and_signed_pair(tmp_path, zero_last):
     assert strict['no_additional_component_support']
     assert result.filter(unit_b='feature:acs_sex:3')['full'][0]['estimate'] == 0
     assert result.filter(unit_a='absent')['full'][0]['estimate'] is None
-    assert pl.read_parquet(paths['five_year_replicates']).height == 320
+    assert pl.read_parquet(paths['five_year_replicates']).height == ledger.height * 80
+    assert counted.call_count == 4  # two policies, two panels, regardless of output chunking
 
 
 @pytest.mark.parametrize('canonical', [False, True])
-def test_stage9_parity_with_annual_members_and_unselected_category(tmp_path, canonical):
+def test_stage9_parity_with_annual_members_and_unselected_category(
+    tmp_path, canonical, monkeypatch
+):
     from acs_target_fixtures import membership_frame, membership_rules, membership_units
 
     from embedding_data.acs_target_contract import PRODUCTS
@@ -200,6 +207,7 @@ def test_stage9_parity_with_annual_members_and_unselected_category(tmp_path, can
     pl.DataFrame(
         {
             'system': ['naics', 'soc', 'soc'],
+            'mapping_status': ['mapped'] * 3,
             'code_lookup_id': ['industry-a', 'occupation-a', 'occupation-b'],
         }
     ).write_parquet(codes)
@@ -218,20 +226,62 @@ def test_stage9_parity_with_annual_members_and_unselected_category(tmp_path, can
         MULTYEAR=pl.col('YEAR'),
         YEAR=pl.lit(2024),
         SAMPLE=pl.lit(202403),
+        SEX=pl.when(pl.col('source_row') == 0).then(1).otherwise(2),
+        QSEX=pl.lit('0'),
         acs_sample_id=pl.lit('us2024c'),
     )
+    counted = Mock(wraps=panels._native_members)
+    monkeypatch.setattr(panels, '_native_members', counted)
+    slots = [row, *[{**row, 'unit_b': row['unit_b'] + f'-extra-{i}'} for i in range(128)]]
+    profile = {
+        **row,
+        'product_id': None,
+        'family': 'worker_profile',
+        'frame': 'native',
+        'view': None,
+        'unit_a_type': 'acs_industry_category',
+        'unit_a': 'feature:acs_industry_category:industry-a',
+        'unit_b_type': 'acs_sex',
+        'unit_b': 'feature:acs_sex:1',
+        'measure': 'share',
+    }
+    slots.extend(
+        [profile, {**row, 'unit_a': '00-missing-origin'}, {**row, 'unit_b': '00-missing-endpoint'}]
+    )
+    profile_rules = {
+        'fields': {
+            'SEX': {
+                'applicability_field': 'SEX',
+                'flags': ['QSEX'],
+                'categories': {'1': 'one', '2': 'two'},
+                'sentinels': {},
+            }
+        },
+        'flags': {f: {'statuses': {'0': 'nonallocation'}} for f in ('QSEX', 'QEMPSTAT', 'QIND')},
+    }
     paths = panels.estimate_panels(
         five,
-        pl.DataFrame([row], schema=LEDGER).lazy(),
+        pl.DataFrame(slots, schema=LEDGER).lazy(),
         {
             'sample_id': 'us2024c',
             'flag_rules': membership_rules(),
             'node_paths': nodes,
+            'profile_rules': profile_rules,
             'registry_paths': {'acs_code_lookup': codes, 'acs_area_lookup': areas},
         },
         tmp_path,
     )
-    actual = pl.read_parquet(paths['five_year_comparison']).row(0, named=True)
+    table = pl.read_parquet(paths['five_year_comparison'])
+    assert table.filter(family='worker_profile')['full'][0]['estimate'] == pytest.approx(1 / 3)
+    assert table.filter(unit_a='00-missing-origin')['full'][0]['estimate'] is None
+    actual = table.filter(
+        family='staffing_pattern', unit_a=row['unit_a'], unit_b=row['unit_b']
+    ).row(0, named=True)
+    absent = table.filter(
+        (pl.col('family') == 'staffing_pattern') & (pl.col('unit_b') != row['unit_b'])
+    )
+    assert absent.height == 129
+    assert absent['full'].struct.field('estimate').unique().to_list() == [0.0]
     assert (
         actual['full']['estimate']
         == selected['value']
@@ -244,6 +294,7 @@ def test_stage9_parity_with_annual_members_and_unselected_category(tmp_path, can
         assert actual['full']['components'][-1]['native_coverage_n'] == 1
     assert actual['recent']['se'] == actual['full']['se'] > 0
     assert actual['paired_se'] == 0
+    assert counted.call_count == 2
 
 
 @pytest.mark.parametrize(
