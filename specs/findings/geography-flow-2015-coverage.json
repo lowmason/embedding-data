@@ -1,0 +1,2344 @@
+{
+  "by_state": [
+    {
+      "fips": "01",
+      "residence_block_pairs": 1630478,
+      "residence_jobs": 1794056,
+      "residence_mapped_block_pairs": 1624812,
+      "residence_mapped_job_pct": 99.627882,
+      "residence_mapped_jobs": 1787380,
+      "residence_unresolved_jobs": 6676,
+      "workplace_block_pairs": 1593938,
+      "workplace_jobs": 1754914,
+      "workplace_mapped_block_pairs": 1588277,
+      "workplace_mapped_job_pct": 99.619867,
+      "workplace_mapped_jobs": 1748243,
+      "workplace_unresolved_jobs": 6671
+    },
+    {
+      "fips": "02",
+      "residence_block_pairs": 216552,
+      "residence_jobs": 287864,
+      "residence_mapped_block_pairs": 216321,
+      "residence_mapped_job_pct": 99.905858,
+      "residence_mapped_jobs": 287593,
+      "residence_unresolved_jobs": 271,
+      "workplace_block_pairs": 232203,
+      "workplace_jobs": 303579,
+      "workplace_mapped_block_pairs": 231923,
+      "workplace_mapped_job_pct": 99.894591,
+      "workplace_mapped_jobs": 303259,
+      "workplace_unresolved_jobs": 320
+    },
+    {
+      "fips": "04",
+      "residence_block_pairs": 2227101,
+      "residence_jobs": 2448762,
+      "residence_mapped_block_pairs": 2220659,
+      "residence_mapped_job_pct": 99.681186,
+      "residence_mapped_jobs": 2440955,
+      "residence_unresolved_jobs": 7807,
+      "workplace_block_pairs": 2205381,
+      "workplace_jobs": 2424738,
+      "workplace_mapped_block_pairs": 2199039,
+      "workplace_mapped_job_pct": 99.683842,
+      "workplace_mapped_jobs": 2417072,
+      "workplace_unresolved_jobs": 7666
+    },
+    {
+      "fips": "05",
+      "residence_block_pairs": 963085,
+      "residence_jobs": 1100844,
+      "residence_mapped_block_pairs": 957880,
+      "residence_mapped_job_pct": 99.416448,
+      "residence_mapped_jobs": 1094420,
+      "residence_unresolved_jobs": 6424,
+      "workplace_block_pairs": 971190,
+      "workplace_jobs": 1109430,
+      "workplace_mapped_block_pairs": 965957,
+      "workplace_mapped_job_pct": 99.41817,
+      "workplace_mapped_jobs": 1102975,
+      "workplace_unresolved_jobs": 6455
+    },
+    {
+      "fips": "06",
+      "residence_block_pairs": 13540461,
+      "residence_jobs": 14571921,
+      "residence_mapped_block_pairs": 13492810,
+      "residence_mapped_job_pct": 99.636115,
+      "residence_mapped_jobs": 14518896,
+      "residence_unresolved_jobs": 53025,
+      "workplace_block_pairs": 13538019,
+      "workplace_jobs": 14568990,
+      "workplace_mapped_block_pairs": 13490572,
+      "workplace_mapped_job_pct": 99.637435,
+      "workplace_mapped_jobs": 14516168,
+      "workplace_unresolved_jobs": 52822
+    },
+    {
+      "fips": "08",
+      "residence_block_pairs": 2090867,
+      "residence_jobs": 2288459,
+      "residence_mapped_block_pairs": 2083938,
+      "residence_mapped_job_pct": 99.629489,
+      "residence_mapped_jobs": 2279980,
+      "residence_unresolved_jobs": 8479,
+      "workplace_block_pairs": 2087119,
+      "workplace_jobs": 2284669,
+      "workplace_mapped_block_pairs": 2080265,
+      "workplace_mapped_job_pct": 99.632157,
+      "workplace_mapped_jobs": 2276265,
+      "workplace_unresolved_jobs": 8404
+    },
+    {
+      "fips": "09",
+      "residence_block_pairs": 1377277,
+      "residence_jobs": 1540171,
+      "residence_mapped_block_pairs": 1376052,
+      "residence_mapped_job_pct": 99.903712,
+      "residence_mapped_jobs": 1538688,
+      "residence_unresolved_jobs": 1483,
+      "workplace_block_pairs": 1359597,
+      "workplace_jobs": 1523038,
+      "workplace_mapped_block_pairs": 1358292,
+      "workplace_mapped_job_pct": 99.897114,
+      "workplace_mapped_jobs": 1521471,
+      "workplace_unresolved_jobs": 1567
+    },
+    {
+      "fips": "10",
+      "residence_block_pairs": 336496,
+      "residence_jobs": 382628,
+      "residence_mapped_block_pairs": 336070,
+      "residence_mapped_job_pct": 99.865927,
+      "residence_mapped_jobs": 382115,
+      "residence_unresolved_jobs": 513,
+      "workplace_block_pairs": 346510,
+      "workplace_jobs": 394587,
+      "workplace_mapped_block_pairs": 346104,
+      "workplace_mapped_job_pct": 99.875313,
+      "workplace_mapped_jobs": 394095,
+      "workplace_unresolved_jobs": 492
+    },
+    {
+      "fips": "11",
+      "residence_block_pairs": 235754,
+      "residence_jobs": 276697,
+      "residence_mapped_block_pairs": 235263,
+      "residence_mapped_job_pct": 99.788577,
+      "residence_mapped_jobs": 276112,
+      "residence_unresolved_jobs": 585,
+      "workplace_block_pairs": 549402,
+      "workplace_jobs": 635234,
+      "workplace_mapped_block_pairs": 547837,
+      "workplace_mapped_job_pct": 99.707824,
+      "workplace_mapped_jobs": 633378,
+      "workplace_unresolved_jobs": 1856
+    },
+    {
+      "fips": "12",
+      "residence_block_pairs": 6665621,
+      "residence_jobs": 7509769,
+      "residence_mapped_block_pairs": 6644443,
+      "residence_mapped_job_pct": 99.656234,
+      "residence_mapped_jobs": 7483953,
+      "residence_unresolved_jobs": 25816,
+      "workplace_block_pairs": 6660635,
+      "workplace_jobs": 7504758,
+      "workplace_mapped_block_pairs": 6639562,
+      "workplace_mapped_job_pct": 99.657417,
+      "workplace_mapped_jobs": 7479048,
+      "workplace_unresolved_jobs": 25710
+    },
+    {
+      "fips": "13",
+      "residence_block_pairs": 3414947,
+      "residence_jobs": 3835344,
+      "residence_mapped_block_pairs": 3404152,
+      "residence_mapped_job_pct": 99.682897,
+      "residence_mapped_jobs": 3823182,
+      "residence_unresolved_jobs": 12162,
+      "workplace_block_pairs": 3415241,
+      "workplace_jobs": 3836036,
+      "workplace_mapped_block_pairs": 3404435,
+      "workplace_mapped_job_pct": 99.682641,
+      "workplace_mapped_jobs": 3823862,
+      "workplace_unresolved_jobs": 12174
+    },
+    {
+      "fips": "15",
+      "residence_block_pairs": 357315,
+      "residence_jobs": 485221,
+      "residence_mapped_block_pairs": 356959,
+      "residence_mapped_job_pct": 99.865422,
+      "residence_mapped_jobs": 484568,
+      "residence_unresolved_jobs": 653,
+      "workplace_block_pairs": 363477,
+      "workplace_jobs": 491389,
+      "workplace_mapped_block_pairs": 363106,
+      "workplace_mapped_job_pct": 99.864059,
+      "workplace_mapped_jobs": 490721,
+      "workplace_unresolved_jobs": 668
+    },
+    {
+      "fips": "16",
+      "residence_block_pairs": 572313,
+      "residence_jobs": 631841,
+      "residence_mapped_block_pairs": 571170,
+      "residence_mapped_job_pct": 99.755476,
+      "residence_mapped_jobs": 630296,
+      "residence_unresolved_jobs": 1545,
+      "workplace_block_pairs": 556781,
+      "workplace_jobs": 614852,
+      "workplace_mapped_block_pairs": 555669,
+      "workplace_mapped_job_pct": 99.753925,
+      "workplace_mapped_jobs": 613339,
+      "workplace_unresolved_jobs": 1513
+    },
+    {
+      "fips": "17",
+      "residence_block_pairs": 5043936,
+      "residence_jobs": 5400070,
+      "residence_mapped_block_pairs": 5027356,
+      "residence_mapped_job_pct": 99.674541,
+      "residence_mapped_jobs": 5382495,
+      "residence_unresolved_jobs": 17575,
+      "workplace_block_pairs": 5029111,
+      "workplace_jobs": 5384911,
+      "workplace_mapped_block_pairs": 5012755,
+      "workplace_mapped_job_pct": 99.677933,
+      "workplace_mapped_jobs": 5367568,
+      "workplace_unresolved_jobs": 17343
+    },
+    {
+      "fips": "18",
+      "residence_block_pairs": 2525602,
+      "residence_jobs": 2796773,
+      "residence_mapped_block_pairs": 2522190,
+      "residence_mapped_job_pct": 99.8578,
+      "residence_mapped_jobs": 2792796,
+      "residence_unresolved_jobs": 3977,
+      "workplace_block_pairs": 2487642,
+      "workplace_jobs": 2756673,
+      "workplace_mapped_block_pairs": 2484453,
+      "workplace_mapped_job_pct": 99.864474,
+      "workplace_mapped_jobs": 2752937,
+      "workplace_unresolved_jobs": 3736
+    },
+    {
+      "fips": "19",
+      "residence_block_pairs": 1258818,
+      "residence_jobs": 1416201,
+      "residence_mapped_block_pairs": 1257476,
+      "residence_mapped_job_pct": 99.881161,
+      "residence_mapped_jobs": 1414518,
+      "residence_unresolved_jobs": 1683,
+      "workplace_block_pairs": 1271475,
+      "workplace_jobs": 1427018,
+      "workplace_mapped_block_pairs": 1269912,
+      "workplace_mapped_job_pct": 99.866575,
+      "workplace_mapped_jobs": 1425114,
+      "workplace_unresolved_jobs": 1904
+    },
+    {
+      "fips": "20",
+      "residence_block_pairs": 1104302,
+      "residence_jobs": 1239889,
+      "residence_mapped_block_pairs": 1104011,
+      "residence_mapped_job_pct": 99.974917,
+      "residence_mapped_jobs": 1239578,
+      "residence_unresolved_jobs": 311,
+      "workplace_block_pairs": 1129378,
+      "workplace_jobs": 1265524,
+      "workplace_mapped_block_pairs": 1128950,
+      "workplace_mapped_job_pct": 99.963493,
+      "workplace_mapped_jobs": 1265062,
+      "workplace_unresolved_jobs": 462
+    },
+    {
+      "fips": "21",
+      "residence_block_pairs": 1458280,
+      "residence_jobs": 1716297,
+      "residence_mapped_block_pairs": 1455804,
+      "residence_mapped_job_pct": 99.829983,
+      "residence_mapped_jobs": 1713379,
+      "residence_unresolved_jobs": 2918,
+      "workplace_block_pairs": 1470400,
+      "workplace_jobs": 1728367,
+      "workplace_mapped_block_pairs": 1467196,
+      "workplace_mapped_job_pct": 99.786851,
+      "workplace_mapped_jobs": 1724683,
+      "workplace_unresolved_jobs": 3684
+    },
+    {
+      "fips": "22",
+      "residence_block_pairs": 1589582,
+      "residence_jobs": 1764245,
+      "residence_mapped_block_pairs": 1585006,
+      "residence_mapped_job_pct": 99.684738,
+      "residence_mapped_jobs": 1758683,
+      "residence_unresolved_jobs": 5562,
+      "workplace_block_pairs": 1605198,
+      "workplace_jobs": 1781095,
+      "workplace_mapped_block_pairs": 1600563,
+      "workplace_mapped_job_pct": 99.684408,
+      "workplace_mapped_jobs": 1775474,
+      "workplace_unresolved_jobs": 5621
+    },
+    {
+      "fips": "23",
+      "residence_block_pairs": 489515,
+      "residence_jobs": 550047,
+      "residence_mapped_block_pairs": 489382,
+      "residence_mapped_job_pct": 99.975638,
+      "residence_mapped_jobs": 549913,
+      "residence_unresolved_jobs": 134,
+      "workplace_block_pairs": 474469,
+      "workplace_jobs": 534493,
+      "workplace_mapped_block_pairs": 474353,
+      "workplace_mapped_job_pct": 99.978297,
+      "workplace_mapped_jobs": 534377,
+      "workplace_unresolved_jobs": 116
+    },
+    {
+      "fips": "24",
+      "residence_block_pairs": 2302142,
+      "residence_jobs": 2532518,
+      "residence_mapped_block_pairs": 2299836,
+      "residence_mapped_job_pct": 99.896585,
+      "residence_mapped_jobs": 2529899,
+      "residence_unresolved_jobs": 2619,
+      "workplace_block_pairs": 2136614,
+      "workplace_jobs": 2340714,
+      "workplace_mapped_block_pairs": 2134577,
+      "workplace_mapped_job_pct": 99.901099,
+      "workplace_mapped_jobs": 2338399,
+      "workplace_unresolved_jobs": 2315
+    },
+    {
+      "fips": "25",
+      "residence_block_pairs": 2805314,
+      "residence_jobs": 3044017,
+      "residence_mapped_block_pairs": 2786409,
+      "residence_mapped_job_pct": 99.319715,
+      "residence_mapped_jobs": 3023309,
+      "residence_unresolved_jobs": 20708,
+      "workplace_block_pairs": 2876647,
+      "workplace_jobs": 3117052,
+      "workplace_mapped_block_pairs": 2855990,
+      "workplace_mapped_job_pct": 99.278485,
+      "workplace_mapped_jobs": 3094562,
+      "workplace_unresolved_jobs": 22490
+    },
+    {
+      "fips": "26",
+      "residence_block_pairs": 3613431,
+      "residence_jobs": 3934570,
+      "residence_mapped_block_pairs": 3608738,
+      "residence_mapped_job_pct": 99.866135,
+      "residence_mapped_jobs": 3929303,
+      "residence_unresolved_jobs": 5267,
+      "workplace_block_pairs": 3556157,
+      "workplace_jobs": 3875187,
+      "workplace_mapped_block_pairs": 3551488,
+      "workplace_mapped_job_pct": 99.864703,
+      "workplace_mapped_jobs": 3869944,
+      "workplace_unresolved_jobs": 5243
+    },
+    {
+      "fips": "27",
+      "residence_block_pairs": 2298221,
+      "residence_jobs": 2552154,
+      "residence_mapped_block_pairs": 2286624,
+      "residence_mapped_job_pct": 99.471505,
+      "residence_mapped_jobs": 2538666,
+      "residence_unresolved_jobs": 13488,
+      "workplace_block_pairs": 2303192,
+      "workplace_jobs": 2557046,
+      "workplace_mapped_block_pairs": 2291763,
+      "workplace_mapped_job_pct": 99.479126,
+      "workplace_mapped_jobs": 2543727,
+      "workplace_unresolved_jobs": 13319
+    },
+    {
+      "fips": "28",
+      "residence_block_pairs": 955574,
+      "residence_jobs": 1083260,
+      "residence_mapped_block_pairs": 954648,
+      "residence_mapped_job_pct": 99.888669,
+      "residence_mapped_jobs": 1082054,
+      "residence_unresolved_jobs": 1206,
+      "workplace_block_pairs": 913734,
+      "workplace_jobs": 1037800,
+      "workplace_mapped_block_pairs": 912663,
+      "workplace_mapped_job_pct": 99.868183,
+      "workplace_mapped_jobs": 1036432,
+      "workplace_unresolved_jobs": 1368
+    },
+    {
+      "fips": "29",
+      "residence_block_pairs": 2315663,
+      "residence_jobs": 2499344,
+      "residence_mapped_block_pairs": 2310556,
+      "residence_mapped_job_pct": 99.783223,
+      "residence_mapped_jobs": 2493926,
+      "residence_unresolved_jobs": 5418,
+      "workplace_block_pairs": 2342681,
+      "workplace_jobs": 2527275,
+      "workplace_mapped_block_pairs": 2337490,
+      "workplace_mapped_job_pct": 99.78277,
+      "workplace_mapped_jobs": 2521785,
+      "workplace_unresolved_jobs": 5490
+    },
+    {
+      "fips": "30",
+      "residence_block_pairs": 372306,
+      "residence_jobs": 415236,
+      "residence_mapped_block_pairs": 371270,
+      "residence_mapped_job_pct": 99.721363,
+      "residence_mapped_jobs": 414079,
+      "residence_unresolved_jobs": 1157,
+      "workplace_block_pairs": 369055,
+      "workplace_jobs": 411996,
+      "workplace_mapped_block_pairs": 368035,
+      "workplace_mapped_job_pct": 99.723056,
+      "workplace_mapped_jobs": 410855,
+      "workplace_unresolved_jobs": 1141
+    },
+    {
+      "fips": "31",
+      "residence_block_pairs": 772978,
+      "residence_jobs": 852030,
+      "residence_mapped_block_pairs": 772847,
+      "residence_mapped_job_pct": 99.983451,
+      "residence_mapped_jobs": 851889,
+      "residence_unresolved_jobs": 141,
+      "workplace_block_pairs": 796041,
+      "workplace_jobs": 876723,
+      "workplace_mapped_block_pairs": 795880,
+      "workplace_mapped_job_pct": 99.980496,
+      "workplace_mapped_jobs": 876552,
+      "workplace_unresolved_jobs": 171
+    },
+    {
+      "fips": "32",
+      "residence_block_pairs": 906429,
+      "residence_jobs": 1125504,
+      "residence_mapped_block_pairs": 903713,
+      "residence_mapped_job_pct": 99.64798,
+      "residence_mapped_jobs": 1121542,
+      "residence_unresolved_jobs": 3962,
+      "workplace_block_pairs": 912990,
+      "workplace_jobs": 1135706,
+      "workplace_mapped_block_pairs": 910240,
+      "workplace_mapped_job_pct": 99.64445,
+      "workplace_mapped_jobs": 1131668,
+      "workplace_unresolved_jobs": 4038
+    },
+    {
+      "fips": "33",
+      "residence_block_pairs": 557094,
+      "residence_jobs": 620235,
+      "residence_mapped_block_pairs": 550957,
+      "residence_mapped_job_pct": 98.880908,
+      "residence_mapped_jobs": 613294,
+      "residence_unresolved_jobs": 6941,
+      "workplace_block_pairs": 516350,
+      "workplace_jobs": 579709,
+      "workplace_mapped_block_pairs": 511278,
+      "workplace_mapped_job_pct": 98.990873,
+      "workplace_mapped_jobs": 573859,
+      "workplace_unresolved_jobs": 5850
+    },
+    {
+      "fips": "34",
+      "residence_block_pairs": 3597633,
+      "residence_jobs": 3828801,
+      "residence_mapped_block_pairs": 3561342,
+      "residence_mapped_job_pct": 98.984094,
+      "residence_mapped_jobs": 3789904,
+      "residence_unresolved_jobs": 38897,
+      "workplace_block_pairs": 3335113,
+      "workplace_jobs": 3552057,
+      "workplace_mapped_block_pairs": 3302147,
+      "workplace_mapped_job_pct": 99.001902,
+      "workplace_mapped_jobs": 3516604,
+      "workplace_unresolved_jobs": 35453
+    },
+    {
+      "fips": "35",
+      "residence_block_pairs": 664650,
+      "residence_jobs": 753388,
+      "residence_mapped_block_pairs": 663881,
+      "residence_mapped_job_pct": 99.869257,
+      "residence_mapped_jobs": 752403,
+      "residence_unresolved_jobs": 985,
+      "workplace_block_pairs": 664691,
+      "workplace_jobs": 752628,
+      "workplace_mapped_block_pairs": 663879,
+      "workplace_mapped_job_pct": 99.863412,
+      "workplace_mapped_jobs": 751600,
+      "workplace_unresolved_jobs": 1028
+    },
+    {
+      "fips": "36",
+      "residence_block_pairs": 7189218,
+      "residence_jobs": 7933386,
+      "residence_mapped_block_pairs": 7176824,
+      "residence_mapped_job_pct": 99.829783,
+      "residence_mapped_jobs": 7919882,
+      "residence_unresolved_jobs": 13504,
+      "workplace_block_pairs": 7492051,
+      "workplace_jobs": 8250587,
+      "workplace_mapped_block_pairs": 7476905,
+      "workplace_mapped_job_pct": 99.801723,
+      "workplace_mapped_jobs": 8234228,
+      "workplace_unresolved_jobs": 16359
+    },
+    {
+      "fips": "37",
+      "residence_block_pairs": 3433262,
+      "residence_jobs": 3838346,
+      "residence_mapped_block_pairs": 3398436,
+      "residence_mapped_job_pct": 98.887776,
+      "residence_mapped_jobs": 3795655,
+      "residence_unresolved_jobs": 42691,
+      "workplace_block_pairs": 3458647,
+      "workplace_jobs": 3865917,
+      "workplace_mapped_block_pairs": 3423650,
+      "workplace_mapped_job_pct": 98.888543,
+      "workplace_mapped_jobs": 3822949,
+      "workplace_unresolved_jobs": 42968
+    },
+    {
+      "fips": "38",
+      "residence_block_pairs": 318794,
+      "residence_jobs": 363010,
+      "residence_mapped_block_pairs": 318744,
+      "residence_mapped_job_pct": 99.985675,
+      "residence_mapped_jobs": 362958,
+      "residence_unresolved_jobs": 52,
+      "workplace_block_pairs": 357916,
+      "workplace_jobs": 403845,
+      "workplace_mapped_block_pairs": 357815,
+      "workplace_mapped_job_pct": 99.974495,
+      "workplace_mapped_jobs": 403742,
+      "workplace_unresolved_jobs": 103
+    },
+    {
+      "fips": "39",
+      "residence_block_pairs": 4454492,
+      "residence_jobs": 4846069,
+      "residence_mapped_block_pairs": 4442397,
+      "residence_mapped_job_pct": 99.711539,
+      "residence_mapped_jobs": 4832090,
+      "residence_unresolved_jobs": 13979,
+      "workplace_block_pairs": 4450384,
+      "workplace_jobs": 4843268,
+      "workplace_mapped_block_pairs": 4438833,
+      "workplace_mapped_job_pct": 99.722956,
+      "workplace_mapped_jobs": 4829850,
+      "workplace_unresolved_jobs": 13418
+    },
+    {
+      "fips": "40",
+      "residence_block_pairs": 1363489,
+      "residence_jobs": 1502453,
+      "residence_mapped_block_pairs": 1362340,
+      "residence_mapped_job_pct": 99.9186,
+      "residence_mapped_jobs": 1501230,
+      "residence_unresolved_jobs": 1223,
+      "workplace_block_pairs": 1354115,
+      "workplace_jobs": 1493204,
+      "workplace_mapped_block_pairs": 1353015,
+      "workplace_mapped_job_pct": 99.921444,
+      "workplace_mapped_jobs": 1492031,
+      "workplace_unresolved_jobs": 1173
+    },
+    {
+      "fips": "41",
+      "residence_block_pairs": 1467891,
+      "residence_jobs": 1596102,
+      "residence_mapped_block_pairs": 1464534,
+      "residence_mapped_job_pct": 99.774388,
+      "residence_mapped_jobs": 1592501,
+      "residence_unresolved_jobs": 3601,
+      "workplace_block_pairs": 1517231,
+      "workplace_jobs": 1647528,
+      "workplace_mapped_block_pairs": 1513820,
+      "workplace_mapped_job_pct": 99.779124,
+      "workplace_mapped_jobs": 1643889,
+      "workplace_unresolved_jobs": 3639
+    },
+    {
+      "fips": "42",
+      "residence_block_pairs": 5006225,
+      "residence_jobs": 5353569,
+      "residence_mapped_block_pairs": 4994273,
+      "residence_mapped_job_pct": 99.759693,
+      "residence_mapped_jobs": 5340704,
+      "residence_unresolved_jobs": 12865,
+      "workplace_block_pairs": 4926336,
+      "workplace_jobs": 5271351,
+      "workplace_mapped_block_pairs": 4913917,
+      "workplace_mapped_job_pct": 99.746763,
+      "workplace_mapped_jobs": 5258002,
+      "workplace_unresolved_jobs": 13349
+    },
+    {
+      "fips": "44",
+      "residence_block_pairs": 417250,
+      "residence_jobs": 448619,
+      "residence_mapped_block_pairs": 411738,
+      "residence_mapped_job_pct": 98.674599,
+      "residence_mapped_jobs": 442673,
+      "residence_unresolved_jobs": 5946,
+      "workplace_block_pairs": 393644,
+      "workplace_jobs": 424206,
+      "workplace_mapped_block_pairs": 388857,
+      "workplace_mapped_job_pct": 98.770409,
+      "workplace_mapped_jobs": 418990,
+      "workplace_unresolved_jobs": 5216
+    },
+    {
+      "fips": "45",
+      "residence_block_pairs": 1657844,
+      "residence_jobs": 1861115,
+      "residence_mapped_block_pairs": 1645828,
+      "residence_mapped_job_pct": 99.293542,
+      "residence_mapped_jobs": 1847967,
+      "residence_unresolved_jobs": 13148,
+      "workplace_block_pairs": 1615705,
+      "workplace_jobs": 1815507,
+      "workplace_mapped_block_pairs": 1603949,
+      "workplace_mapped_job_pct": 99.295899,
+      "workplace_mapped_jobs": 1802724,
+      "workplace_unresolved_jobs": 12783
+    },
+    {
+      "fips": "46",
+      "residence_block_pairs": 317426,
+      "residence_jobs": 372638,
+      "residence_mapped_block_pairs": 317301,
+      "residence_mapped_job_pct": 99.958405,
+      "residence_mapped_jobs": 372483,
+      "residence_unresolved_jobs": 155,
+      "workplace_block_pairs": 322631,
+      "workplace_jobs": 378093,
+      "workplace_mapped_block_pairs": 322504,
+      "workplace_mapped_job_pct": 99.958476,
+      "workplace_mapped_jobs": 377936,
+      "workplace_unresolved_jobs": 157
+    },
+    {
+      "fips": "47",
+      "residence_block_pairs": 2251899,
+      "residence_jobs": 2595443,
+      "residence_mapped_block_pairs": 2249945,
+      "residence_mapped_job_pct": 99.915968,
+      "residence_mapped_jobs": 2593262,
+      "residence_unresolved_jobs": 2181,
+      "workplace_block_pairs": 2301602,
+      "workplace_jobs": 2651230,
+      "workplace_mapped_block_pairs": 2299662,
+      "workplace_mapped_job_pct": 99.918755,
+      "workplace_mapped_jobs": 2649076,
+      "workplace_unresolved_jobs": 2154
+    },
+    {
+      "fips": "48",
+      "residence_block_pairs": 9693541,
+      "residence_jobs": 10790378,
+      "residence_mapped_block_pairs": 9662754,
+      "residence_mapped_job_pct": 99.671958,
+      "residence_mapped_jobs": 10754981,
+      "residence_unresolved_jobs": 35397,
+      "workplace_block_pairs": 9711780,
+      "workplace_jobs": 10807518,
+      "workplace_mapped_block_pairs": 9680975,
+      "workplace_mapped_job_pct": 99.672311,
+      "workplace_mapped_jobs": 10772103,
+      "workplace_unresolved_jobs": 35415
+    },
+    {
+      "fips": "49",
+      "residence_block_pairs": 1103051,
+      "residence_jobs": 1206263,
+      "residence_mapped_block_pairs": 1099860,
+      "residence_mapped_job_pct": 99.71134,
+      "residence_mapped_jobs": 1202781,
+      "residence_unresolved_jobs": 3482,
+      "workplace_block_pairs": 1108591,
+      "workplace_jobs": 1211747,
+      "workplace_mapped_block_pairs": 1105309,
+      "workplace_mapped_job_pct": 99.705302,
+      "workplace_mapped_jobs": 1208176,
+      "workplace_unresolved_jobs": 3571
+    },
+    {
+      "fips": "50",
+      "residence_block_pairs": 229682,
+      "residence_jobs": 273543,
+      "residence_mapped_block_pairs": 229244,
+      "residence_mapped_job_pct": 99.803322,
+      "residence_mapped_jobs": 273005,
+      "residence_unresolved_jobs": 538,
+      "workplace_block_pairs": 231890,
+      "workplace_jobs": 274356,
+      "workplace_mapped_block_pairs": 231446,
+      "workplace_mapped_job_pct": 99.802446,
+      "workplace_mapped_jobs": 273814,
+      "workplace_unresolved_jobs": 542
+    },
+    {
+      "fips": "51",
+      "residence_block_pairs": 2967822,
+      "residence_jobs": 3417786,
+      "residence_mapped_block_pairs": 2935186,
+      "residence_mapped_job_pct": 98.887204,
+      "residence_mapped_jobs": 3379753,
+      "residence_unresolved_jobs": 38033,
+      "workplace_block_pairs": 2919372,
+      "workplace_jobs": 3353409,
+      "workplace_mapped_block_pairs": 2887343,
+      "workplace_mapped_job_pct": 98.888415,
+      "workplace_mapped_jobs": 3316133,
+      "workplace_unresolved_jobs": 37276
+    },
+    {
+      "fips": "53",
+      "residence_block_pairs": 2540173,
+      "residence_jobs": 2865450,
+      "residence_mapped_block_pairs": 2530482,
+      "residence_mapped_job_pct": 99.608508,
+      "residence_mapped_jobs": 2854232,
+      "residence_unresolved_jobs": 11218,
+      "workplace_block_pairs": 2499920,
+      "workplace_jobs": 2823967,
+      "workplace_mapped_block_pairs": 2490219,
+      "workplace_mapped_job_pct": 99.601837,
+      "workplace_mapped_jobs": 2812723,
+      "workplace_unresolved_jobs": 11244
+    },
+    {
+      "fips": "54",
+      "residence_block_pairs": 620172,
+      "residence_jobs": 684807,
+      "residence_mapped_block_pairs": 619976,
+      "residence_mapped_job_pct": 99.969188,
+      "residence_mapped_jobs": 684596,
+      "residence_unresolved_jobs": 211,
+      "workplace_block_pairs": 598932,
+      "workplace_jobs": 664490,
+      "workplace_mapped_block_pairs": 598858,
+      "workplace_mapped_job_pct": 99.988864,
+      "workplace_mapped_jobs": 664416,
+      "workplace_unresolved_jobs": 74
+    },
+    {
+      "fips": "55",
+      "residence_block_pairs": 2402344,
+      "residence_jobs": 2622465,
+      "residence_mapped_block_pairs": 2396089,
+      "residence_mapped_job_pct": 99.716412,
+      "residence_mapped_jobs": 2615028,
+      "residence_unresolved_jobs": 7437,
+      "workplace_block_pairs": 2350928,
+      "workplace_jobs": 2568764,
+      "workplace_mapped_block_pairs": 2344646,
+      "workplace_mapped_job_pct": 99.709432,
+      "workplace_mapped_jobs": 2561300,
+      "workplace_unresolved_jobs": 7464
+    },
+    {
+      "fips": "56",
+      "residence_block_pairs": 213965,
+      "residence_jobs": 248913,
+      "residence_mapped_block_pairs": 213919,
+      "residence_mapped_job_pct": 99.980314,
+      "residence_mapped_jobs": 248864,
+      "residence_unresolved_jobs": 49,
+      "workplace_block_pairs": 226171,
+      "workplace_jobs": 261336,
+      "workplace_mapped_block_pairs": 226072,
+      "workplace_mapped_job_pct": 99.960587,
+      "workplace_mapped_jobs": 261233,
+      "workplace_unresolved_jobs": 103
+    }
+  ],
+  "destination_loss_at_known_origins": {
+    "affected_known_origins": 2337,
+    "jobs": 122677
+  },
+  "dispositions": [
+    {
+      "dest_status": "ambiguous",
+      "jobs": 1371,
+      "origin_status": "ambiguous",
+      "rows": 953
+    },
+    {
+      "dest_status": "unique",
+      "jobs": 340050,
+      "origin_status": "ambiguous",
+      "rows": 293985
+    },
+    {
+      "dest_status": "ambiguous",
+      "jobs": 122677,
+      "origin_status": "unique",
+      "rows": 110894
+    },
+    {
+      "dest_status": "unique",
+      "jobs": 127634413,
+      "origin_status": "unique",
+      "rows": 115502445
+    }
+  ],
+  "flow_input_roster_sha256": "9ccb2a6853ba306c5397bdd16aa99a0875aca2ccb8b7e9b42323c20f1e46002c",
+  "fully_unmapped_source_origin_job_mass": 341421,
+  "jointly_mapped_destinations": 1004,
+  "jointly_mapped_origins": 2462,
+  "map_receipt_sha256": "2adfd0ed802a73eabff6aa1e0a88e07ebc53337e820f72cdfdd4a0364a1bd0ab",
+  "national": {
+    "block_pairs": 115908277,
+    "jobs": 128098511,
+    "mapped_block_pairs": 115502445,
+    "mapped_job_pct": 99.637702,
+    "mapped_jobs": 127634413,
+    "unresolved_jobs": 464098
+  },
+  "partitions": [
+    {
+      "block_pairs": 17961,
+      "createdates": [
+        20190826
+      ],
+      "file": "ak_od_aux_JT01_2015.csv",
+      "jobs": 18027,
+      "mapped_block_pairs": 17909,
+      "mapped_job_pct": 99.711544,
+      "mapped_jobs": 17975,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "a1734112d90dd3ff6241513fcbf0b6313d13fc9bbd5c3833d8c937cbdd3f1d82",
+      "unresolved_jobs": 52,
+      "work_state": "02"
+    },
+    {
+      "block_pairs": 214242,
+      "createdates": [
+        20190826
+      ],
+      "file": "ak_od_main_JT01_2015.csv",
+      "jobs": 285552,
+      "mapped_block_pairs": 214014,
+      "mapped_job_pct": 99.906147,
+      "mapped_jobs": 285284,
+      "partition": "main",
+      "uncompressed_csv_sha256": "17f887dc64e578bb4fdb1f95f3786c001a82d23b8249b4a016db06cbd71a7230",
+      "unresolved_jobs": 268,
+      "work_state": "02"
+    },
+    {
+      "block_pairs": 65794,
+      "createdates": [
+        20190826
+      ],
+      "file": "al_od_aux_JT01_2015.csv",
+      "jobs": 66702,
+      "mapped_block_pairs": 65696,
+      "mapped_job_pct": 99.853078,
+      "mapped_jobs": 66604,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "c4704cc363371359e953bfa16c9418f10ccadbb619f6ea92418bc0e9f3e86431",
+      "unresolved_jobs": 98,
+      "work_state": "01"
+    },
+    {
+      "block_pairs": 1528144,
+      "createdates": [
+        20190826
+      ],
+      "file": "al_od_main_JT01_2015.csv",
+      "jobs": 1688212,
+      "mapped_block_pairs": 1522581,
+      "mapped_job_pct": 99.610653,
+      "mapped_jobs": 1681639,
+      "partition": "main",
+      "uncompressed_csv_sha256": "a58bed33ad264e0c63f7b03a387b64e3697518f02da59e369e3c07712d65a9ef",
+      "unresolved_jobs": 6573,
+      "work_state": "01"
+    },
+    {
+      "block_pairs": 62502,
+      "createdates": [
+        20190826
+      ],
+      "file": "ar_od_aux_JT01_2015.csv",
+      "jobs": 64197,
+      "mapped_block_pairs": 62223,
+      "mapped_job_pct": 99.557612,
+      "mapped_jobs": 63913,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "6febc13519fc3f9234f239e7e23eee4e99652b62ccbc2e538217d5a8f6aebd1b",
+      "unresolved_jobs": 284,
+      "work_state": "05"
+    },
+    {
+      "block_pairs": 908688,
+      "createdates": [
+        20190826
+      ],
+      "file": "ar_od_main_JT01_2015.csv",
+      "jobs": 1045233,
+      "mapped_block_pairs": 903734,
+      "mapped_job_pct": 99.409605,
+      "mapped_jobs": 1039062,
+      "partition": "main",
+      "uncompressed_csv_sha256": "19f1133c8cb48657fb59f4cde92b9b4f4d105130b3c75af5ca2edbea0469a1f4",
+      "unresolved_jobs": 6171,
+      "work_state": "05"
+    },
+    {
+      "block_pairs": 35397,
+      "createdates": [
+        20190826
+      ],
+      "file": "az_od_aux_JT01_2015.csv",
+      "jobs": 36203,
+      "mapped_block_pairs": 35315,
+      "mapped_job_pct": 99.767975,
+      "mapped_jobs": 36119,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "b05252efad443badb615a4504cc7dcf9f2777ede978929e548f1c5cca911f190",
+      "unresolved_jobs": 84,
+      "work_state": "04"
+    },
+    {
+      "block_pairs": 2169984,
+      "createdates": [
+        20190826
+      ],
+      "file": "az_od_main_JT01_2015.csv",
+      "jobs": 2388535,
+      "mapped_block_pairs": 2163724,
+      "mapped_job_pct": 99.682567,
+      "mapped_jobs": 2380953,
+      "partition": "main",
+      "uncompressed_csv_sha256": "415d65a97598b6f36a49981c85d6eaca7aa5de3cf1500cd1855ca9c61f2a49b4",
+      "unresolved_jobs": 7582,
+      "work_state": "04"
+    },
+    {
+      "block_pairs": 120226,
+      "createdates": [
+        20190826
+      ],
+      "file": "ca_od_aux_JT01_2015.csv",
+      "jobs": 120843,
+      "mapped_block_pairs": 119922,
+      "mapped_job_pct": 99.747606,
+      "mapped_jobs": 120538,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "30636b6913043a409f473fe40d76770d1a072db5efddd73732472e395f7e04e0",
+      "unresolved_jobs": 305,
+      "work_state": "06"
+    },
+    {
+      "block_pairs": 13417793,
+      "createdates": [
+        20190826
+      ],
+      "file": "ca_od_main_JT01_2015.csv",
+      "jobs": 14448147,
+      "mapped_block_pairs": 13370650,
+      "mapped_job_pct": 99.636514,
+      "mapped_jobs": 14395630,
+      "partition": "main",
+      "uncompressed_csv_sha256": "1e1b88088886e9e7e5e4840f62f8c119a117e274a438c358bd96dc262b3a9c9a",
+      "unresolved_jobs": 52517,
+      "work_state": "06"
+    },
+    {
+      "block_pairs": 32731,
+      "createdates": [
+        20190826
+      ],
+      "file": "co_od_aux_JT01_2015.csv",
+      "jobs": 32812,
+      "mapped_block_pairs": 32672,
+      "mapped_job_pct": 99.820188,
+      "mapped_jobs": 32753,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "600e31e19d13826616c2ddc541e29ae6f987f2d7117fdeaa129670b256dbe6ea",
+      "unresolved_jobs": 59,
+      "work_state": "08"
+    },
+    {
+      "block_pairs": 2054388,
+      "createdates": [
+        20190826
+      ],
+      "file": "co_od_main_JT01_2015.csv",
+      "jobs": 2251857,
+      "mapped_block_pairs": 2047593,
+      "mapped_job_pct": 99.629417,
+      "mapped_jobs": 2243512,
+      "partition": "main",
+      "uncompressed_csv_sha256": "46109fd1807dfb6470595c488d6f695e37be7c4ce021e9140c9b051284272fd9",
+      "unresolved_jobs": 8345,
+      "work_state": "08"
+    },
+    {
+      "block_pairs": 117528,
+      "createdates": [
+        20190826
+      ],
+      "file": "ct_od_aux_JT01_2015.csv",
+      "jobs": 119894,
+      "mapped_block_pairs": 117167,
+      "mapped_job_pct": 99.692228,
+      "mapped_jobs": 119525,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "c634657868ebbde2e66a763858143fa895a99e16af05b4416e3338e366c94504",
+      "unresolved_jobs": 369,
+      "work_state": "09"
+    },
+    {
+      "block_pairs": 1242069,
+      "createdates": [
+        20190826
+      ],
+      "file": "ct_od_main_JT01_2015.csv",
+      "jobs": 1403144,
+      "mapped_block_pairs": 1241125,
+      "mapped_job_pct": 99.91462,
+      "mapped_jobs": 1401946,
+      "partition": "main",
+      "uncompressed_csv_sha256": "f25df7f77b9303a9dd014f0e3f77b33cad00c98970adb9e865a8c393d1fa81e5",
+      "unresolved_jobs": 1198,
+      "work_state": "09"
+    },
+    {
+      "block_pairs": 400827,
+      "createdates": [
+        20190826
+      ],
+      "file": "dc_od_aux_JT01_2015.csv",
+      "jobs": 450094,
+      "mapped_block_pairs": 399527,
+      "mapped_job_pct": 99.66607,
+      "mapped_jobs": 448591,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "b93a035cf1ab0cd502cb5819472bb8a33e8ef8a89ae171de8d8504366f9eb2bf",
+      "unresolved_jobs": 1503,
+      "work_state": "11"
+    },
+    {
+      "block_pairs": 148575,
+      "createdates": [
+        20190826
+      ],
+      "file": "dc_od_main_JT01_2015.csv",
+      "jobs": 185140,
+      "mapped_block_pairs": 148310,
+      "mapped_job_pct": 99.809333,
+      "mapped_jobs": 184787,
+      "partition": "main",
+      "uncompressed_csv_sha256": "1f1d40e07f4d8783bb7429340713616fca9d81dfacb2e8403a79f60d93725232",
+      "unresolved_jobs": 353,
+      "work_state": "11"
+    },
+    {
+      "block_pairs": 76296,
+      "createdates": [
+        20190826
+      ],
+      "file": "de_od_aux_JT01_2015.csv",
+      "jobs": 79379,
+      "mapped_block_pairs": 76197,
+      "mapped_job_pct": 99.874022,
+      "mapped_jobs": 79279,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "4922046e06b1a6066a23c0787e9202a9e4c7b6b7c27506f1845db5c904f0b924",
+      "unresolved_jobs": 100,
+      "work_state": "10"
+    },
+    {
+      "block_pairs": 270214,
+      "createdates": [
+        20190826
+      ],
+      "file": "de_od_main_JT01_2015.csv",
+      "jobs": 315208,
+      "mapped_block_pairs": 269907,
+      "mapped_job_pct": 99.875638,
+      "mapped_jobs": 314816,
+      "partition": "main",
+      "uncompressed_csv_sha256": "551dc9a43b90abc8052f3fec013584d08d1d057f8bdbdefb6f0848d3772902d1",
+      "unresolved_jobs": 392,
+      "work_state": "10"
+    },
+    {
+      "block_pairs": 75197,
+      "createdates": [
+        20190826
+      ],
+      "file": "fl_od_aux_JT01_2015.csv",
+      "jobs": 75572,
+      "mapped_block_pairs": 75034,
+      "mapped_job_pct": 99.784312,
+      "mapped_jobs": 75409,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "4d208498fd278950f9580bf1f6731dff1795f3f528c9ff5e5269b8ca17ceb919",
+      "unresolved_jobs": 163,
+      "work_state": "12"
+    },
+    {
+      "block_pairs": 6585438,
+      "createdates": [
+        20190826
+      ],
+      "file": "fl_od_main_JT01_2015.csv",
+      "jobs": 7429186,
+      "mapped_block_pairs": 6564528,
+      "mapped_job_pct": 99.656127,
+      "mapped_jobs": 7403639,
+      "partition": "main",
+      "uncompressed_csv_sha256": "f5f8832086b9cb2cc96a9f76951f92f97dacadc24bdbd1c70ad696eaf1b795ba",
+      "unresolved_jobs": 25547,
+      "work_state": "12"
+    },
+    {
+      "block_pairs": 135365,
+      "createdates": [
+        20190826
+      ],
+      "file": "ga_od_aux_JT01_2015.csv",
+      "jobs": 139690,
+      "mapped_block_pairs": 135021,
+      "mapped_job_pct": 99.750877,
+      "mapped_jobs": 139342,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "82baf475e4a02e59cee4cff8315cdd2a22bd4d9e96270bae3ab0c082265bd461",
+      "unresolved_jobs": 348,
+      "work_state": "13"
+    },
+    {
+      "block_pairs": 3279876,
+      "createdates": [
+        20190826
+      ],
+      "file": "ga_od_main_JT01_2015.csv",
+      "jobs": 3696346,
+      "mapped_block_pairs": 3269414,
+      "mapped_job_pct": 99.680062,
+      "mapped_jobs": 3684520,
+      "partition": "main",
+      "uncompressed_csv_sha256": "a5b9c9269d1892d0004256770caa41767db426fed55b6ace0ec894e5447249e5",
+      "unresolved_jobs": 11826,
+      "work_state": "13"
+    },
+    {
+      "block_pairs": 8924,
+      "createdates": [
+        20190826
+      ],
+      "file": "hi_od_aux_JT01_2015.csv",
+      "jobs": 8933,
+      "mapped_block_pairs": 8905,
+      "mapped_job_pct": 99.787305,
+      "mapped_jobs": 8914,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "59c72917834c233c87f420b9b1f2bdd4cff0129fa1a549ab3467feca5da997a3",
+      "unresolved_jobs": 19,
+      "work_state": "15"
+    },
+    {
+      "block_pairs": 354553,
+      "createdates": [
+        20190826
+      ],
+      "file": "hi_od_main_JT01_2015.csv",
+      "jobs": 482456,
+      "mapped_block_pairs": 354201,
+      "mapped_job_pct": 99.86548,
+      "mapped_jobs": 481807,
+      "partition": "main",
+      "uncompressed_csv_sha256": "199db6f0544a14eb918e843b6ce60ca676210454e6f0cd17483e33da49b0f91f",
+      "unresolved_jobs": 649,
+      "work_state": "15"
+    },
+    {
+      "block_pairs": 94842,
+      "createdates": [
+        20190826
+      ],
+      "file": "ia_od_aux_JT01_2015.csv",
+      "jobs": 97300,
+      "mapped_block_pairs": 94598,
+      "mapped_job_pct": 99.749229,
+      "mapped_jobs": 97056,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "47f987d5babf08ce37ab0bd967a03884f9b4147da77f0cf8354b04fd4b536a44",
+      "unresolved_jobs": 244,
+      "work_state": "19"
+    },
+    {
+      "block_pairs": 1176633,
+      "createdates": [
+        20190826
+      ],
+      "file": "ia_od_main_JT01_2015.csv",
+      "jobs": 1329718,
+      "mapped_block_pairs": 1175314,
+      "mapped_job_pct": 99.875162,
+      "mapped_jobs": 1328058,
+      "partition": "main",
+      "uncompressed_csv_sha256": "8e899f359cb5889ba83ccab908d215455a18000bbd3572960208801a5a2ce918",
+      "unresolved_jobs": 1660,
+      "work_state": "19"
+    },
+    {
+      "block_pairs": 30407,
+      "createdates": [
+        20190826
+      ],
+      "file": "id_od_aux_JT01_2015.csv",
+      "jobs": 31203,
+      "mapped_block_pairs": 30344,
+      "mapped_job_pct": 99.798096,
+      "mapped_jobs": 31140,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "d0083d395f96382b8c2804c80c90741caa0e2c1b55695d22ee3c9df79110f5c8",
+      "unresolved_jobs": 63,
+      "work_state": "16"
+    },
+    {
+      "block_pairs": 526374,
+      "createdates": [
+        20190826
+      ],
+      "file": "id_od_main_JT01_2015.csv",
+      "jobs": 583649,
+      "mapped_block_pairs": 525325,
+      "mapped_job_pct": 99.751563,
+      "mapped_jobs": 582199,
+      "partition": "main",
+      "uncompressed_csv_sha256": "3d24887464752d122d2efc59d88cad79428c14980eb6f4a50fdc61aab1494e77",
+      "unresolved_jobs": 1450,
+      "work_state": "16"
+    },
+    {
+      "block_pairs": 233351,
+      "createdates": [
+        20190826
+      ],
+      "file": "il_od_aux_JT01_2015.csv",
+      "jobs": 237472,
+      "mapped_block_pairs": 232914,
+      "mapped_job_pct": 99.815136,
+      "mapped_jobs": 237033,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "2b5a865689bc0291d29810a4ce794e57f517fef294cb11237fdb4f4ba71f343a",
+      "unresolved_jobs": 439,
+      "work_state": "17"
+    },
+    {
+      "block_pairs": 4795760,
+      "createdates": [
+        20190826
+      ],
+      "file": "il_od_main_JT01_2015.csv",
+      "jobs": 5147439,
+      "mapped_block_pairs": 4779841,
+      "mapped_job_pct": 99.671604,
+      "mapped_jobs": 5130535,
+      "partition": "main",
+      "uncompressed_csv_sha256": "61a0423c0cf986061543d2a7bc14e17847537612eecffddc35fd59cb8c5c2446",
+      "unresolved_jobs": 16904,
+      "work_state": "17"
+    },
+    {
+      "block_pairs": 152582,
+      "createdates": [
+        20190826
+      ],
+      "file": "in_od_aux_JT01_2015.csv",
+      "jobs": 155590,
+      "mapped_block_pairs": 152350,
+      "mapped_job_pct": 99.847034,
+      "mapped_jobs": 155352,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "1cd1bac068798f8270bd035f63e9f251b35740face3f028a4911fa471d3145e5",
+      "unresolved_jobs": 238,
+      "work_state": "18"
+    },
+    {
+      "block_pairs": 2335060,
+      "createdates": [
+        20190826
+      ],
+      "file": "in_od_main_JT01_2015.csv",
+      "jobs": 2601083,
+      "mapped_block_pairs": 2332103,
+      "mapped_job_pct": 99.865518,
+      "mapped_jobs": 2597585,
+      "partition": "main",
+      "uncompressed_csv_sha256": "fbe56eaea8b716a7117dcb82b382035984a70799aef25f424e239d3d26ae5509",
+      "unresolved_jobs": 3498,
+      "work_state": "18"
+    },
+    {
+      "block_pairs": 135711,
+      "createdates": [
+        20190826
+      ],
+      "file": "ks_od_aux_JT01_2015.csv",
+      "jobs": 140285,
+      "mapped_block_pairs": 135506,
+      "mapped_job_pct": 99.841751,
+      "mapped_jobs": 140063,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "4faba61822b772582f790c7c63b41606e08beef8b264b22ca2e63c1a034d9244",
+      "unresolved_jobs": 222,
+      "work_state": "20"
+    },
+    {
+      "block_pairs": 993667,
+      "createdates": [
+        20190826
+      ],
+      "file": "ks_od_main_JT01_2015.csv",
+      "jobs": 1125239,
+      "mapped_block_pairs": 993444,
+      "mapped_job_pct": 99.978671,
+      "mapped_jobs": 1124999,
+      "partition": "main",
+      "uncompressed_csv_sha256": "367c9e692d6a6752dfbef7b50207eff7f27dcc503227571e9d876b3c77a6fd23",
+      "unresolved_jobs": 240,
+      "work_state": "20"
+    },
+    {
+      "block_pairs": 146676,
+      "createdates": [
+        20190826
+      ],
+      "file": "ky_od_aux_JT01_2015.csv",
+      "jobs": 153293,
+      "mapped_block_pairs": 145625,
+      "mapped_job_pct": 99.278506,
+      "mapped_jobs": 152187,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "00ba31171f7d25448e56c9d89c9fd91bab606a9bc493f7300a1f0b0dac5a20cf",
+      "unresolved_jobs": 1106,
+      "work_state": "21"
+    },
+    {
+      "block_pairs": 1323724,
+      "createdates": [
+        20190826
+      ],
+      "file": "ky_od_main_JT01_2015.csv",
+      "jobs": 1575074,
+      "mapped_block_pairs": 1321571,
+      "mapped_job_pct": 99.836325,
+      "mapped_jobs": 1572496,
+      "partition": "main",
+      "uncompressed_csv_sha256": "407d5af65c43021e228faae3169622b6cd75137589760d8bf9c49ae01c84501a",
+      "unresolved_jobs": 2578,
+      "work_state": "21"
+    },
+    {
+      "block_pairs": 70439,
+      "createdates": [
+        20190826
+      ],
+      "file": "la_od_aux_JT01_2015.csv",
+      "jobs": 72036,
+      "mapped_block_pairs": 70266,
+      "mapped_job_pct": 99.759842,
+      "mapped_jobs": 71863,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "c8d110fff0617da70cbdd9ec097d2a1bfacb1c00c896eacab726e0307223c683",
+      "unresolved_jobs": 173,
+      "work_state": "22"
+    },
+    {
+      "block_pairs": 1534759,
+      "createdates": [
+        20190826
+      ],
+      "file": "la_od_main_JT01_2015.csv",
+      "jobs": 1709059,
+      "mapped_block_pairs": 1530297,
+      "mapped_job_pct": 99.681228,
+      "mapped_jobs": 1703611,
+      "partition": "main",
+      "uncompressed_csv_sha256": "48462bf3b85c27f57f13b54f3c591bda8bb42c2b732819d2482bc29a18efaaab",
+      "unresolved_jobs": 5448,
+      "work_state": "22"
+    },
+    {
+      "block_pairs": 232036,
+      "createdates": [
+        20190826
+      ],
+      "file": "ma_od_aux_JT01_2015.csv",
+      "jobs": 236269,
+      "mapped_block_pairs": 229364,
+      "mapped_job_pct": 98.84623,
+      "mapped_jobs": 233543,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "46981784277f13b4c1ec7525d3f3d1827197ccdd31ad8c5a0dfb41615eb160a5",
+      "unresolved_jobs": 2726,
+      "work_state": "25"
+    },
+    {
+      "block_pairs": 2644611,
+      "createdates": [
+        20190826
+      ],
+      "file": "ma_od_main_JT01_2015.csv",
+      "jobs": 2880783,
+      "mapped_block_pairs": 2626626,
+      "mapped_job_pct": 99.313937,
+      "mapped_jobs": 2861019,
+      "partition": "main",
+      "uncompressed_csv_sha256": "e76d927c62a8507ed3a78cbfb66e4506ac0044c1998a7f32cb535908c032bbb2",
+      "unresolved_jobs": 19764,
+      "work_state": "25"
+    },
+    {
+      "block_pairs": 265061,
+      "createdates": [
+        20190826
+      ],
+      "file": "md_od_aux_JT01_2015.csv",
+      "jobs": 272541,
+      "mapped_block_pairs": 264352,
+      "mapped_job_pct": 99.733618,
+      "mapped_jobs": 271815,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "d7e9d160e8af2ca9a263aa0c119afdfdd828b2b792d7555f45c3f603af8fa5ce",
+      "unresolved_jobs": 726,
+      "work_state": "24"
+    },
+    {
+      "block_pairs": 1871553,
+      "createdates": [
+        20190826
+      ],
+      "file": "md_od_main_JT01_2015.csv",
+      "jobs": 2068173,
+      "mapped_block_pairs": 1870225,
+      "mapped_job_pct": 99.923169,
+      "mapped_jobs": 2066584,
+      "partition": "main",
+      "uncompressed_csv_sha256": "3380f9c552ba5c4ce7c7bf1246a5cdf95cc39290f5b4034388c1b9f5cda894e8",
+      "unresolved_jobs": 1589,
+      "work_state": "24"
+    },
+    {
+      "block_pairs": 13453,
+      "createdates": [
+        20190826
+      ],
+      "file": "me_od_aux_JT01_2015.csv",
+      "jobs": 13537,
+      "mapped_block_pairs": 13390,
+      "mapped_job_pct": 99.534609,
+      "mapped_jobs": 13474,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "6ceac0760474a408f58f8991a9750642480a14d8f1edfc2349b2637c29806c83",
+      "unresolved_jobs": 63,
+      "work_state": "23"
+    },
+    {
+      "block_pairs": 461016,
+      "createdates": [
+        20190826
+      ],
+      "file": "me_od_main_JT01_2015.csv",
+      "jobs": 520956,
+      "mapped_block_pairs": 460963,
+      "mapped_job_pct": 99.989826,
+      "mapped_jobs": 520903,
+      "partition": "main",
+      "uncompressed_csv_sha256": "2c9d63b2a94d851dc9539c37b36c1e7fe73672927936c6df4591703f4c0bea25",
+      "unresolved_jobs": 53,
+      "work_state": "23"
+    },
+    {
+      "block_pairs": 58213,
+      "createdates": [
+        20190826
+      ],
+      "file": "mi_od_aux_JT01_2015.csv",
+      "jobs": 58855,
+      "mapped_block_pairs": 58067,
+      "mapped_job_pct": 99.751933,
+      "mapped_jobs": 58709,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "c9052fb57ab0421bb93887a3a7f2743134200c76dfd03955f460cd28a23f36e4",
+      "unresolved_jobs": 146,
+      "work_state": "26"
+    },
+    {
+      "block_pairs": 3497944,
+      "createdates": [
+        20190826
+      ],
+      "file": "mi_od_main_JT01_2015.csv",
+      "jobs": 3816332,
+      "mapped_block_pairs": 3493421,
+      "mapped_job_pct": 99.866442,
+      "mapped_jobs": 3811235,
+      "partition": "main",
+      "uncompressed_csv_sha256": "8d8a4a98cebbd8e347ac7e86818abd223619bd52faa7971355e9415dc3edffb7",
+      "unresolved_jobs": 5097,
+      "work_state": "26"
+    },
+    {
+      "block_pairs": 89017,
+      "createdates": [
+        20190826
+      ],
+      "file": "mn_od_aux_JT01_2015.csv",
+      "jobs": 91956,
+      "mapped_block_pairs": 88930,
+      "mapped_job_pct": 99.90539,
+      "mapped_jobs": 91869,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "3f8039c1eb91c7bb723b57a0c0a26663aa27e54c25b52e0a620adada493d2498",
+      "unresolved_jobs": 87,
+      "work_state": "27"
+    },
+    {
+      "block_pairs": 2214175,
+      "createdates": [
+        20190826
+      ],
+      "file": "mn_od_main_JT01_2015.csv",
+      "jobs": 2465090,
+      "mapped_block_pairs": 2202833,
+      "mapped_job_pct": 99.463224,
+      "mapped_jobs": 2451858,
+      "partition": "main",
+      "uncompressed_csv_sha256": "6099490125c61ec1d299b17c236b9835ff3303294180cbe4e1b6db3f0963d8f5",
+      "unresolved_jobs": 13232,
+      "work_state": "27"
+    },
+    {
+      "block_pairs": 207982,
+      "createdates": [
+        20190826
+      ],
+      "file": "mo_od_aux_JT01_2015.csv",
+      "jobs": 214194,
+      "mapped_block_pairs": 207526,
+      "mapped_job_pct": 99.782907,
+      "mapped_jobs": 213729,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "833278ded9f4df0ba7ade0fa4a6fbc9d9b3e2a64763603a0420fd81c43f2dfc7",
+      "unresolved_jobs": 465,
+      "work_state": "29"
+    },
+    {
+      "block_pairs": 2134699,
+      "createdates": [
+        20190826
+      ],
+      "file": "mo_od_main_JT01_2015.csv",
+      "jobs": 2313081,
+      "mapped_block_pairs": 2129964,
+      "mapped_job_pct": 99.782757,
+      "mapped_jobs": 2308056,
+      "partition": "main",
+      "uncompressed_csv_sha256": "253f781670e3f617d0a298e7a34cd33366981323b9fcf5354d1ad23d8d93d9b5",
+      "unresolved_jobs": 5025,
+      "work_state": "29"
+    },
+    {
+      "block_pairs": 64728,
+      "createdates": [
+        20190826
+      ],
+      "file": "ms_od_aux_JT01_2015.csv",
+      "jobs": 66740,
+      "mapped_block_pairs": 64416,
+      "mapped_job_pct": 99.502547,
+      "mapped_jobs": 66408,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "f5c9d2170177bbf42792ff4063934715dd404aaf8cf094b7602b9059c6101921",
+      "unresolved_jobs": 332,
+      "work_state": "28"
+    },
+    {
+      "block_pairs": 849006,
+      "createdates": [
+        20190826
+      ],
+      "file": "ms_od_main_JT01_2015.csv",
+      "jobs": 971060,
+      "mapped_block_pairs": 848247,
+      "mapped_job_pct": 99.893312,
+      "mapped_jobs": 970024,
+      "partition": "main",
+      "uncompressed_csv_sha256": "79794971a0bb39c71577ac4e7e648932ffb6150e420a7d94755edad7a07af8cc",
+      "unresolved_jobs": 1036,
+      "work_state": "28"
+    },
+    {
+      "block_pairs": 10867,
+      "createdates": [
+        20190826
+      ],
+      "file": "mt_od_aux_JT01_2015.csv",
+      "jobs": 10946,
+      "mapped_block_pairs": 10845,
+      "mapped_job_pct": 99.799013,
+      "mapped_jobs": 10924,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "eb1a8d7caa8fef1314082947571f214a837c94e3721ed05e6749a4f05a062397",
+      "unresolved_jobs": 22,
+      "work_state": "30"
+    },
+    {
+      "block_pairs": 358188,
+      "createdates": [
+        20190826
+      ],
+      "file": "mt_od_main_JT01_2015.csv",
+      "jobs": 401050,
+      "mapped_block_pairs": 357190,
+      "mapped_job_pct": 99.720982,
+      "mapped_jobs": 399931,
+      "partition": "main",
+      "uncompressed_csv_sha256": "24efc3463803d1a923e209ce9d58ea80ce15d363bdeebfa6030eaca126fa972d",
+      "unresolved_jobs": 1119,
+      "work_state": "30"
+    },
+    {
+      "block_pairs": 153122,
+      "createdates": [
+        20190826
+      ],
+      "file": "nc_od_aux_JT01_2015.csv",
+      "jobs": 158145,
+      "mapped_block_pairs": 151934,
+      "mapped_job_pct": 99.176705,
+      "mapped_jobs": 156843,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "130c0cedda6d01ff582093ca730b7ba3c6f7338138580e478093426060fffd34",
+      "unresolved_jobs": 1302,
+      "work_state": "37"
+    },
+    {
+      "block_pairs": 3305525,
+      "createdates": [
+        20190826
+      ],
+      "file": "nc_od_main_JT01_2015.csv",
+      "jobs": 3707772,
+      "mapped_block_pairs": 3271716,
+      "mapped_job_pct": 98.876252,
+      "mapped_jobs": 3666106,
+      "partition": "main",
+      "uncompressed_csv_sha256": "38d77c7f8df5101cc4762d8786b431b18a6227a96d3d4f8811bc559700869987",
+      "unresolved_jobs": 41666,
+      "work_state": "37"
+    },
+    {
+      "block_pairs": 54096,
+      "createdates": [
+        20190826
+      ],
+      "file": "nd_od_aux_JT01_2015.csv",
+      "jobs": 56309,
+      "mapped_block_pairs": 54038,
+      "mapped_job_pct": 99.896997,
+      "mapped_jobs": 56251,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "91d02c31b5aa02fbfd98f641503aedeeb17c9f48041b65620a14b56fb13aaf90",
+      "unresolved_jobs": 58,
+      "work_state": "38"
+    },
+    {
+      "block_pairs": 303820,
+      "createdates": [
+        20190826
+      ],
+      "file": "nd_od_main_JT01_2015.csv",
+      "jobs": 347536,
+      "mapped_block_pairs": 303777,
+      "mapped_job_pct": 99.987052,
+      "mapped_jobs": 347491,
+      "partition": "main",
+      "uncompressed_csv_sha256": "f0b41bbf0fbb9098137dc4d3f2796b66d15044183aad1ccc9c8f8b58dd6044b4",
+      "unresolved_jobs": 45,
+      "work_state": "38"
+    },
+    {
+      "block_pairs": 58654,
+      "createdates": [
+        20190826
+      ],
+      "file": "ne_od_aux_JT01_2015.csv",
+      "jobs": 61049,
+      "mapped_block_pairs": 58617,
+      "mapped_job_pct": 99.939393,
+      "mapped_jobs": 61012,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "4bb067aa03a75d1bd5267a2d9e9e29ad7b4e97f8eb9ec397fb6af0842ed847bb",
+      "unresolved_jobs": 37,
+      "work_state": "31"
+    },
+    {
+      "block_pairs": 737387,
+      "createdates": [
+        20190826
+      ],
+      "file": "ne_od_main_JT01_2015.csv",
+      "jobs": 815674,
+      "mapped_block_pairs": 737263,
+      "mapped_job_pct": 99.983572,
+      "mapped_jobs": 815540,
+      "partition": "main",
+      "uncompressed_csv_sha256": "517cd184e6a1899e100540f712d8d9d81d31441cceee88d604c580b238f8a855",
+      "unresolved_jobs": 134,
+      "work_state": "31"
+    },
+    {
+      "block_pairs": 74559,
+      "createdates": [
+        20190826
+      ],
+      "file": "nh_od_aux_JT01_2015.csv",
+      "jobs": 77961,
+      "mapped_block_pairs": 74068,
+      "mapped_job_pct": 99.349675,
+      "mapped_jobs": 77454,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "11740af8b27f6d57496e6e0a388200ffb80e95c34b243be5ce519bd894437d28",
+      "unresolved_jobs": 507,
+      "work_state": "33"
+    },
+    {
+      "block_pairs": 441791,
+      "createdates": [
+        20190826
+      ],
+      "file": "nh_od_main_JT01_2015.csv",
+      "jobs": 501748,
+      "mapped_block_pairs": 437210,
+      "mapped_job_pct": 98.935123,
+      "mapped_jobs": 496405,
+      "partition": "main",
+      "uncompressed_csv_sha256": "e833ac9c288e8d9b8cc2b334fcc1a9ea8ef08d527a41aca4605ae86c843f2fb5",
+      "unresolved_jobs": 5343,
+      "work_state": "33"
+    },
+    {
+      "block_pairs": 349075,
+      "createdates": [
+        20190826
+      ],
+      "file": "nj_od_aux_JT01_2015.csv",
+      "jobs": 354293,
+      "mapped_block_pairs": 347672,
+      "mapped_job_pct": 99.599484,
+      "mapped_jobs": 352874,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "6ae78d330d530ec51be0aa2c5034a09e29c8578a50680650b3d8079e01bf90db",
+      "unresolved_jobs": 1419,
+      "work_state": "34"
+    },
+    {
+      "block_pairs": 2986038,
+      "createdates": [
+        20190826
+      ],
+      "file": "nj_od_main_JT01_2015.csv",
+      "jobs": 3197764,
+      "mapped_block_pairs": 2954475,
+      "mapped_job_pct": 98.935694,
+      "mapped_jobs": 3163730,
+      "partition": "main",
+      "uncompressed_csv_sha256": "7c883d0d951ac952b865a473b65f769adfd5428bae20fcd1afdebb698f76c1a4",
+      "unresolved_jobs": 34034,
+      "work_state": "34"
+    },
+    {
+      "block_pairs": 36687,
+      "createdates": [
+        20190826
+      ],
+      "file": "nm_od_aux_JT01_2015.csv",
+      "jobs": 37254,
+      "mapped_block_pairs": 36616,
+      "mapped_job_pct": 99.809416,
+      "mapped_jobs": 37183,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "bd717b646843085f9656c99cba8f6f461ff55690a575b42f9e701db01bb985bc",
+      "unresolved_jobs": 71,
+      "work_state": "35"
+    },
+    {
+      "block_pairs": 628004,
+      "createdates": [
+        20190826
+      ],
+      "file": "nm_od_main_JT01_2015.csv",
+      "jobs": 715374,
+      "mapped_block_pairs": 627263,
+      "mapped_job_pct": 99.866224,
+      "mapped_jobs": 714417,
+      "partition": "main",
+      "uncompressed_csv_sha256": "7f2a5f658fa0f0972498dc0b92622c370b86dd5b532cbbef9f8e811f15e23098",
+      "unresolved_jobs": 957,
+      "work_state": "35"
+    },
+    {
+      "block_pairs": 46008,
+      "createdates": [
+        20190826
+      ],
+      "file": "nv_od_aux_JT01_2015.csv",
+      "jobs": 49983,
+      "mapped_block_pairs": 45863,
+      "mapped_job_pct": 99.623872,
+      "mapped_jobs": 49795,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "0178340b53fe5d02042573c1073aa6c5963cd0cf6b661212fc607c739f74bc6d",
+      "unresolved_jobs": 188,
+      "work_state": "32"
+    },
+    {
+      "block_pairs": 866982,
+      "createdates": [
+        20190826
+      ],
+      "file": "nv_od_main_JT01_2015.csv",
+      "jobs": 1085723,
+      "mapped_block_pairs": 864377,
+      "mapped_job_pct": 99.645398,
+      "mapped_jobs": 1081873,
+      "partition": "main",
+      "uncompressed_csv_sha256": "4cf6e3f320e5078bf136f8f7f32b631c00d6c9c5f1718f87370fd6f12535fad5",
+      "unresolved_jobs": 3850,
+      "work_state": "32"
+    },
+    {
+      "block_pairs": 637769,
+      "createdates": [
+        20190826
+      ],
+      "file": "ny_od_aux_JT01_2015.csv",
+      "jobs": 655982,
+      "mapped_block_pairs": 633991,
+      "mapped_job_pct": 99.406539,
+      "mapped_jobs": 652089,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "869fb8a5b59df9524c4d40234abe3e37a7cc0e8a4c6a61a7636b45687a8ff23e",
+      "unresolved_jobs": 3893,
+      "work_state": "36"
+    },
+    {
+      "block_pairs": 6854282,
+      "createdates": [
+        20190826
+      ],
+      "file": "ny_od_main_JT01_2015.csv",
+      "jobs": 7594605,
+      "mapped_block_pairs": 6842914,
+      "mapped_job_pct": 99.835857,
+      "mapped_jobs": 7582139,
+      "partition": "main",
+      "uncompressed_csv_sha256": "6ab1ec22d3788ff4b79cc69c617e1886a62d831c2e7860fc4d372364f4bf5ae1",
+      "unresolved_jobs": 12466,
+      "work_state": "36"
+    },
+    {
+      "block_pairs": 180733,
+      "createdates": [
+        20190826
+      ],
+      "file": "oh_od_aux_JT01_2015.csv",
+      "jobs": 187816,
+      "mapped_block_pairs": 180308,
+      "mapped_job_pct": 99.764663,
+      "mapped_jobs": 187374,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "b19669a5ac90f9ace376c36000b22d78d8e74ba2cd62796a10054cde01bcec4e",
+      "unresolved_jobs": 442,
+      "work_state": "39"
+    },
+    {
+      "block_pairs": 4269651,
+      "createdates": [
+        20190826
+      ],
+      "file": "oh_od_main_JT01_2015.csv",
+      "jobs": 4655452,
+      "mapped_block_pairs": 4258525,
+      "mapped_job_pct": 99.721273,
+      "mapped_jobs": 4642476,
+      "partition": "main",
+      "uncompressed_csv_sha256": "d3939919fd6abad9707bf16c9b565feeec6cf2476f2e5adacaac046a3ab0ff8f",
+      "unresolved_jobs": 12976,
+      "work_state": "39"
+    },
+    {
+      "block_pairs": 46701,
+      "createdates": [
+        20190826
+      ],
+      "file": "ok_od_aux_JT01_2015.csv",
+      "jobs": 47724,
+      "mapped_block_pairs": 46608,
+      "mapped_job_pct": 99.805129,
+      "mapped_jobs": 47631,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "5401f14913cacd82639455e9a3a3e77f089a621bd04876c14de0f41eb179d09c",
+      "unresolved_jobs": 93,
+      "work_state": "40"
+    },
+    {
+      "block_pairs": 1307414,
+      "createdates": [
+        20190826
+      ],
+      "file": "ok_od_main_JT01_2015.csv",
+      "jobs": 1445480,
+      "mapped_block_pairs": 1306407,
+      "mapped_job_pct": 99.925284,
+      "mapped_jobs": 1444400,
+      "partition": "main",
+      "uncompressed_csv_sha256": "d4531916304f7b172c651d715f46e5482f1b5f79b599409d226dc2e24f9eddbd",
+      "unresolved_jobs": 1080,
+      "work_state": "40"
+    },
+    {
+      "block_pairs": 106400,
+      "createdates": [
+        20190826
+      ],
+      "file": "or_od_aux_JT01_2015.csv",
+      "jobs": 109246,
+      "mapped_block_pairs": 106162,
+      "mapped_job_pct": 99.779397,
+      "mapped_jobs": 109005,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "677a6fe3552ca3a7f5e0984086d42acb9f43342dfa6a2acd9e96a53764822da8",
+      "unresolved_jobs": 241,
+      "work_state": "41"
+    },
+    {
+      "block_pairs": 1410831,
+      "createdates": [
+        20190826
+      ],
+      "file": "or_od_main_JT01_2015.csv",
+      "jobs": 1538282,
+      "mapped_block_pairs": 1407658,
+      "mapped_job_pct": 99.779104,
+      "mapped_jobs": 1534884,
+      "partition": "main",
+      "uncompressed_csv_sha256": "6e5a8073555a4b2d85b7e7490a764e26e50673d90adda41315a136e13d109004",
+      "unresolved_jobs": 3398,
+      "work_state": "41"
+    },
+    {
+      "block_pairs": 288479,
+      "createdates": [
+        20190826
+      ],
+      "file": "pa_od_aux_JT01_2015.csv",
+      "jobs": 293230,
+      "mapped_block_pairs": 287133,
+      "mapped_job_pct": 99.532449,
+      "mapped_jobs": 291859,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "742d6a428e7737d0f8d06aba1bae2f412ca01acd49e0a57a99c35d18be86c35b",
+      "unresolved_jobs": 1371,
+      "work_state": "42"
+    },
+    {
+      "block_pairs": 4637857,
+      "createdates": [
+        20190826
+      ],
+      "file": "pa_od_main_JT01_2015.csv",
+      "jobs": 4978121,
+      "mapped_block_pairs": 4626784,
+      "mapped_job_pct": 99.759387,
+      "mapped_jobs": 4966143,
+      "partition": "main",
+      "uncompressed_csv_sha256": "485b763ed57cdc61256e436ba756c0599ae254c99c8c45ffee25b2e2c8d248f8",
+      "unresolved_jobs": 11978,
+      "work_state": "42"
+    },
+    {
+      "block_pairs": 59376,
+      "createdates": [
+        20190826
+      ],
+      "file": "ri_od_aux_JT01_2015.csv",
+      "jobs": 60547,
+      "mapped_block_pairs": 59054,
+      "mapped_job_pct": 99.453317,
+      "mapped_jobs": 60216,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "3d008033d5b0ac0d817b9d2ddaa2e7172dd1665636607be19d7328e006cbf0bb",
+      "unresolved_jobs": 331,
+      "work_state": "44"
+    },
+    {
+      "block_pairs": 334268,
+      "createdates": [
+        20190826
+      ],
+      "file": "ri_od_main_JT01_2015.csv",
+      "jobs": 363659,
+      "mapped_block_pairs": 329803,
+      "mapped_job_pct": 98.656709,
+      "mapped_jobs": 358774,
+      "partition": "main",
+      "uncompressed_csv_sha256": "350af25993697f71a2ecbfead6f1f015a608b9abc6fe3d33cbc442b60d977c3d",
+      "unresolved_jobs": 4885,
+      "work_state": "44"
+    },
+    {
+      "block_pairs": 90006,
+      "createdates": [
+        20190826
+      ],
+      "file": "sc_od_aux_JT01_2015.csv",
+      "jobs": 92724,
+      "mapped_block_pairs": 89343,
+      "mapped_job_pct": 99.273112,
+      "mapped_jobs": 92050,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "ad2e3228e14a9795348fde6216f50154fe2ed7c4152b5f87824264ebc50fb628",
+      "unresolved_jobs": 674,
+      "work_state": "45"
+    },
+    {
+      "block_pairs": 1525699,
+      "createdates": [
+        20190826
+      ],
+      "file": "sc_od_main_JT01_2015.csv",
+      "jobs": 1722783,
+      "mapped_block_pairs": 1514606,
+      "mapped_job_pct": 99.297126,
+      "mapped_jobs": 1710674,
+      "partition": "main",
+      "uncompressed_csv_sha256": "50f6b1a909e40aaecd656f73bc402a47fc6b03af369fc6a95a6e949b9dd0639b",
+      "unresolved_jobs": 12109,
+      "work_state": "45"
+    },
+    {
+      "block_pairs": 22558,
+      "createdates": [
+        20190826
+      ],
+      "file": "sd_od_aux_JT01_2015.csv",
+      "jobs": 23164,
+      "mapped_block_pairs": 22545,
+      "mapped_job_pct": 99.943878,
+      "mapped_jobs": 23151,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "cbb0abb5e88aeb57284b383b292af000ef122f50db31884d931d441b4471e190",
+      "unresolved_jobs": 13,
+      "work_state": "46"
+    },
+    {
+      "block_pairs": 300073,
+      "createdates": [
+        20190826
+      ],
+      "file": "sd_od_main_JT01_2015.csv",
+      "jobs": 354929,
+      "mapped_block_pairs": 299959,
+      "mapped_job_pct": 99.959429,
+      "mapped_jobs": 354785,
+      "partition": "main",
+      "uncompressed_csv_sha256": "38a6b717b5413fb8ece9094d2da28852e6bfe92f7b8ea59f81d7f2d4ca580323",
+      "unresolved_jobs": 144,
+      "work_state": "46"
+    },
+    {
+      "block_pairs": 169078,
+      "createdates": [
+        20190826
+      ],
+      "file": "tn_od_aux_JT01_2015.csv",
+      "jobs": 177675,
+      "mapped_block_pairs": 168730,
+      "mapped_job_pct": 99.801323,
+      "mapped_jobs": 177322,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "d0e53a52d76e87133bfb30b1fa5fdd8a510264406eaeb0e6487714a7992f078a",
+      "unresolved_jobs": 353,
+      "work_state": "47"
+    },
+    {
+      "block_pairs": 2132524,
+      "createdates": [
+        20190826
+      ],
+      "file": "tn_od_main_JT01_2015.csv",
+      "jobs": 2473555,
+      "mapped_block_pairs": 2130932,
+      "mapped_job_pct": 99.92719,
+      "mapped_jobs": 2471754,
+      "partition": "main",
+      "uncompressed_csv_sha256": "6111e56a382c5b90c77610e1b4a1247f8992478f8815db73ededa04e43fb9de2",
+      "unresolved_jobs": 1801,
+      "work_state": "47"
+    },
+    {
+      "block_pairs": 154537,
+      "createdates": [
+        20190826
+      ],
+      "file": "tx_od_aux_JT01_2015.csv",
+      "jobs": 156120,
+      "mapped_block_pairs": 154163,
+      "mapped_job_pct": 99.760441,
+      "mapped_jobs": 155746,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "3c00f2fd93f8f2dbdb7f57f9c8b79b13e7624c629eec4e53f417260f9bf1163d",
+      "unresolved_jobs": 374,
+      "work_state": "48"
+    },
+    {
+      "block_pairs": 9557243,
+      "createdates": [
+        20190826
+      ],
+      "file": "tx_od_main_JT01_2015.csv",
+      "jobs": 10651398,
+      "mapped_block_pairs": 9526812,
+      "mapped_job_pct": 99.67102,
+      "mapped_jobs": 10616357,
+      "partition": "main",
+      "uncompressed_csv_sha256": "19ff20424e4e26aaec73959a637d780594b10f0c965c0befa79d3e881794cd02",
+      "unresolved_jobs": 35041,
+      "work_state": "48"
+    },
+    {
+      "block_pairs": 27675,
+      "createdates": [
+        20190826
+      ],
+      "file": "ut_od_aux_JT01_2015.csv",
+      "jobs": 27838,
+      "mapped_block_pairs": 27546,
+      "mapped_job_pct": 99.536605,
+      "mapped_jobs": 27709,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "745fd0ffc5f5741048dc32734d42c410d96d9fa7fe82bd863a2e852e228ffbe9",
+      "unresolved_jobs": 129,
+      "work_state": "49"
+    },
+    {
+      "block_pairs": 1080916,
+      "createdates": [
+        20190826
+      ],
+      "file": "ut_od_main_JT01_2015.csv",
+      "jobs": 1183909,
+      "mapped_block_pairs": 1077763,
+      "mapped_job_pct": 99.709268,
+      "mapped_jobs": 1180467,
+      "partition": "main",
+      "uncompressed_csv_sha256": "7ab843c0a349202a1460594585820042b622a163476d98b5da5c4e77713299f0",
+      "unresolved_jobs": 3442,
+      "work_state": "49"
+    },
+    {
+      "block_pairs": 272744,
+      "createdates": [
+        20190826
+      ],
+      "file": "va_od_aux_JT01_2015.csv",
+      "jobs": 280793,
+      "mapped_block_pairs": 271376,
+      "mapped_job_pct": 99.5007,
+      "mapped_jobs": 279391,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "1db04192d8476164f4055ec0b4d3d307b559e1c1061cd7805aee300db31d6183",
+      "unresolved_jobs": 1402,
+      "work_state": "51"
+    },
+    {
+      "block_pairs": 2646628,
+      "createdates": [
+        20190826
+      ],
+      "file": "va_od_main_JT01_2015.csv",
+      "jobs": 3072616,
+      "mapped_block_pairs": 2615967,
+      "mapped_job_pct": 98.832461,
+      "mapped_jobs": 3036742,
+      "partition": "main",
+      "uncompressed_csv_sha256": "a3de82c1b717546e3cd8d39b337217fb9b74208203a266a3eb7f991d541f66c1",
+      "unresolved_jobs": 35874,
+      "work_state": "51"
+    },
+    {
+      "block_pairs": 26798,
+      "createdates": [
+        20190826
+      ],
+      "file": "vt_od_aux_JT01_2015.csv",
+      "jobs": 27577,
+      "mapped_block_pairs": 26756,
+      "mapped_job_pct": 99.847699,
+      "mapped_jobs": 27535,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "6a0a6387c67df5fea4985093b06f87d66f3c2cc808ec2cbe0619a21137abfd70",
+      "unresolved_jobs": 42,
+      "work_state": "50"
+    },
+    {
+      "block_pairs": 205092,
+      "createdates": [
+        20190826
+      ],
+      "file": "vt_od_main_JT01_2015.csv",
+      "jobs": 246779,
+      "mapped_block_pairs": 204690,
+      "mapped_job_pct": 99.79739,
+      "mapped_jobs": 246279,
+      "partition": "main",
+      "uncompressed_csv_sha256": "4e714d6b24714c1f1a8dbf75d6a34fd3709149647946cf78ef6679cb9d4529d1",
+      "unresolved_jobs": 500,
+      "work_state": "50"
+    },
+    {
+      "block_pairs": 79506,
+      "createdates": [
+        20190826
+      ],
+      "file": "wa_od_aux_JT01_2015.csv",
+      "jobs": 81541,
+      "mapped_block_pairs": 79221,
+      "mapped_job_pct": 99.627181,
+      "mapped_jobs": 81237,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "990162419fd19c3405a8ed0209fadad95e9a4e628edf9552d3b8f78bb036174d",
+      "unresolved_jobs": 304,
+      "work_state": "53"
+    },
+    {
+      "block_pairs": 2420414,
+      "createdates": [
+        20190826
+      ],
+      "file": "wa_od_main_JT01_2015.csv",
+      "jobs": 2742426,
+      "mapped_block_pairs": 2410998,
+      "mapped_job_pct": 99.601083,
+      "mapped_jobs": 2731486,
+      "partition": "main",
+      "uncompressed_csv_sha256": "113983efa9a5e8568479429ade26fe5065e0dc6fc4d11adb633f6f382521fe2c",
+      "unresolved_jobs": 10940,
+      "work_state": "53"
+    },
+    {
+      "block_pairs": 82829,
+      "createdates": [
+        20190826
+      ],
+      "file": "wi_od_aux_JT01_2015.csv",
+      "jobs": 84515,
+      "mapped_block_pairs": 82597,
+      "mapped_job_pct": 99.724309,
+      "mapped_jobs": 84282,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "635e0c6299bbcd07421f32a6e6f6447da18625da598a1392f5672fa831fb384f",
+      "unresolved_jobs": 233,
+      "work_state": "55"
+    },
+    {
+      "block_pairs": 2268099,
+      "createdates": [
+        20190826
+      ],
+      "file": "wi_od_main_JT01_2015.csv",
+      "jobs": 2484249,
+      "mapped_block_pairs": 2262049,
+      "mapped_job_pct": 99.708926,
+      "mapped_jobs": 2477018,
+      "partition": "main",
+      "uncompressed_csv_sha256": "681decec3cd9de5a850f578d8bb8790d07f4694cc8ebc74d77810545a890bdff",
+      "unresolved_jobs": 7231,
+      "work_state": "55"
+    },
+    {
+      "block_pairs": 82000,
+      "createdates": [
+        20190826
+      ],
+      "file": "wv_od_aux_JT01_2015.csv",
+      "jobs": 86063,
+      "mapped_block_pairs": 81926,
+      "mapped_job_pct": 99.914016,
+      "mapped_jobs": 85989,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "d0b6a13d370894f6ef6da41b51409dd7679f21f0bc2f585a0249de3bac2e430f",
+      "unresolved_jobs": 74,
+      "work_state": "54"
+    },
+    {
+      "block_pairs": 516932,
+      "createdates": [
+        20190826
+      ],
+      "file": "wv_od_main_JT01_2015.csv",
+      "jobs": 578427,
+      "mapped_block_pairs": 516932,
+      "mapped_job_pct": 100.0,
+      "mapped_jobs": 578427,
+      "partition": "main",
+      "uncompressed_csv_sha256": "c639529c559e622db3fd0cf614f7b45036abcfb4b7f26d2b2b4e80d81d452d77",
+      "unresolved_jobs": 0,
+      "work_state": "54"
+    },
+    {
+      "block_pairs": 23927,
+      "createdates": [
+        20190826
+      ],
+      "file": "wy_od_aux_JT01_2015.csv",
+      "jobs": 24237,
+      "mapped_block_pairs": 23869,
+      "mapped_job_pct": 99.756571,
+      "mapped_jobs": 24178,
+      "partition": "aux",
+      "uncompressed_csv_sha256": "28205cdd59936dea910b2433dfe70a2b08083fb1dfd7ae91b8c0fde4a0475081",
+      "unresolved_jobs": 59,
+      "work_state": "56"
+    },
+    {
+      "block_pairs": 202244,
+      "createdates": [
+        20190826
+      ],
+      "file": "wy_od_main_JT01_2015.csv",
+      "jobs": 237099,
+      "mapped_block_pairs": 202203,
+      "mapped_job_pct": 99.981442,
+      "mapped_jobs": 237055,
+      "partition": "main",
+      "uncompressed_csv_sha256": "02d7d422c1db3f1d7bb51817b67aaf94674533012bf63b1b2b74898b1f7e361a",
+      "unresolved_jobs": 44,
+      "work_state": "56"
+    }
+  ]
+}

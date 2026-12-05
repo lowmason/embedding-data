@@ -290,6 +290,13 @@ Differences from the design:
 - Deviation (Tasks 1–4): The initial coverage hook was interrupted. Code commits used the standard file hooks and scripted verification. Source: plan, Tasks 1–4.
 - Deviation (Task 4): The complete offline suite used the locked xdist overlay and a fresh bytecode cache for the relocated checkout. Source: plan, Task 4.
 
+## 32-geography-flow — 2026-12-01
+Plan: specs/plans/completed/32-geography-flow.md · Spec: specs/geography-flow.md (live)
+
+Differences from the design:
+- Deviation (Task 2): Read the ordered schema from the literal-path Parquet scan with `glob=False` to avoid glob expansion in the locked Polars version. Source: plan, Task 2.
+- Deviation (Task 6): D4 switched verification to the documented parallel runner with the same selection. The final run passed 11,100 pytest tests and both Behave scenarios. Source: plan, Task 6.
+
 ## 33-worker-profiles-cps-cross-sections — 2026-12-04
 Plan: specs/plans/completed/33-worker-profiles-cps-cross-sections.md · Spec: specs/completed/worker-profiles-cps-cross-sections.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 12
 
