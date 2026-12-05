@@ -1773,3 +1773,58 @@ of any mismatch go to `mismatch-values.json`, which stays under `data/`. Run one
 time, and run the Stage 9 `pgrep` check first. Each real-data run needs the owner's go-ahead. The
 [acceptance finding](specs/findings/stage-26-acs-targets-sampled-reconciliation.md) records the
 selected run, its counts and its limits.
+
+### Stage 12 worker profiles and CPS cross-sections
+
+Both commands read pinned local inputs and publish aggregate evidence. Supply the intended
+data root explicitly. Use a separate new run ID for each bundle and save its returned
+`outputs_sha256` independently. The ACS output is under `derived/acs/worker-profiles/`.
+The CPS output is under `derived/cps/cross-sections/`. The host checks and owner approval
+for production writes apply to these runs.
+
+```sh
+uv run --offline --locked python scripts/stage12_guard.py pilot acs PILOT_RUN --data-dir ROOT --selection ACS_SELECTION.json --control-dir CONTROL/acs-pilot
+uv run --offline --locked python scripts/stage12_guard.py build acs ACS_RUN --data-dir ROOT --selection ACS_SELECTION.json --control-dir CONTROL/acs-build
+uv run --offline --locked python scripts/stage12_guard.py verify acs ACS_RUN --data-dir ROOT --selection ACS_SELECTION.json --outputs-sha256 ACS_PIN --control-dir CONTROL/acs-verify
+uv run --offline --locked python scripts/stage12_guard.py reconcile acs ACS_RUN --data-dir ROOT --selection ACS_SELECTION.json --outputs-sha256 ACS_PIN --control-dir CONTROL/acs-audit
+uv run --offline --locked python -m embedding_data.worker_profiles cps build CPS_RUN --data-dir ROOT --selection CPS_SELECTION.json
+uv run --offline --locked python -m embedding_data.worker_profiles cps verify CPS_RUN --data-dir ROOT --selection CPS_SELECTION.json --outputs-sha256 CPS_PIN
+```
+
+Before each production operation, show the owner both host process listings and obtain
+approval for that specific write and confirmation that the Stage 9 freeze window is closed.
+Use one production job at a time. Each control directory must be new, under an existing
+parent outside raw deliveries, selected inputs and both output roots. A local sibling such
+as `data/derived/stage12-controls/` is suitable. Controls inside the execution checkout must
+be Git-ignored so that they preserve its clean status. Use physical paths. The child uses
+the control volume for its actual Polars, SQLite and replay temporaries.
+
+The ACS pilot checks up to 50,000 evenly spaced original positions per year and the
+complete wage groups with the largest eligible and distinct-value counts. Its private
+aggregates go through normal final serialization, validation and reporting. The independent
+source calculation compares the same domains. Inspect `response.json` for the two comparisons,
+cardinalities, spill and buffer measurements, and `result.json` for sampled phase peaks,
+disk lows, resource projections and admission. Each phase records full-source and complete-group
+scratch, slice-dependent workspace and native temporary bytes. The guard expands sample work
+using the source and output cardinalities and checks the simultaneous allocations on each
+device for build, replay and independent reconciliation. A build looks for the successful matching
+pilot in its sibling `acs-pilot` directory. Supply `--pilot-control` for a differently named
+pilot. A repeated pilot and each retry require fresh control paths and owner approval.
+
+The ACS guard checks the clean commit, selection bytes and software identity. It requires
+350 GiB free on the build volume at launch, watches both volumes throughout each operation,
+and enforces the 24 GiB child physical-footprint limit, 50/20 GiB soft/hard disk floors,
+48-hour deadline and two-hour soft-stop grace. The child prepares an owned staging directory.
+The child authenticates each staged member against the detached inventory and records its
+filesystem identity before and after reading. The supervisor rechecks those identities and
+available space after a successful monitored exit, then publishes by exclusive rename. Inspect the guard result after a stop. Any remaining `.part`
+or private scratch needs the owner's separate cleanup approval.
+
+Each selection is a JSON object. Each entry uses the form
+`"codes": {"id": "RUN_ID", "sha256": "DETACHED_SHA256"}`. ACS requires `codes`, `ipums`
+and `mapping`. CPS requires `codes`, `ipums`, `geography`, `acs_staffing`, `cps_units`
+and `earnings`. The earnings ID names the registered snapshot under
+`raw/references/stage12-cps-earnings/` and its SHA-256 authenticates `receipt.json`.
+All other input pins authenticate the named run's `outputs.json`. The receipt records the
+registered public pages, their original-byte hashes, and the source locators for the selected
+earnings rules. Use the approved upstream identities in the Stage 12 plan.

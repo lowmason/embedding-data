@@ -144,7 +144,7 @@
       built on real data.
       → planned 2026-11-18: specs/naics-evaluation-data-roadmap.md
       → done 2026-11-24 (plan 23): `specs/findings/naics-evaluation-data-stage-11-findings.md`; the code mapping, linked pairs, weights, standard errors and job-change flows are built on real data
-- [ ] Worker profiles and CPS cross-sections (old Stage 12): worker profiles,
+- [x] Worker profiles and CPS cross-sections (old Stage 12): worker profiles,
       the CPS staffing check and CPS state-migration targets (spec R4.4,
       R4.10–R4.12 and the worker-profile, staffing and migration rows of R7.2).
       Parked on 2026-11-16, because the owner chose the ITA NAICS targets as the
@@ -160,6 +160,8 @@
       Stage 12 of the revised roadmap resumes the worker-profile, CPS staffing
       and state-migration work with the existing ACS and CPS helpers. The
       deliverables remain open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
+      → planned 2026-12-01: specs/plans/completed/33-worker-profiles-cps-cross-sections.md
+      → done 2026-12-04 (plan 33). Both pinned bundles passed replay and independent reconciliation. [Finding and handoff](findings/stage-12-worker-profiles-cps-cross-sections.md#stage-13-handoff)
 - [ ] Full build, size gate and comparators (old Stage 13): the V9 headline
       minimum count for all families, the complete eight-family V12 offline
       contract test, the five-year and 2022 vintage comparators, and IPUMS

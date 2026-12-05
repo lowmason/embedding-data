@@ -76,7 +76,7 @@ Each proposed evaluation family from a new publisher needs a source decision und
 record of which published fields are available under R7.5. A source used to fit a predictor
 must have its overlap assessed before it can serve as evidence for judging that predictor.
 
-- [ ] Stage 12: Worker profiles, staffing check and state migration
+- [x] Stage 12: Worker profiles, staffing check and state migration
       Objective: Fill the remaining worker-profile and CPS cross-sectional gaps in R7.2.
       Outcomes: O31
       Consumes: The selected ACS and CPS helpers. [Plan 24 handoff](plans/completed/24-acs-targets-first-build.md#handoff-to-later-stages) · [Plan 23 handoff](plans/completed/23-cps-job-change-flows.md#handoff-to-later-stages)
@@ -84,6 +84,9 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Exit: Verified real-data profiles and flows follow the R4 earnings, weights, geography and uncertainty rules. Report their universes and support.
       Leaves out: Remaining family eligibility decisions and cross-family verification go to Stage 13.
       ROUTING: brainstorming
+
+> Stage 12: COMPLETE (2026-12-04) — implemented by plan 33 (specs/plans/completed/33-worker-profiles-cps-cross-sections.md). Its Handoff section names what Stage 13 consumes.
+> Next: resume the roadmap.
 
 - [ ] Stage 13: Verify the remaining core evaluation families
       Objective: Close the remaining verification obligations of the original eight-family specification.
