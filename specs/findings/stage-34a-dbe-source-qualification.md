@@ -12,6 +12,13 @@ the owner considers routing the questions below.
 [Approved design](../stage-34a-dbe-source-qualification.md#documentation-gate) ·
 [Plan 37, Task 1](../plans/37-stage-34a-dbe-source-qualification.md#task-1-screen-the-documented-export-and-obtain-the-owners-disposition-or-clearance-to-plan-its-intake)
 
+**Owner working assumption, 2026-12-05.** Proceed on the assumption
+that one AZ UTRACS DBE export contains firm-entered business descriptions
+and the corresponding certifier-assigned NAICS entries linked to the
+same firm. Use that assumption to focus the publisher questions. The
+export's field provenance, native code edition and use permissions
+still require evidence under the documentation gate.
+
 ## Export and field evidence
 
 The candidate is the Excel export of DBE search results from ADOT's Arizona
