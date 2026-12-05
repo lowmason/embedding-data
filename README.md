@@ -1846,3 +1846,20 @@ and `earnings`. The earnings ID names the registered snapshot under
 All other input pins authenticate the named run's `outputs.json`. The receipt records the
 registered public pages, their original-byte hashes, and the source locators for the selected
 earnings rules. Use the approved upstream identities in the Stage 12 plan.
+
+### Stage 13 core verification
+
+The offline interface accepts an eight-run Stage 13 selector and checks the selected historical publications. Use a new directory for each control command. Adopt V9 decisions against the detached calibration digest before freezing the comparator selection.
+
+```sh
+python -m embedding_data.stage13 calibrate --data-dir ROOT --selection SELECTOR --control-dir NEW_CAL
+python -m embedding_data.stage13 select --data-dir ROOT --selection SELECTOR --control-dir NEW_SELECTION --calibration CAL --calibration-sha256 CAL_PIN --decisions DECISIONS --decisions-sha256 DECISIONS_PIN
+python -m embedding_data.stage13 build RUN --data-dir ROOT --selection SELECTOR --control-dir CONTROLS --controls-sha256 CONTROLS_PIN
+python -m embedding_data.stage13 verify RUN --data-dir ROOT --outputs-sha256 OUTPUTS_PIN
+```
+
+Place the calibration, adopted decisions, frozen selection, applicability receipt and exact-checkout V12 receipt together. The detached digest covers the exact bytes of `controls.json`, a JSON object keyed by sorted filenames. Each entry contains `sha256` and byte `size`.
+
+Stage 13 uses IPUMS USA version 16.0 for ACS and IPUMS CPS version 13.0 for monthly CPS and ASEC. The Census Bureau provides the underlying ACS data. The Census Bureau and Bureau of Labor Statistics provide the underlying CPS data. The release records the citation text from each authenticated delivery and identifies the contributing samples for each use. [IPUMS USA 16.0](https://doi.org/10.18128/D010.V16.0) · [IPUMS CPS 13.0](https://doi.org/10.18128/D030.V13.0)
+
+The five control filenames are `r32_applicability.json`, `selection.parquet`, `v12.json`, `v9_calibration.json` and `v9_decisions.json`. In the decisions file, record the owner's adoption in the nonempty top-level `approval_reference`, name the exact calibration in `calibration_sha256`, and retain the scope-specific `decision_id` and `evidence_sha256` for every native disposition.
