@@ -4,8 +4,10 @@ import argparse
 import csv
 import re
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
+from embedding_data import dbe_pilot_measure as measurement
 from embedding_data import dbe_pilot_review as review
 from embedding_data import dbe_pilot_source as source
 from embedding_data import target_io
@@ -35,6 +37,13 @@ def _parser() -> argparse.ArgumentParser:
     freeze.add_argument('--data-dir', type=Path, required=True)
     freeze.add_argument('--prepare-sha256', required=True)
     freeze.add_argument('--review-inputs', type=Path, required=True)
+    copies = commands.add_parser('copy-review')
+    copies.add_argument('review_id')
+    copies.add_argument('--data-dir', type=Path, required=True)
+    copies.add_argument('--review-sha256', required=True)
+    copies.add_argument('--references', type=Path, required=True)
+    copies.add_argument('--references-sha256', required=True)
+    copies.add_argument('--out', type=Path, required=True)
     return parser
 
 
@@ -58,8 +67,21 @@ def _run(args: argparse.Namespace) -> str:
         prepared = review.load_prepared(work, args.prepare_sha256)
         review.write_packet(args.out, prepared.items, queue)
         return f'items={len(queue)}'
-    pin = review.freeze_review(work, args.prepare_sha256, args.review_inputs)
-    return f'review_sha256={pin}'
+    if args.command == 'freeze':
+        pin = review.freeze_review(work, args.prepare_sha256, args.review_inputs)
+        return f'review_sha256={pin}'
+    frozen = review.load_frozen(work, args.review_sha256)
+    prepared = review.load_prepared(work, frozen.receipt['prepare_sha256'])
+    references = measurement.select_references(
+        args.data_dir,
+        args.references,
+        args.references_sha256,
+    )
+    hits = measurement.copy_review_queue(prepared, frozen, references)
+    source.write_jsonl(
+        args.out, ({**asdict(hit), 'description': prepared.items[hit.item_id]} for hit in hits)
+    )
+    return f'hits={len(hits)}'
 
 
 def main(argv: list[str] | None = None) -> int:
