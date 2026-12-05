@@ -484,3 +484,51 @@ def test_calibration_rejects_transient_replacement(release_chain, tmp_path, monk
     with pytest.raises(ValueError, match='selected file changed'):
         bundle.calibrate(root, selector, final)
     assert not final.exists()
+
+
+@pytest.mark.parametrize('filename', ['five_year_comparison', 'five_year_replicates'])
+@pytest.mark.parametrize(
+    'bad_reason',
+    ['', 'fabricated', 'nonpositive_total', 'inapplicable_total_weight_interpretation'],
+)
+def test_side_reasons_match_estimand_and_status(tmp_path, monkeypatch, filename, bad_reason):
+    import polars as pl
+    from test_stage13_acs_panels import test_profile_domain_and_signed_pair
+
+    from embedding_data import stage13_bundle as bundle
+
+    test_profile_domain_and_signed_pair(tmp_path, True, monkeypatch)
+    comparison = pl.read_parquet(tmp_path / 'five_year_comparison.parquet')
+    ledger = comparison.select(*bundle.selection.LEDGER)
+    path = tmp_path / (filename + '.parquet')
+    table = pl.read_parquet(path)
+    records = table.to_dicts()
+    item = next(row for row in records if (row['recent']['estimate'] is None) == bool(bad_reason))
+    item['recent']['reason'] = bad_reason
+    item['paired_reason'] = bundle.paired_reason(item)
+    if (
+        filename == 'five_year_comparison'
+        and item['paired_reason'] is None
+        and item['undefined_paired_replicates']
+    ):
+        item['paired_reason'] = 'undefined_replicate'
+    pl.DataFrame(records, schema=table.schema).write_parquet(path)
+    with pytest.raises(ValueError, match='reason'):
+        bundle.validate_tables(tmp_path, ledger)
+
+
+@pytest.mark.parametrize(
+    ('family', 'measure', 'reason'),
+    [
+        ('worker_profile', 'share', 'zero_denominator'),
+        ('worker_profile', 'quantile_25', 'nonpositive_total'),
+        ('worker_profile', 'quantile_50', 'nonpositive_total'),
+        ('worker_profile', 'quantile_75', 'nonpositive_total'),
+        ('area_mix', 'annual_average_total', 'inapplicable_total_weight_interpretation'),
+        ('area_mix', 'forward_share', 'zero_denominator'),
+    ],
+)
+def test_producer_reason_by_estimand(family, measure, reason):
+    from embedding_data import stage13_bundle as bundle
+
+    assert bundle.undefined_reason(family, measure) == reason

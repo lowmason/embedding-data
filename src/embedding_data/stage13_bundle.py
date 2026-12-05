@@ -27,6 +27,7 @@ from embedding_data.acs_mapping_contract import SourceInput
 from embedding_data.acs_mapping_io import publish_directory, safe_path
 from embedding_data.stage13_citations import USES, compile_citations
 from embedding_data.worker_profile_bundle import _same_json
+from embedding_data.worker_profile_estimation import QUARTILES
 
 ROOT = 'derived/stage13/core-verification'
 CONTROLS = {
@@ -399,6 +400,19 @@ def panel_files(data_dir, runs, ledger, metadata, scratch):
     return files
 
 
+def undefined_reason(family, measure):
+    if family == 'worker_profile' and measure in QUARTILES:
+        return 'nonpositive_total'
+    if measure == 'annual_average_total':
+        return 'inapplicable_total_weight_interpretation'
+    return 'zero_denominator'
+
+
+def validate_side_reason(side, reason):
+    expected = reason if side['estimate'] is None else None
+    require(side['reason'] == expected, 'panel estimate reason')
+
+
 def validate_tables(directory, ledger):
     comparisons = pl.scan_parquet(directory / 'five_year_comparison.parquet')
     draws = pl.scan_parquet(directory / 'five_year_replicates.parquet')
@@ -415,7 +429,10 @@ def validate_tables(directory, ledger):
             all(row[k] == v for k, v in selected.items()) and row['sample_id'] == 'us2024c',
             'comparison selection key or evidence',
         )
+        reason = undefined_reason(row['family'], row['measure'])
         series = {s: [row[s]['estimate']] for s in ('full', 'recent')}
+        for side in series:
+            validate_side_reason(row[side], reason)
         for i in panels.IDS:
             draw = next(draw_rows, None)
             require(
@@ -426,7 +443,7 @@ def validate_tables(directory, ledger):
                 'replicate key or ID',
             )
             for s in series:
-                require((draw[s]['estimate'] is None) == bool(draw[s]['reason']), 'draw reason')
+                validate_side_reason(draw[s], reason)
                 series[s].append(draw[s]['estimate'])
             a, b = series['full'][-1], series['recent'][-1]
             difference = None if a is None or b is None else a - b
@@ -451,7 +468,6 @@ def validate_tables(directory, ledger):
                 and detail['undefined_replicates'] == missing
                 and detail['se_status'] == ('undefined' if se is None else 'defined')
                 and detail['se_reason'] == se_reason
-                and bool(detail['reason']) == (values[0] is None)
                 and detail['point_status'] == ('undefined' if values[0] is None else 'defined'),
                 'panel uncertainty or status',
             )

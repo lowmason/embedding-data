@@ -1858,6 +1858,19 @@ python -m embedding_data.stage13 build RUN --data-dir ROOT --selection SELECTOR 
 python -m embedding_data.stage13 verify RUN --data-dir ROOT --outputs-sha256 OUTPUTS_PIN
 ```
 
+The selector is a JSON object with `"schema_version": "stage13-selection-v1"` and a `runs` object. The eight required keys in `runs` are `ita_area`, `ita_establishment`, `ipums`, `mapping`, `acs_r5`, `cps_flows`, `acs_profiles` and `cps_sections`. Each value is `{"id": "RUN_ID", "sha256": "OUTPUTS_PIN"}` using its accepted run ID and detached `outputs.json` digest. The `APPROVED` mapping records all eight pairs. [Accepted parent runs](src/embedding_data/stage13_inputs.py)
+
+Write `v12.json` from the credential-stripped offline fixture run on the exact clean build checkout. The receipt requires the following fields. The bundle module defines the complete `V12_COMMAND` argument array and the eight keys in `FAMILIES`. [Fixture command and receipt validation](src/embedding_data/stage13_bundle.py)
+
+| Field | Required value |
+| --- | --- |
+| `schema` | `stage13-v12-v1` |
+| `checkout` | Object with `commit` and `tree` containing the Git IDs of `HEAD` and `HEAD^{tree}`. |
+| `command`, `passes` | The exact `V12_COMMAND` array and integer `5`. |
+| `credential_stripped`, `environment`, `elapsed_seconds` | Boolean `true`, a nonempty object recording the execution environment, and the measured positive duration in seconds. |
+| `external_attempts` | `{"network": 0, "environment_file": 0, "live_client": 0}` |
+| `family_counts` | Object with a positive integer count for each of `text_code_pairs`, `co_ownership`, `area_mix`, `staffing_pattern`, `commuting_flow`, `migration_flow`, `job_change_flow` and `worker_profile`. |
+
 Place the calibration, adopted decisions, frozen selection, applicability receipt and exact-checkout V12 receipt together. The detached digest covers the exact bytes of `controls.json`, a JSON object keyed by sorted filenames. Each entry contains `sha256` and byte `size`.
 
 Stage 13 uses IPUMS USA version 16.0 for ACS and IPUMS CPS version 13.0 for monthly CPS and ASEC. The Census Bureau provides the underlying ACS data. The Census Bureau and Bureau of Labor Statistics provide the underlying CPS data. The release records the citation text from each authenticated delivery and identifies the contributing samples for each use. [IPUMS USA 16.0](https://doi.org/10.18128/D010.V16.0) · [IPUMS CPS 13.0](https://doi.org/10.18128/D030.V13.0)
