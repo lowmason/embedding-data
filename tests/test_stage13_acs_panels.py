@@ -674,3 +674,78 @@ def test_profile_registry_streams_with_selected_origin_inner_semantics(
     pl.concat([codes, codes.tail(1)]).write_parquet(path)
     with pytest.raises(ValueError, match='duplicate ACS lookup keys'):
         next(panels._profile(lookup_people, scope, meta, (2023,), tmp_path))
+
+
+def test_absent_canonical_origin_retains_zero_coverage_and_all_draws(
+    lookup_people, tmp_path, capfd
+):
+    from acs_target_fixtures import membership_rules
+
+    from embedding_data.acs_target_contract import PRODUCTS
+
+    product = next(
+        p
+        for p in PRODUCTS
+        if p.family == 'staffing_pattern'
+        and p.view == 'canonical'
+        and p.evidence_policy == 'strict'
+    )
+    codes, areas = tmp_path / 'codes.parquet', tmp_path / 'areas.parquet'
+    pl.DataFrame(
+        {'system': ['naics', 'soc'], 'code_lookup_id': ['industry-a', 'occupation-a']}
+    ).write_parquet(codes)
+    pl.DataFrame(
+        schema={
+            k: pl.String
+            for k in (
+                'area_type',
+                'state_fips',
+                'area_code',
+                'factor_key',
+                'area_status',
+                'sample_id',
+            )
+        }
+    ).write_parquet(areas)
+    nodes = {}
+    for system, vintage, level in [
+        ('naics', 2022, 'national_industry'),
+        ('soc', 2018, 'detailed'),
+    ]:
+        nodes[system] = tmp_path / (system + '.parquet')
+        pl.DataFrame(
+            {'node_id': ['requested'], 'system': [system], 'vintage': [vintage], 'level': [level]}
+        ).write_parquet(nodes[system])
+    row = dict(
+        annual_run_id='annual',
+        product_id=product.product_id,
+        source='acs',
+        family=product.family,
+        view=product.view,
+        unit_a_type='naics_national_industry',
+        unit_a='requested',
+        unit_b_type='soc_detailed',
+        unit_b='requested',
+        universe=product.base_universe + ':strict',
+        measure='forward_share',
+    )
+    paths = panels.estimate_panels(
+        lookup_people.with_columns(YEAR=pl.lit(2024), SAMPLE=pl.lit(202403)),
+        pl.DataFrame([row], schema=LEDGER).lazy(),
+        dict(
+            sample_id='us2024c',
+            flag_rules=membership_rules(),
+            node_paths=nodes,
+            registry_paths={'acs_code_lookup': codes, 'acs_area_lookup': areas},
+        ),
+        tmp_path,
+    )
+    actual = pl.read_parquet(paths['five_year_comparison']).row(0, named=True)
+    for side in ('full', 'recent'):
+        assert actual[side]['estimate'] is None and actual[side]['reason'] == 'zero_denominator'
+        assert actual[side]['native_coverage_n'] == actual[side]['native_coverage_mass'] == 0
+        assert all(c['native_coverage_n'] == 0 for c in actual[side]['components'])
+    draws = pl.read_parquet(paths['five_year_replicates'])
+    assert draws['replicate'].to_list() == list(panels.IDS)
+    assert draws['paired_difference'].null_count() == 80
+    assert 'panicked' not in capfd.readouterr().err

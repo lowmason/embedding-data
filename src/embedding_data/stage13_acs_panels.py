@@ -722,18 +722,21 @@ def _stage9(source, rows, metadata, years, scratch):
         )
         members.sink_parquet(scratch / 'native-members.parquet', engine='streaming')
         members = pl.scan_parquet(scratch / 'native-members.parquet')
-        members, baseline = _canonical(members, product, metadata)
-        baseline = (
-            baseline.join(rows.select('unit_a').unique(), on='unit_a', how='semi')
-            .explode(projection.COVERAGE_COLUMN)
-            .unnest(projection.COVERAGE_COLUMN)
-        )
-        coverage = {
-            (r['unit_a'], r['component_year']): {
-                k: r[k] for k in ('native_coverage_n', 'native_coverage_mass')
+        # An empty native spool has zero coverage for every selected origin. Avoid the
+        # pinned optimizer's empty canonical group-by/join cardinality panic.
+        if members.select(pl.len()).collect().item():
+            members, baseline = _canonical(members, product, metadata)
+            baseline = (
+                baseline.join(rows.select('unit_a').unique(), on='unit_a', how='semi')
+                .explode(projection.COVERAGE_COLUMN)
+                .unnest(projection.COVERAGE_COLUMN)
+            )
+            coverage = {
+                (r['unit_a'], r['component_year']): {
+                    k: r[k] for k in ('native_coverage_n', 'native_coverage_mass')
+                }
+                for r in ordered_rows(baseline)
             }
-            for r in ordered_rows(baseline)
-        }
     allocated = product.view.startswith('allocated_')
     native_product = product
     origins = rows.select('unit_a').unique().collect()['unit_a'].to_list()
