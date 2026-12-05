@@ -657,15 +657,19 @@ def test_profile_registry_streams_with_selected_origin_inner_semantics(
     ).with_columns(industry_unit=pl.Series([unit, 'feature:acs_industry_category:unused']))
     expected = (
         lookup_people.join(
-            lookup.lazy(), on='industry_code_lookup_id', how='inner', validate='m:1'
+            lookup.lazy(),
+            on='industry_code_lookup_id',
+            how='inner',
+            validate='m:1',
+            maintain_order='left',
         )
         .filter(industry_unit=unit)
         .with_columns(period=pl.col('MULTYEAR').cast(pl.String))
         .collect()
     )
     actual = frame.collect(engine='streaming')
-    assert actual.schema == expected.schema and actual.equals(expected)
     assert actual['source_row'].to_list() == [0, 3]
+    assert actual.schema == expected.schema and actual.equals(expected)
     _assert_streaming_lookups(frame, 1)
     pl.concat([codes, codes.tail(1)]).write_parquet(path)
     with pytest.raises(ValueError, match='duplicate ACS lookup keys'):

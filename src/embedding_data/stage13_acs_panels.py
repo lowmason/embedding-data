@@ -193,7 +193,12 @@ def _profile(source, rows, metadata, years, scratch):
     # The selected-origin semi join also excludes every unmatched lookup (null unit).
     domain = join_registry(
         source.drop(axis + '_unit', strict=False), lookup, [axis + '_code_lookup_id']
-    ).join(origins.rename({'unit_a': axis + '_unit'}), on=axis + '_unit', how='semi')
+    ).join(
+        origins.rename({'unit_a': axis + '_unit'}),
+        on=axis + '_unit',
+        how='semi',
+        maintain_order='left',
+    )
     schema = domain.collect_schema()
     expressions = []
     for name, flag in rules['flags'].items():
