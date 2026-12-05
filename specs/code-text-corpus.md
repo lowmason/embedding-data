@@ -1,6 +1,6 @@
 # NAICS and SOC code–text corpus
 
-**Stage 33 design · Draft for owner review · 2026-12-05**
+**Stage 33 design · Approved by owner · 2026-12-05**
 
 ## Intent
 
