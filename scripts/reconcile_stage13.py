@@ -19,6 +19,117 @@ from embedding_data import stage13_acs_source as source_inputs
 from embedding_data import stage13_inputs as pins
 from embedding_data import target_io
 
+def output_schemas():
+    '''Ordered physical contracts for all three aggregate tables, including empty publications.'''
+    text = pl.String
+    number = pl.Float64
+    count = pl.UInt64
+    years = pl.List(pl.UInt16)
+    strings = pl.List(text)
+    extra = dict(
+        native_coverage_n=count,
+        native_coverage_mass=number,
+        fractional_support_mass=number,
+        denominator_fractional_support_mass=number,
+    )
+    masses = dict(
+        cell_weight_sum_exact=text,
+        denominator_weight_sum_exact=text,
+        cell_mass=number,
+        denominator_mass=number,
+    )
+    component = pl.Struct(
+        dict(
+            component_year=pl.UInt16,
+            n_unweighted=count,
+            cell_weight_sum_exact=text,
+            cell_mass=number,
+            denominator_n_unweighted=count,
+            denominator_weight_sum_exact=text,
+            denominator_mass=number,
+            **extra,
+        )
+    )
+    panel = pl.Struct(
+        dict(
+            **extra,
+            cell_component_years=years,
+            estimate=number,
+            se=number,
+            reason=text,
+            point_status=text,
+            se_status=text,
+            se_reason=text,
+            undefined_replicates=years,
+            requested_years=years,
+            component_years=years,
+            components=pl.List(component),
+            flags=strings,
+            n_unweighted=count,
+            denominator_n_unweighted=count,
+            **masses,
+        )
+    )
+    draw = pl.Struct(dict(estimate=number, reason=text, **masses))
+    ledger = dict.fromkeys(
+        (
+            'annual_run_id',
+            'annual_sha256',
+            'product_id',
+            'view',
+            'frame',
+            *independent.STAT,
+            'decision_id',
+            'disposition',
+            'cell_weight_sum_exact',
+            'denominator_weight_sum_exact',
+            'point_status',
+            'point_reason',
+            'se_status',
+            'se_reason',
+        ),
+        text,
+    )
+    ledger.update(
+        pool_divisor=pl.UInt8,
+        n_unweighted=count,
+        denominator_n_unweighted=count,
+        cell_mass=number,
+        denominator_mass=number,
+        value=number,
+        se=number,
+        flags=strings,
+        reasons=strings,
+        unit_a_candidates=strings,
+        unit_b_candidates=strings,
+    )
+    common = dict(sample_id=text, paired_difference=number)
+    return {
+        'selection.parquet': ledger,
+        'five_year_comparison.parquet': dict(
+            **ledger,
+            **common,
+            full=panel,
+            recent=panel,
+            paired_se=number,
+            undefined_paired_replicates=years,
+            paired_reason=text,
+            no_additional_component_support=pl.Boolean,
+        ),
+        'five_year_replicates.parquet': dict(
+            **dict.fromkeys(independent.KEY, text),
+            **common,
+            replicate=pl.UInt16,
+            full=draw,
+            recent=draw,
+            paired_reason=text,
+        ),
+    }
+
+
+OUTPUT_SCHEMAS = output_schemas()
+
+
 class Counts:
     def __init__(self):
         self.expected = Counter()
@@ -174,8 +285,11 @@ def authenticate(root, run_id, pin, identities):
     for name, record in inventory.items():
         path = target_io.relative_file(directory, name)
         identities[path] = pins._bytes(path, record)
-        if name.endswith('.parquet'):
-            pins._check_table(path, record, identities[path])
+        if name in OUTPUT_SCHEMAS:
+            try:
+                pins._check_table(path, record, identities[path], OUTPUT_SCHEMAS[name])
+            except ValueError as exc:
+                raise ValueError(f'{name}: {exc}') from exc
     inputs = pins._json_member(directory / 'inputs.json', inventory['inputs.json'])
     require(
         inputs['run_id'] == run_id and inputs['schema'] == 'stage13-inputs-v1', 'input identity'

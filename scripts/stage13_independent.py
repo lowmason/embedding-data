@@ -851,9 +851,10 @@ def profile_facts(source, row, categories, metadata, origins, work):
                 pl.lit('flag_source_industry_recoded')
             )
         )
-    numeric = {field, 'EMPSTATD', 'CLASSWKRD', *required}
-    if field == 'INCWAGE_CPIU_2010':
-        numeric.add('INCWAGE')
+    # Raw INCWAGE supplies integer applicability codes. The released adjustment can
+    # have fractional dollars and must keep its original precision at CDF crossings.
+    applicability_field = 'INCWAGE' if field == 'INCWAGE_CPIU_2010' else field
+    numeric = {applicability_field, 'EMPSTATD', 'CLASSWKRD', *required}
     frame = frame.with_columns(
         pl.col(k).cast(pl.Int64) for k in numeric if k in frame.collect_schema()
     )

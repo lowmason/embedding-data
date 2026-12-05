@@ -183,10 +183,8 @@ def test_empty_annual_and_stored_domains_skip_observations(tmp_path, monkeypatch
     import polars as pl
     import reconcile_stage13 as audit
 
-    schema = dict.fromkeys(audit.independent.KEY, pl.String)
-    empty = pl.DataFrame(schema=schema)
-    empty.write_parquet(tmp_path / 'five_year_comparison.parquet')
-    empty.write_parquet(tmp_path / 'five_year_replicates.parquet')
+    for name, schema in audit.OUTPUT_SCHEMAS.items():
+        pl.DataFrame(schema=schema).write_parquet(tmp_path / name)
     monkeypatch.setattr(
         audit.independent, 'aligned', lambda *args: pytest.fail('opened observations')
     )
@@ -196,7 +194,7 @@ def test_empty_annual_and_stored_domains_skip_observations(tmp_path, monkeypatch
         None,
         {},
         None,
-        empty.with_columns(pl.lit(None).alias('view')).lazy(),
+        pl.scan_parquet(tmp_path / 'selection.parquet'),
         tmp_path,
         {},
         counts,
@@ -504,3 +502,126 @@ def test_wrong_puma_role_and_empty_allocation_residual(tmp_path):
     links.filter(pl.col('county_node_id') != county).write_parquet(paths['puma_county_factors'])
     with pytest.raises(ValueError, match='metro and residual factor closure'):
         audit.workplace_links(paths)
+
+
+def test_fractional_wage_signed_quantiles_preserve_released_dollars(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    import polars as pl
+    import stage13_independent as audit
+
+    origin = 'feature:acs_occupation_category:occ'
+    feature = 'acs_incwage_cpiu_2010'
+    row = dict(
+        unit_a_type='acs_occupation_category',
+        unit_a=origin,
+        unit_b_type=feature,
+        unit_b=f'feature:{feature}:distribution',
+        universe='civilian_employed:strict',
+        view=None,
+        measure='quantile_50',
+    )
+    lookup = tmp_path / 'codes.parquet'
+    pl.DataFrame(
+        dict(code_lookup_id=['occ'], system=['soc'], mapping_status=['mapped'])
+    ).write_parquet(lookup)
+    point = [2, 1, 1, 100, 100]
+    source = pl.LazyFrame(
+        dict(
+            occupation_code_lookup_id=['occ'] * 5,
+            OCCSOC=['111021'] * 5,
+            EMPSTATD=[10] * 5,
+            QEMPSTAT=[0] * 5,
+            QOCC=[0] * 5,
+            QINCWAGE=[0] * 5,
+            INCWAGE=[10, 10, 15, 999999, 999998],
+            INCWAGE_CPIU_2010=[9.25, 9.75, 15.5, 3.5, 2.5],
+            MULTYEAR=[2021, 2023, 2024, 2020, 2024],
+            PERWT=point,
+            **{f'REPWTP{i}': ([-1, 2, 1, 100, 100] if i == 17 else point) for i in range(1, 81)},
+        )
+    )
+    categories = {k: {'0': 'Not allocated'} for k in ('QEMPSTAT', 'QOCC', 'QINCWAGE')}
+    categories['INCWAGE_CPIU_2010'] = {}
+    facts = audit.profile_facts(
+        source,
+        row,
+        categories,
+        {'registry_paths': {'acs_code_lookup': lookup}},
+        [origin],
+        tmp_path,
+    )
+    with closing(sqlite3.connect(':memory:')) as db:
+        slot = audit.FactIndex(db, facts, profile=True, allocated=False).slot(row)
+        full, a = audit.summarize(row, range(2020, 2025), slot, {}, profile=True)
+        recent, b = audit.summarize(row, range(2023, 2025), slot, {}, profile=True)
+    assert (full['estimate'], recent['estimate']) == (9.25, 9.75)
+    assert (full['denominator_n_unweighted'], full['denominator_mass']) == (3, 4.0)
+    assert a[17]['estimate'] == b[17]['estimate'] == 9.75
+    assert 'nonmonotone_signed_cdf' in full['flags']
+    diffs, missing, se = audit.paired_sdr([v['estimate'] for v in a], [v['estimate'] for v in b])
+    assert (diffs[0], diffs[17], missing) == (-0.5, 0.0, [])
+    assert se == pytest.approx(math.sqrt(0.25 / 20))
+
+
+@pytest.mark.parametrize(
+    ('table', 'fault'),
+    [
+        ('selection', 'extra'),
+        ('five_year_comparison', 'extra'),
+        ('five_year_replicates', 'extra'),
+        ('selection', 'reorder_empty'),
+        ('five_year_comparison', 'nested_empty'),
+        ('five_year_replicates', 'nested_empty'),
+    ],
+)
+def test_repinned_physical_schema_fault(publication, tmp_path, monkeypatch, table, fault):
+    import json
+    import shutil
+
+    import polars as pl
+    import reconcile_stage13 as audit
+
+    from embedding_data import target_io
+
+    root, original, _ = publication
+    dest = original.with_name('schema_' + table + '_' + fault)
+    shutil.copytree(original, dest)
+    inputs = json.loads((dest / 'inputs.json').read_bytes())
+    inputs['run_id'] = dest.name
+    if fault.endswith('empty'):
+        for name in ('selection', 'five_year_comparison', 'five_year_replicates'):
+            path = dest / (name + '.parquet')
+            pl.read_parquet(path).clear().write_parquet(path)
+    path = dest / (table + '.parquet')
+    frame = pl.read_parquet(path)
+    if fault == 'extra':
+        frame = frame.with_columns(pl.lit(1).alias('unexpected'))
+    elif fault == 'reorder_empty':
+        frame = frame.select(frame.columns[::-1])
+    else:
+        nested = frame.schema['full'].to_schema()
+        nested['estimate'] = pl.Float32
+        frame = frame.with_columns(pl.col('full').cast(pl.Struct(nested)))
+    frame.write_parquet(path)
+    ledger = (dest / 'selection.parquet').read_bytes()
+    controls = json.loads(inputs['controls'])
+    controls['selection.parquet'] = {'size': len(ledger), 'sha256': audit.digest(ledger)}
+    inputs['controls'] = json.dumps(controls, sort_keys=True)
+    inputs['controls_sha256'] = audit.digest(inputs['controls'].encode())
+    target_io.write_json(dest / 'inputs.json', inputs)
+    target_io.write_json(dest / 'outputs.json', target_io.inventory(dest, sorted(audit.MEMBERS)))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail('malformed release reached annual evidence or observation reads')
+
+    monkeypatch.setattr(audit, 'official_decisions', unexpected)
+    result = audit.reconcile(
+        root, dest.name, audit.digest((dest / 'outputs.json').read_bytes()), tmp_path / 'control'
+    )
+    assert result['discrepancies'] == {'invalid_input_or_structure': 1}
+    assert (
+        table + '.parquet' in result['examples'][0]['key']
+        and 'schema' in result['examples'][0]['key']
+    )
