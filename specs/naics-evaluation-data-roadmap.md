@@ -112,19 +112,22 @@ must have its overlap assessed before it can serve as evidence for judging that 
 > Stage 33: COMPLETE (2026-12-05) — implemented by plan 35 (specs/plans/completed/35-code-text-corpus.md). Its Handoff section names what Stages 34–37 and 40 consume.
 > Next: resume the roadmap.
 
-- [ ] Stage 34: Measure NAICS business-description pairs
+- [x] Stage 34: Measure NAICS business-description pairs
       Objective: Establish how often a firm's own description supports an exact six-digit NAICS 2022 label.
       Outcomes: O34
-      Consumes: Stage 33 and the published New York DBE export route and dictionary. [New York directory and distributions](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program)
-      Produces: A pinned export and a pilot finding that separates the firm's description of its primary activity from the full set of certified work types. Multiple certified codes require independent evidence for any exact pair.
+      Consumes: Stage 33's [source-role register](completed/code-text-corpus.md#source-role-register) and [admission requirements](completed/code-text-corpus.md#admission-and-provenance), including the New York DBE export route and dictionary. [New York directory and distributions](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program) · [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
+      Produces: A pinned export and a pilot finding that separates the firm's description of its primary activity from the full set of certified work types. Multiple certified codes require independent evidence for any exact pair. [Measured finding](findings/stage-34-new-york-dbe-naics-description-pilot.md)
       Exit: Record the source hash, edition, permitted uses, usable texts and distinct firms per code, ambiguous and unmapped counts, taxonomy copies, near duplicates and run cost. Admit the source, hold it for missing evidence, or reject it.
       Leaves out: The training release is Stage 36.
       ROUTING: brainstorming
 
+> Stage 34: COMPLETE (2026-12-05) — implemented by plan 36 (specs/plans/completed/36-new-york-dbe-naics-description-pilot.md). Its Handoff section names what Stage 36 consumes.
+> Next: resume the roadmap.
+
 - [ ] Stage 35: Measure SOC job-title pairs
       Objective: Establish coverage of detailed SOC 2018 by employer or representative job titles.
       Outcomes: O35
-      Consumes: Stage 33 and the public OFLC LCA disclosure route with its matching layout. [DOL releases](https://www.dol.gov/agencies/eta/foreign-labor/performance) · [FY2025 LCA layout](https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/LCA_Record_Layout_FY2025_Q4.pdf)
+      Consumes: Stage 33's [source-role register](completed/code-text-corpus.md#source-role-register) and [admission requirements](completed/code-text-corpus.md#admission-and-provenance), plus the public OFLC LCA disclosure route and matching layout. [DOL releases](https://www.dol.gov/agencies/eta/foreign-labor/performance) · [FY2025 LCA layout](https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/LCA_Record_Layout_FY2025_Q4.pdf) · [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: A pinned release and a pilot finding pairing application `JOB_TITLE` with `SOC_CODE`. Use `SOC_TITLE` for copy checks. Retain the original code and establish its edition, including the appropriate crosswalk for O*NET-SOC codes.
       Exit: Record the Stage 34 coverage, rights, duplication and cost measures for this visa-program population, including concentration by case and employer. Admit, hold or reject this product.
       Leaves out: The training release is Stage 37.
@@ -133,7 +136,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 36: Release NAICS training pairs
       Objective: Deliver a reproducible corpus of independently sourced NAICS text.
       Outcomes: O36
-      Consumes: Stage 33 specification, its protected-source register and an admitted Stage 34 source.
+      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted Stage 34 source. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: Versioned pairs with original text and codes, canonical exact or candidate labels, source and assignment provenance, permitted use and split groups. Count distinct texts per code and firms where identifiable. Count respondent write-ins in their released units and record unresolved entity linkage.
       Exit: Replay verifies the deliverable. The audit accounts for cross-source entity and duplicate conflicts, including ITA, and reports excluded, broader and ambiguous observations. The distributable fields match source terms.
       Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
@@ -142,7 +145,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 37: Release SOC training pairs
       Objective: Deliver a reproducible corpus of independently sourced SOC text.
       Outcomes: O37
-      Consumes: Stage 33 specification, its protected-source register and an admitted Stage 35 source. Neither corpus release depends on the other.
+      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted Stage 35 source. Each corpus release can proceed independently. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: Versioned pairs with text type and authorship, native system and edition, exact or candidate SOC labels, frozen splits and per-code coverage. Report identifiable cases and employers for OFLC. Report respondent observations and available exclusion groups for write-ins, including unresolved entity linkage.
       Exit: Replay verifies the deliverable. The audit accounts for entity and text overlap with protected sources, including reserved write-ins, and reports mapping and exclusion losses. The distributable fields match source terms.
       Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
@@ -169,7 +172,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 40: Establish held-out text retrieval evidence
       Objective: Measure transfer to respondent language for each axis with a release reserved before model development.
       Outcomes: O40
-      Consumes: Stage 33 release roles, the relevant corpus exclusion manifest from Stage 36 or 37, and [official Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html).
+      Consumes: Stage 33's [2024 reservation](completed/code-text-corpus.md#source-role-register) and [frozen comparison lineage contract](completed/code-text-corpus.md#prior-exposure-and-the-2024-evaluation-panel), the relevant corpus exclusion manifest and audit receipt from Stage 36 or 37, and [official Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html). [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: A sealed panel for each supported axis with native Census labels, verified exact mappings and a mixed-depth or candidate stratum.
       Exit: Report independent texts, supported codes, release overlap, mapping losses and cost. Record the evaluation-only read and reporting unit, or a finding on insufficient support.
       Leaves out: The consuming project scores its frozen model.

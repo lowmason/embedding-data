@@ -337,3 +337,13 @@ Closed earlier deferred items:
 Plan: specs/plans/completed/35-code-text-corpus.md · Spec: specs/completed/code-text-corpus.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 33
 
 No differences from the design.
+
+## 36-new-york-dbe-naics-description-pilot — 2026-12-05
+Plan: specs/plans/completed/36-new-york-dbe-naics-description-pilot.md · Spec: specs/completed/new-york-dbe-naics-description-pilot.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 34
+
+Differences from the design:
+- Ruling (Task 4): require artifact-backed edition and whole-industry mapping claims, enforce full local field authorization, and reconcile losses from source evidence — the accepted design requires documented scope, field rights and independent checks — local receipts now require artifact roles and locator/scope text.
+- Ruling (Task 5): use separately prompted offline passes and adjudication with the same Gemma 4 26B-A4B weights because the owner delegated the review roles and specified the offline workflow. The pilot measures the yield under this procedure and does not estimate human-reviewed label accuracy.
+- Deviation (Task 5): Recalibrated the selected local model after timed trials. Source: plan, Task 5.
+- Deviation (Task 5): Used the NYSDOT guide to identify its explicit work-code examples and retained other unrecognized entries. Source: plan, Task 5.
+- Deferred: 1 item. Source: specs/deferred_items.md, § 36-new-york-dbe-naics-description-pilot.
