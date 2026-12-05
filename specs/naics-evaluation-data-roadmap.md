@@ -100,7 +100,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 > Stage 13: COMPLETE (2026-12-05) — implemented by plan 34 (specs/plans/completed/34-remaining-core-evaluation-verification.md). [Measured finding](findings/stage-13-remaining-core-evaluation-verification.md)
 > Next: resume the roadmap.
 
-- [ ] Stage 33: Decide source roles and protect the text benchmarks
+- [x] Stage 33: Decide source roles and protect the text benchmarks
       Objective: Establish which public observations can enter training, development and held-out evaluation.
       Outcomes: O33
       Consumes: R5, R8, the existing protocol, publisher terms and the [Census public write-in releases](https://www.census.gov/topics/employment/industry-occupation/guidance/indexes.html).
@@ -108,6 +108,9 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Exit: The register assigns roles before example selection. The specification defines how to verify protected-entity and exact/near-copy exclusions under existing read permissions, and how to handle unknown rights, vintage or linkage. Held-out groups are excluded from fitting, prompt examples, negative mining, tuning and selection.
       Leaves out: Actual per-code yield is measured in Stages 34 and 35.
       ROUTING: brainstorming
+
+> Stage 33: COMPLETE (2026-12-05) — implemented by plan 35 (specs/plans/completed/35-code-text-corpus.md). Its Handoff section names what Stages 34–37 and 40 consume.
+> Next: resume the roadmap.
 
 - [ ] Stage 34: Measure NAICS business-description pairs
       Objective: Establish how often a firm's own description supports an exact six-digit NAICS 2022 label.

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-The [current roadmap](specs/naics-evaluation-data-roadmap.md#current-scope-and-work) covers evaluation of NAICS, SOC, and U.S. geography embeddings. It also stages the preparation of independently sourced NAICS and SOC code–text pairs for training. The [corpus specification](specs/code-text-corpus.md) governs source admission and separation from benchmark data. R8.4 protects evaluation tables and ITA descriptions from training.
+The [current roadmap](specs/naics-evaluation-data-roadmap.md#current-scope-and-work) covers evaluation of NAICS, SOC, and U.S. geography embeddings. It also stages the preparation of independently sourced NAICS and SOC code–text pairs for training. The [corpus specification](specs/completed/code-text-corpus.md) governs source admission and separation from benchmark data. R8.4 protects evaluation tables and ITA descriptions from training.
 
 The three core evaluation sources are OSHA ITA Form 300A summaries, ACS via IPUMS USA, and CPS via IPUMS CPS. Evidence sources admitted by `specs/uncovered-uses-evidence-sources.md` add further families, each adopted by its own roadmap stage, starting with EPA TRI parent links (roadmap Stage 5, `python -m embedding_data.tri_parent_links`), USAspending vendor links (roadmap Stage 14, `python -m embedding_data.usaspending_vendor_links`), and BEA input-output tables (roadmap Stage 15, `python -m embedding_data.bea_io_tables`). The [evaluation-data specification](specs/embedding-evaluation-data-spec.md) governs these targets.
 

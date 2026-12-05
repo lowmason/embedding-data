@@ -1,6 +1,6 @@
 # NAICS and SOC code–text corpus
 
-**Stage 33 design · Approved by owner · 2026-12-05**
+**Status: COMPLETE (2026-12-05)** · Stage 33 design approved by owner on 2026-12-05.
 
 ## Intent
 
@@ -9,8 +9,8 @@ embedders. Protect the existing ITA text benchmark and reserve a Census write-in
 release to judge transfer to respondent language on both axes. The project
 assigns release roles before selecting examples. The consuming projects fit and
 score models under their own specifications.
-[Roadmap](naics-evaluation-data-roadmap.md#current-scope-and-work) ·
-[Source review](embedding-eval-training-sources.md)
+[Roadmap](../naics-evaluation-data-roadmap.md#current-scope-and-work) ·
+[Source review](../embedding-eval-training-sources.md)
 
 The goals for this stage are a release register, a contract for text and code
 provenance, and a reproducible exclusion policy that works within existing read
@@ -18,8 +18,8 @@ permissions. Production acquisition, per-code yield, corpus publication, model
 fitting and benchmark scoring belong to later stages. The design fails if public
 availability is treated as admission, if an uncertain code becomes an exact
 label, or if protected text or a linked group influences model development.
-[R5](embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes) ·
-[R8](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage)
+[R5](../embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes) ·
+[R8](../embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage)
 
 ## Approaches and owner decision
 
@@ -52,8 +52,8 @@ and a decision before examples from the revision enter any split.
 | Census ACS public-use write-ins, **2009** workbook | **Hold** on both axes. | The publisher lists a separate release. Any future proposal needs its own rights and native-code evidence. [Publisher](https://www.census.gov/topics/employment/industry-occupation/guidance/indexes.html) | Keep on hold pending a recorded role decision. |
 | NYS Unified Certification Program DBE directory, dataset `pfeu-dsx6` | **NAICS training pilot candidate.** Stage 34 selects and pins one export snapshot and decides admit, hold or reject. | The dictionary identifies the firm's primary-activity description and certified NAICS fields. Establish authorship evidence, vintage, association to an exact label, and field-level use rights. [Catalog and exports](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program) · [Dictionary](https://data.ny.gov/api/views/pfeu-dsx6/files/52vKjRAxlugQptjoFJOKk7wAQjlIGLiDR9FliVBfRw4?download=true&filename=NYSDOT_Certified_DBEs_DataDictionary.pdf) · [Open NY terms](https://data.ny.gov/dataset/OPEN-NY-Terms-Of-Use/77gx-ii52) | Group by firm across certifiers and work types where supported. Freeze export filters, snapshot identity and acquisition time before selection. Include the populated dates in the snapshot record where documented. |
 | OFLC LCA public disclosure, **FY2025 Q4** reporting year-end workbook | **SOC training pilot candidate.** Stage 35 checks and pins the workbook and decides admit, hold or reject. The specific edition is a proposed starting point. | Use application `JOB_TITLE`, native `SOC_CODE`, and `SOC_TITLE` for reference-copy detection. Confirm code edition, permitted uses of application text, and released case and employer fields. [Publisher releases](https://www.dol.gov/agencies/eta/foreign-labor/performance) · [Matching layout](https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/LCA_Record_Layout_FY2025_Q4.pdf#page=1) · [DOL reuse guidance](https://beta.dol.gov/about/notices/website-content-and-publication-practices/public-domain-copyright-trademarks-patents) | Group case records and link employers where supported. Use the layout's October 1, 2024 through September 30, 2025 determination period. Keep overlapping quarterly versions together if a later proposal uses them. |
-| OSHA ITA text benchmark, Stage 10 selected run | **Protected evaluation source.** Its existing validation and sealed scoring roles apply under Section 1 of the protocol. | Use the protocol's selected run and member hashes for its scoring read. An exclusion audit may need different fields and a wider universe. Apply the audit read rules below. [ITA protocol](evaluation-protocol.md#section-1-ita-textcode-pairs) · [Stage 10 finding](findings/stage-10-ita-establishment-targets.md) | Protect ITA descriptions under R8.4 and benchmark employer and establishment groups. Identify the exact ITA releases covered by the audit. A newly admitted benchmark revision requires a new clearance for subsequent use. |
-| IPUMS USA and CPS, five selected deliveries, and other evaluation evidence under R8 | **Outside corpus admission.** Existing family-specific evaluation and selection permissions govern. | Keep the Census publisher's write-ins distinct from these deliveries. Use their own provenance, access and citation rules. [R8](embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage) · [Stage 7 finding](findings/stage-7-ipums-extract-verification.md) | Preserve the existing split and use conditions. The corpus audit relies on approved protected projections and released identifiers, without linking to IPUMS person records. |
+| OSHA ITA text benchmark, Stage 10 selected run | **Protected evaluation source.** Its existing validation and sealed scoring roles apply under Section 1 of the protocol. | Use the protocol's selected run and member hashes for its scoring read. An exclusion audit may need different fields and a wider universe. Apply the audit read rules below. [ITA protocol](../evaluation-protocol.md#section-1-ita-textcode-pairs) · [Stage 10 finding](../findings/stage-10-ita-establishment-targets.md) | Protect ITA descriptions under R8.4 and benchmark employer and establishment groups. Identify the exact ITA releases covered by the audit. A newly admitted benchmark revision requires a new clearance for subsequent use. |
+| IPUMS USA and CPS, five selected deliveries, and other evaluation evidence under R8 | **Outside corpus admission.** Existing family-specific evaluation and selection permissions govern. | Keep the Census publisher's write-ins distinct from these deliveries. Use their own provenance, access and citation rules. [R8](../embedding-evaluation-data-spec.md#r8--licensing-disclosure-and-leakage) · [Stage 7 finding](../findings/stage-7-ipums-extract-verification.md) | Preserve the existing split and use conditions. The corpus audit relies on approved protected projections and released identifiers, without linking to IPUMS person records. |
 | Canonical and historical titles, coding indexes, and relevant manuals | **Reference for mapping and copy checks.** Register editions, fields and terms when used. | Pin the actual reference inputs. Include source-provided code titles where available. [Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html) · [NAICS 2022 manual](https://www.census.gov/naics/reference_files_tools/2022_NAICS_Manual.pdf) · [SOC 2018 reference material](https://www.bls.gov/soc/2018/) | Compare text using the frozen rule and log reference origin separately. |
 
 If a primary pilot fails, any substitute from the source review needs a new
@@ -66,7 +66,7 @@ their use. They would contribute zero independent observations and would be
 judged for benefit on real employer or respondent language. Only permitted inputs
 could enter generation, and synthetic output would face the same benchmark
 exclusions as any other training input.
-[Source review](embedding-eval-training-sources.md#7-specification-structure-and-provenance)
+[Source review](../embedding-eval-training-sources.md#7-specification-structure-and-provenance)
 
 ## Admission and provenance
 
@@ -113,7 +113,7 @@ The audit runs under repository control with a reader authorized for each
 protected input. Record the purpose, operator, snapshots, verified hashes,
 allowed fields and destinations before opening protected bytes. This specification
 proposes the audit contract. It grants no new read of a protected input under the
-existing [evaluation protocol](evaluation-protocol.md#rules-for-every-family).
+existing [evaluation protocol](../evaluation-protocol.md#rules-for-every-family).
 In particular, ITA's scoring read of its two named tables is insufficient
 authority to use employer or establishment membership, raw descriptions, or a
 sealed partition for this purpose. The minimum ITA audit inventory covers every

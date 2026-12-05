@@ -1,5 +1,7 @@
 # Stage 33 code–text corpus adoption implementation plan
 
+**Status: COMPLETE (2026-12-05)** — executed via executing-plans; nothing deferred
+
 > **For agentic workers:** REQUIRED SUB-SKILL: implement this plan task-by-task via subagent-driven-development (the default) — or executing-plans when your human partner chose inline execution at the handoff. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
 > Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 33 — on plan completion, tick the stage and re-validate later stages against what shipped.
@@ -10,14 +12,14 @@
 
 **Tech Stack:** Markdown, Git, and the repository's pre-commit checks.
 
-**Spec:** [NAICS and SOC code–text corpus](../code-text-corpus.md), approved by the owner on 2026-12-05 at `54297982c2f485923cb72220d237cd8a9ae80c46`. [Stage 33](../naics-evaluation-data-roadmap.md#december-1-stage-entries)
+**Spec:** [NAICS and SOC code–text corpus](../../completed/code-text-corpus.md), approved by the owner on 2026-12-05 at `54297982c2f485923cb72220d237cd8a9ae80c46`. [Stage 33](../../naics-evaluation-data-roadmap.md#december-1-stage-entries)
 
 ## Global Constraints
 
 - Use the specification's 2024 reservation on both axes, conditional 2019 development eligibility, and 2009 hold. Keep all three Census releases distinct from the five IPUMS deliveries. Assign roles before example selection.
 - Use **NAICS 2022** and **SOC 2018** as the canonical editions. Separate release identity, role, use permissions, native code and edition, mapping certainty, entity linkage, and text authorship. Unresolved use rights hold the affected use.
 - Carry forward the specification's Unicode NFKC, case folding and whitespace normalization, and the proposed near-copy cutoff of **at least 0.80** character-trigram Jaccard similarity with **at least eight normalized characters** on both sides. Both are contracts for later implementation and calibration on allowed inputs.
-- The [evaluation protocol](../evaluation-protocol.md#rules-for-every-family) and [R5 and R8](../embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes) govern use of protected evidence. This task works from tracked documentation and public metadata pages. Later authorized readers own protected-input acquisition, hash verification and audit reads. Run the review cases below as walkthroughs with invented inputs.
+- The [evaluation protocol](../../evaluation-protocol.md#rules-for-every-family) and [R5 and R8](../../embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes) govern use of protected evidence. This task works from tracked documentation and public metadata pages. Later authorized readers own protected-input acquisition, hash verification and audit reads. Run the review cases below as walkthroughs with invented inputs.
 - Stage 33 adopts the contract. Stages 34 and 35 own per-code yield and use-specific pilot findings. Stages 36 and 37 own corpus builds and audit receipts. Stage 40 owns held-out panel qualification and its evaluation-only protocol. The manual-derived synthetic examples remain a possible future experiment under the approved design.
 
 ## Review Focus
@@ -30,7 +32,7 @@
 
 ## Decisions
 
-None.
+- **D1** (owner, plan review, 2026-12-05): Approved Plan 35 and chose inline execution via executing-plans. Applied in: Task 1 and stage completion.
 
 ---
 
@@ -48,11 +50,11 @@ None.
 - Consumes the approved design and register at `specs/code-text-corpus.md#source-role-register`, R5 and R8, and Section 1 of the evaluation protocol for the ITA scoring read.
 - Produces one approved corpus policy with stable section anchors `#source-role-register`, `#admission-and-provenance`, `#benchmark-exclusion-rules`, and `#prior-exposure-and-the-2024-evaluation-panel`. On retirement those anchors resolve at `specs/completed/code-text-corpus.md`.
 
-- [ ] **Step 1. Check the approved register and publisher metadata.** Read the corpus spec, Stage 33 and its consumers, R5, R8 and ITA protocol conditions C1–C5. Check that the register identifies the three public Census workbooks separately, the New York DBE product `pfeu-dsx6`, and the proposed FY2025 Q4 LCA disclosure and matching layout. Use the linked official index, catalog, layout and terms evidence. Record the date and which locators and claims the check supports. A reachable catalog establishes access evidence. Keep missing pins and field-level rights, code editions and linkage evidence pending at their assigned downstream checkpoints. Treat a conflicting publisher fact as a finding for owner review before changing an approved role or requirement.
+- [x] **Step 1. Check the approved register and publisher metadata.** Read the corpus spec, Stage 33 and its consumers, R5, R8 and ITA protocol conditions C1–C5. Check that the register identifies the three public Census workbooks separately, the New York DBE product `pfeu-dsx6`, and the proposed FY2025 Q4 LCA disclosure and matching layout. Use the linked official index, catalog, layout and terms evidence. Record the date and which locators and claims the check supports. A reachable catalog establishes access evidence. Keep missing pins and field-level rights, code editions and linkage evidence pending at their assigned downstream checkpoints. Treat a conflicting publisher fact as a finding for owner review before changing an approved role or requirement.
 
-- [ ] **Step 2. Update the discoverability documents.** Set the spec status to `**Stage 33 design · Approved by owner · 2026-12-05**`. Replace the future-tense references to the corpus specification in `README.md`, `CLAUDE.md`, and the evaluation spec introduction with a link to the adopted specification. Link the existing corpus mention in the evaluation spec's **Out of scope** section to the same file. Point the two training-text rows in `specs/deliverable-map.md` to the register, retaining DBE and OFLC as pilot candidates and removing the generic write-in-as-training-candidate wording. Replace the shared future-tense Stage 33 entry with its adopted rules and Stage 40's dependency on the reserved 2024 workbook and verified exclusions. Use paths relative to each document. Leave the substantive wording of the approved corpus spec at its approved revision and apply the existing evaluation requirements and protocol as written.
+- [x] **Step 2. Update the discoverability documents.** Set the spec status to `**Stage 33 design · Approved by owner · 2026-12-05**`. Replace the future-tense references to the corpus specification in `README.md`, `CLAUDE.md`, and the evaluation spec introduction with a link to the adopted specification. Link the existing corpus mention in the evaluation spec's **Out of scope** section to the same file. Point the two training-text rows in `specs/deliverable-map.md` to the register, retaining DBE and OFLC as pilot candidates and removing the generic write-in-as-training-candidate wording. Replace the shared future-tense Stage 33 entry with its adopted rules and Stage 40's dependency on the reserved 2024 workbook and verified exclusions. Use paths relative to each document. Leave the substantive wording of the approved corpus spec at its approved revision and apply the existing evaluation requirements and protocol as written.
 
-- [ ] **Step 3. Walk through the acceptance cases.** Read each case from the perspective of the consuming stage. Record the expected outcome and the specification section that decides it in the task review evidence. Resolve incorrect status or links in the publication edits. A conflict in the approved policy goes to the owner.
+- [x] **Step 3. Walk through the acceptance cases.** Read each case from the perspective of the consuming stage. Record the expected outcome and the specification section that decides it in the task review evidence. Resolve incorrect status or links in the publication edits. A conflict in the approved policy goes to the owner.
 
   | Case | Required outcome |
   | --- | --- |
@@ -64,7 +66,7 @@ None.
 
   Also trace the source and observation record requirements from the register through the audit receipt. Verify the exact and near-copy rules, reference-copy exclusion, all-group protection before selection, refusal on missing authority or changed pins, and the required independent replay and fixture cases. These are checks of the written contract. The later stages exercise them against fixtures and approved inputs.
 
-- [ ] **Step 4. Verify the documentation diff.** Resolve the corpus links from each edited document and verify the section links land on the listed headings. Run the targeted hooks. Expect each applicable hook to pass and whitespace checks to report no errors. Record the commands and results for review.
+- [x] **Step 4. Verify the documentation diff.** Resolve the corpus links from each edited document and verify the section links land on the listed headings. Run the targeted hooks. Expect each applicable hook to pass and whitespace checks to report no errors. Record the commands and results for review.
 
   ```bash
   git diff --check
@@ -77,7 +79,7 @@ None.
 
   The task diff contains the five Markdown files named above. Inspect `git diff -- specs/code-text-corpus.md specs/embedding-evaluation-data-spec.md` for the corpus status line and sibling links, with R5 and R8 sections kept verbatim. Rehearse the role check with a deliberate 2019-to-training wording change in a scratch copy and record which case rejects it. Keep the otherwise approved text and the public metadata verification notes in the review evidence.
 
-- [ ] **Step 5. Commit the adoption edits.** Stage only the five files in the task and commit with `docs: adopt Stage 33 code-text corpus rules`. Record the commit and stop at the task review checkpoint.
+- [x] **Step 5. Commit the adoption edits.** Stage only the five files in the task and commit with `docs: adopt Stage 33 code-text corpus rules`. Record the commit and stop at the task review checkpoint.
 
 ### Stage completion
 
@@ -86,5 +88,17 @@ None.
 - Modify: `specs/naics-evaluation-data-roadmap.md` and `specs/history.md` for the Stage 33 completion record. Check `specs/deferred_items.md` under the completion protocol.
 - Move: `specs/plans/35-code-text-corpus.md` to `specs/plans/completed/35-code-text-corpus.md` and `specs/code-text-corpus.md` to `specs/completed/code-text-corpus.md`.
 
-- [ ] **Run the writing-plans Plan Completion Protocol after review.** Record the actual checks and outcomes. Create handoff bullets for Stages 34 and 35 (register and source-specific admission evidence), Stages 36 and 37 (register, authorized audit inputs, exact subset and receipt contract), and Stage 40 (reserved release, overlap receipts, and prior-exposure comparison). Cite the adopted sections and record any actual discrepancies or blockers. Use the roadmap stamp for Stage 33 only. Later roadmap reconciliation owns changes to other stage entries.
-- [ ] **Verify the retired paths.** When retiring, move the corpus spec to `specs/completed/code-text-corpus.md` as prescribed for a spec with no other live implementing plan. In the retirement commit, update the inbound links in the four discovery files and the plan's spec link, and rebase the outbound relative links in both moved Markdown files. Verify each target and fragment, the Stage 33 stamp and handoff path, and the retirement diff with `git diff --check`. Run the applicable documentation hooks on the final files and follow the [repository's integration checks](../../CLAUDE.md#task-checks-and-integration) at the integration checkpoint.
+- [x] **Run the writing-plans Plan Completion Protocol after review.** Record the actual checks and outcomes. Create handoff bullets for Stages 34 and 35 (register and source-specific admission evidence), Stages 36 and 37 (register, authorized audit inputs, exact subset and receipt contract), and Stage 40 (reserved release, overlap receipts, and prior-exposure comparison). Cite the adopted sections and record any actual discrepancies or blockers. Use the roadmap stamp for Stage 33 only. Later roadmap reconciliation owns changes to other stage entries.
+- [x] **Verify the retired paths.** When retiring, move the corpus spec to `specs/completed/code-text-corpus.md` as prescribed for a spec with no other live implementing plan. In the retirement commit, update the inbound links in the four discovery files and the plan's spec link, and rebase the outbound relative links in both moved Markdown files. Verify each target and fragment, the Stage 33 stamp and handoff path, and the retirement diff with `git diff --check`. Run the applicable documentation hooks on the final files and follow the [repository's integration checks](../../../CLAUDE.md#task-checks-and-integration) at the integration checkpoint.
+
+## Verification record
+
+On 2026-12-05, the [Census index](https://www.census.gov/topics/employment/industry-occupation/guidance/indexes.html) listed separate 2009, 2019 and 2024 public-use workbooks. The [New York DBE catalog](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program) identified product `pfeu-dsx6` and its export routes. The [OFLC listing](https://www.dol.gov/agencies/eta/foreign-labor/performance) and [layout](https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/LCA_Record_Layout_FY2025_Q4.pdf#page=1) identified the FY2025 Q4 disclosure and its title and code fields. Publisher metadata establishes these routes and field definitions. Field-level reuse decisions, code editions, artifact pins and linkage evidence remain at their downstream checkpoints.
+
+All five walkthroughs resolved in the approved register and the admission, read authority, group and prior-exposure sections. The Task 1 diff passed the targeted pre-commit hooks and `git diff --check`. The link check resolved 19 local links. A scratch change from `Development candidate` to `Training candidate` for 2019 failed acceptance case 2. Independent review accepted `629599a`.
+
+## Handoff to later stages
+
+- **Stages 34 and 35.** Consume the [source-role register](../../completed/code-text-corpus.md#source-role-register) and [admission requirements](../../completed/code-text-corpus.md#admission-and-provenance). Record release-specific field rights, edition, mapping and pins before admission. Treat 2019 as conditional development evidence and retain the 2024 reservation.
+- **Stages 36 and 37.** Consume the [audit read and receipt contract](../../completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](../../completed/code-text-corpus.md#group-and-text-rules). Confirm the authorized ITA projection and 2024 pin before using protected inputs. Use the appropriate source admission and exact candidate-subset receipt for each release. Joint use requires union clearance.
+- **Stage 40.** Consume the [2024 reservation](../../completed/code-text-corpus.md#source-role-register), the applicable corpus audit receipt and the [frozen comparison lineage contract](../../completed/code-text-corpus.md#prior-exposure-and-the-2024-evaluation-panel). Qualify each axis under the reserved release pin. Keep the entire release reserved even if some groups are ineligible for scoring.

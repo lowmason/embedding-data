@@ -332,3 +332,8 @@ Differences from the design:
 
 Closed earlier deferred items:
 - "Full build, size gate and comparators (old Stage 13): the V9 headline" (deferred by embedding-evaluation-data-spec-roadmap).
+
+## 35-code-text-corpus — 2026-12-05
+Plan: specs/plans/completed/35-code-text-corpus.md · Spec: specs/completed/code-text-corpus.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 33
+
+No differences from the design.
