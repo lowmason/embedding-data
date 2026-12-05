@@ -21,7 +21,7 @@ from embedding_data.acs_target_rules import FLAG_VALUES, UNIVERSE_CODES
 from embedding_data.acs_target_weights import WEIGHT_NAMES, _validate_alignment
 from embedding_data.stage13_inputs import PinnedRun
 from embedding_data.worker_profile_rules import DOMAIN_DIGESTS
-from embedding_data.worker_profile_sources import _ordered_weights
+from embedding_data.worker_profile_sources import _ordered_weights, _positioned
 
 PROFILE = 'acs/five_year'
 REGISTRIES = ('acs_code_lookup', 'acs_area_lookup', 'puma_county_factors')
@@ -134,15 +134,14 @@ def _weights(csv, ddi):
             or required['null_rows'].sum()
             or required.filter(pl.col('variable') == 'PERWT')['negative_rows'].sum()):
         raise ValueError('missing or invalid five-year point/replicate weights')
-    exact = ipums_weights.scan_numeric_csv(csv, diagnostics, 'acs').with_columns(
-        pl.int_range(pl.len(), dtype=pl.UInt64).alias('source_row'))
+    exact = _positioned(ipums_weights.scan_numeric_csv(csv, diagnostics, 'acs'))
     return exact, diagnostics
 
 
 @contextmanager
 def open_five_year(data_dir: Path, ipums: PinnedRun, mapping: PinnedRun, scratch: Path
                   ) -> Iterator[pl.LazyFrame]:
-    '''Yield checked ordinal joins inside the lifetime of private decompression scratch.'''
+    '''Yield positionally aligned observations while private decompression scratch exists.'''
     identities = {}
     ipums, mapping, delivery, counts, paths = _selection(
         data_dir, ipums, mapping, observations=True, identities=identities)
@@ -172,9 +171,11 @@ def open_five_year(data_dir: Path, ipums: PinnedRun, mapping: PinnedRun, scratch
         wanted = {*ANNOTATION_SCHEMA, *FLAG_VALUES, *UNIVERSE_CODES, *DOMAIN_DIGESTS['acs/core'],
                   'YEAR', 'SAMPLE', 'MULTYEAR', 'STATEFIP', 'PWSTATE2', 'MIGPLAC1',
                   'INDNAICS', 'OCCSOC'}
-        frame = base.select(n for n in base.collect_schema() if n in wanted).join(
-            exact.select('source_row', *WEIGHT_NAMES), on='source_row', validate='1:1',
-            maintain_order='left').with_columns(pl.lit(source.delivery_id).alias('source_delivery_id'))
+        # Both ordered streams have already matched the original's ordinals and row count.
+        annotations_and_values = base.select(n for n in base.collect_schema() if n in wanted)
+        frame = pl.concat([annotations_and_values, exact.select(WEIGHT_NAMES)],
+                          how='horizontal')
+        frame = frame.with_columns(pl.lit(source.delivery_id).alias('source_delivery_id'))
         _unchanged(identities)
         try:
             yield frame

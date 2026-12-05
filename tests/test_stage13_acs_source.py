@@ -60,7 +60,10 @@ def test_metadata_before_observations(selection, monkeypatch):
 def test_positional_signed_weights_and_recodes(selection, tmp_path):
     root, ipums, mapping = selection
     with source.open_five_year(root, ipums, mapping, tmp_path) as lazy:
-        rows = lazy.collect()
+        plan = lazy.show_graph(plan_stage='physical', engine='streaming', raw_output=True)
+        assert 'in-memory-join' not in plan
+        assert 'zip-strict' in plan
+        rows = lazy.collect(engine='streaming')
         assert rows['source_row'].dtype == pl.UInt64
         assert rows['source_row'].to_list() == list(range(6))
         assert rows['MULTYEAR'].to_list() == [2020, 2021, 2022, 2023, 2024, 2020]
@@ -211,3 +214,24 @@ def test_file_identity_survives_selection_and_collect(selection, tmp_path, monke
     assert yielded == (change != 'before_yield')
     if change == 'restore_companion':
         assert collected_years == [1999]
+
+
+@pytest.mark.parametrize('change', ['shifted', 'missing', 'duplicate'])
+def test_invalid_exact_weight_ordinals_refused(selection, tmp_path, monkeypatch, change):
+    root, ipums, mapping = selection
+    weights = source._weights
+
+    def changed_ordinals(*args):
+        exact, diagnostics = weights(*args)
+        position = pl.col('source_row')
+        if change == 'missing':
+            exact = exact.filter(position != 2)
+        else:
+            ordinal = position + 1 if change == 'shifted' else position.replace(2, 1)
+            exact = exact.with_columns(ordinal.alias('source_row'))
+        return exact, diagnostics
+
+    monkeypatch.setattr(source, '_weights', changed_ordinals)
+    with pytest.raises(ValueError, match='ordered source values or row counts'):
+        with source.open_five_year(root, ipums, mapping, tmp_path):
+            pytest.fail('yielded weights with incorrect ordinals')
