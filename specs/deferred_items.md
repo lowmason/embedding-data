@@ -180,6 +180,7 @@
       remaining family decisions, all-family V12 check, comparator runs and
       IPUMS citations. Reuse the ACS and CPS decisions from Stages 28 and 29.
       The remaining deliverables are open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
+      → planned 2026-12-04: specs/plans/34-remaining-core-evaluation-verification.md
 
 ## naics-evaluation-data-roadmap — 2026-11-16
 - [ ] Co-visitation evidence (Track B, O11): no free source records visit
