@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -307,21 +308,34 @@ def forbid_external_access(monkeypatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def acquired_tree(data_dir: Path, monkeypatch):
+def acquired_tree(data_dir: Path, monkeypatch, *, counts=None):
+    from acs_target_fixtures import install_counted_guards
+
     from embedding_data import ita_assignment_acquire as acquisition
 
     with monkeypatch.context() as offline:
         forbid_external_access(offline)
+        if counts is not None:
+            # Build the sole local client while the mock exception is open, then close
+            # that exception before preparing sources or invoking the acquisition code.
+            with offline.context() as setup:
+                install_counted_guards(setup, counts, allow_mock_transport=True)
+                mock_client = census_client([])
+            install_counted_guards(offline, counts)
         prepared = prepared_tree(data_dir)
-        # Only this acquisition factory is released, and only to MockTransport.
-        offline.setattr(acquisition, 'make_client', lambda: census_client([]))
+        offline.setattr(acquisition, 'make_client',
+                        lambda: census_client([]) if counts is None else mock_client)
         acquisition.acquire(data_dir, prepared.directory.name)
     return prepared
 
 
-def run_ita_v12(data_dir: Path, monkeypatch) -> Path:
+def run_ita_v12(data_dir: Path, monkeypatch, *, counts=None) -> Path:
+    from acs_target_fixtures import install_counted_guards
+
     from embedding_data.ita_target_build import build
 
-    prepared = acquired_tree(data_dir, monkeypatch)
+    counts = Counter() if counts is None else counts
+    prepared = acquired_tree(data_dir, monkeypatch, counts=counts)
     forbid_external_access(monkeypatch)
+    install_counted_guards(monkeypatch, counts)
     return build(data_dir, prepared.directory.name, 'fixture_v12')

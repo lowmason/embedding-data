@@ -1492,50 +1492,68 @@ Run the Behave scenarios for default and monthly-only CPS dry-runs:
 uv run --locked behave
 ```
 
-Run the full suite and check the project lockfile:
-
-```bash
-uv run --locked pytest
-uv lock --check
-```
-
-Install the [pre-commit](https://pre-commit.com/) hooks once per clone, from
-the primary checkout. Linked worktrees share its `.git/hooks` directory. The
-command installs three hook types. Before each commit, they check whitespace and
-file syntax and run [Ruff](https://docs.astral.sh/ruff/) with autofix. They also
-run the pytest suite under coverage without the slow tests. Before each push and
-on each merge commit, they run the full suite, slow tests included. A
-fast-forward merge creates no commit, so it runs no hook.
+Install the hooks once per clone from the primary checkout. Linked worktrees share
+its `.git/hooks` directory. Each commit runs file checks and Ruff with autofix.
+To run these checks across the whole tree, use the second command.
 
 ```bash
 uv run --locked pre-commit install
 uv run --locked pre-commit run --all-files
-uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files
 ```
 
-Both test hooks skip a change when every changed file is under `specs/` or is a
-Markdown file at the repository root. No test reads those files. The hooks run
-pytest in parallel with
-[pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/). uv loads it from
-`tests/xdist-requirements.txt` as an overlay, so `pyproject.toml` and `uv.lock`
-stay unchanged. Stages 4 to 9 record the hash of `uv.lock`. Stages 6 to 9 also
-hash `pyproject.toml`, and Stages 7 to 9 record every installed package. So a
-test tool added to the lock would break verification of the selected runs. uv
-needs network access once to download the overlay into its cache, which
-includes any `UV_CACHE_DIR` that you set. `PYTEST_WORKERS` (default 7) sets the
-number of workers.
-`POLARS_MAX_THREADS` (default 2) sets the Polars threads in each worker. The
-hooks also select the Hypothesis profile `parallel`, which has no time limit for
-each example. Workers share the CPU, so a time limit measures that load and not
-the code.
+During a task, run the focused tests for the change and any affected regressions,
+including affected slow cases. For subagent-driven work, the controller independently
+reruns the affected focused tests and checks that the recorded mutations triggered
+the intended failures before task review.
 
-The `slow` marker covers the full-chain tests listed in `tests/conftest.py`.
-Each one builds real upstream bundles and took at least 60 seconds in a serial
-run with coverage. Run only those tests, or everything else:
+### Integration and production
+
+From a clean checkout of the integration candidate, run the full offline pytest
+suite under coverage, including slow tests. Record the exact command, Git tree and
+result once. Run the acceptance scenarios above and the lockfile check separately.
+
+```bash
+uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files --verbose
+uv lock --check
+```
+
+The verbose command shows the Git tree, the successful receipt path and whether the
+suite ran or reused a previous pass. Receipts live under
+`integration-test-gate/<sha256>.json` in the Git common directory shared by linked
+worktrees. The push hook checks the proposed ref. The merge hook checks the staged
+merge tree. Both reuse a successful run when the tree, dependencies and test settings
+match. Changing any of these requires a fresh pass. For a fast-forward, run the
+pre-push command on the incoming tree before merging. On a multi-ref push,
+pre-commit supplies one ref to the hook. Gate each candidate in its matching
+checkout or push branches separately.
+
+For a conflict resolution, `git merge --no-commit`, or `git merge --squash`, stage
+the final changes with `git add` and run the following command before committing them.
+
+```bash
+uv run --locked pre-commit run coverage-check-merge --hook-stage pre-merge-commit --all-files --verbose
+```
+
+Before a production write, present the matching full-suite evidence and the plan's
+host checks for the owner's go-ahead. The stage's detached file pins, verifiers and
+independent reconciliation govern acceptance of production results.
+
+The gate uses pytest-xdist with seven workers (`PYTEST_WORKERS`) and two Polars
+threads per worker (`POLARS_MAX_THREADS`) by default. `COVERAGE_THRESHOLD`
+sets the minimum coverage percentage and defaults to 0. The Hypothesis `parallel`
+profile disables per-example deadlines because workers share CPUs. uv loads xdist
+from `tests/xdist-requirements.txt` as an overlay. Stages 4–9 record the lockfile
+hash, Stages 6–9 also hash `pyproject.toml`, and Stages 7–9 record every installed
+distribution. Initial download of the overlay requires network access once per
+uv cache, including a custom `UV_CACHE_DIR`.
+
+For a focused run of the full-chain tests marked `slow` in `tests/conftest.py`,
+use the first command below. The live OSHA page canary has its own opt-in command
+and is excluded from the offline gate.
 
 ```bash
 uv run --locked pytest -m slow
-uv run --locked pytest -m 'not network and not slow'
+uv run --locked pytest -m network
 ```
 
 The CPS checks cover CLI defaults, credential loading, catalog selection,
@@ -1828,3 +1846,33 @@ and `earnings`. The earnings ID names the registered snapshot under
 All other input pins authenticate the named run's `outputs.json`. The receipt records the
 registered public pages, their original-byte hashes, and the source locators for the selected
 earnings rules. Use the approved upstream identities in the Stage 12 plan.
+
+### Stage 13 core verification
+
+The offline interface accepts an eight-run Stage 13 selector and checks the selected historical publications. Use a new directory for each control command. Adopt V9 decisions against the detached calibration digest before freezing the comparator selection.
+
+```sh
+python -m embedding_data.stage13 calibrate --data-dir ROOT --selection SELECTOR --control-dir NEW_CAL
+python -m embedding_data.stage13 select --data-dir ROOT --selection SELECTOR --control-dir NEW_SELECTION --calibration CAL --calibration-sha256 CAL_PIN --decisions DECISIONS --decisions-sha256 DECISIONS_PIN
+python -m embedding_data.stage13 build RUN --data-dir ROOT --selection SELECTOR --control-dir CONTROLS --controls-sha256 CONTROLS_PIN
+python -m embedding_data.stage13 verify RUN --data-dir ROOT --outputs-sha256 OUTPUTS_PIN
+```
+
+The selector is a JSON object with `"schema_version": "stage13-selection-v1"` and a `runs` object. The eight required keys in `runs` are `ita_area`, `ita_establishment`, `ipums`, `mapping`, `acs_r5`, `cps_flows`, `acs_profiles` and `cps_sections`. Each value is `{"id": "RUN_ID", "sha256": "OUTPUTS_PIN"}` using its accepted run ID and detached `outputs.json` digest. The `APPROVED` mapping records all eight pairs. [Accepted parent runs](src/embedding_data/stage13_inputs.py)
+
+Write `v12.json` from the credential-stripped offline fixture run on the exact clean build checkout. The receipt requires the following fields. The bundle module defines the complete `V12_COMMAND` argument array and the eight keys in `FAMILIES`. [Fixture command and receipt validation](src/embedding_data/stage13_bundle.py)
+
+| Field | Required value |
+| --- | --- |
+| `schema` | `stage13-v12-v1` |
+| `checkout` | Object with `commit` and `tree` containing the Git IDs of `HEAD` and `HEAD^{tree}`. |
+| `command`, `passes` | The exact `V12_COMMAND` array and integer `5`. |
+| `credential_stripped`, `environment`, `elapsed_seconds` | Boolean `true`, a nonempty object recording the execution environment, and the measured positive duration in seconds. |
+| `external_attempts` | `{"network": 0, "environment_file": 0, "live_client": 0}` |
+| `family_counts` | Object with a positive integer count for each of `text_code_pairs`, `co_ownership`, `area_mix`, `staffing_pattern`, `commuting_flow`, `migration_flow`, `job_change_flow` and `worker_profile`. |
+
+Place the calibration, adopted decisions, frozen selection, applicability receipt and exact-checkout V12 receipt together. The detached digest covers the exact bytes of `controls.json`, a JSON object keyed by sorted filenames. Each entry contains `sha256` and byte `size`.
+
+Stage 13 uses IPUMS USA version 16.0 for ACS and IPUMS CPS version 13.0 for monthly CPS and ASEC. The Census Bureau provides the underlying ACS data. The Census Bureau and Bureau of Labor Statistics provide the underlying CPS data. The release records the citation text from each authenticated delivery and identifies the contributing samples for each use. [IPUMS USA 16.0](https://doi.org/10.18128/D010.V16.0) · [IPUMS CPS 13.0](https://doi.org/10.18128/D030.V13.0)
+
+The five control filenames are `r32_applicability.json`, `selection.parquet`, `v12.json`, `v9_calibration.json` and `v9_decisions.json`. In the decisions file, record the owner's adoption in the nonempty top-level `approval_reference`, name the exact calibration in `calibration_sha256`, and retain the scope-specific `decision_id` and `evidence_sha256` for every native disposition.

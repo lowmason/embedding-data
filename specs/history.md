@@ -318,3 +318,17 @@ Differences from the design:
 
 Closed earlier deferred items:
 - "Worker profiles and CPS cross-sections (old Stage 12): worker profiles," (deferred by embedding-evaluation-data-spec-roadmap).
+
+## 34-remaining-core-evaluation-verification — 2026-12-05
+Plan: specs/plans/completed/34-remaining-core-evaluation-verification.md · Spec: specs/completed/remaining-core-evaluation-verification.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 13
+
+Differences from the design:
+- Ruling: Task 1 may edit the ITA fixture helpers and two test nodes to address its explicit five-path acceptance. The design requires “Enforce the external-access guard from fixture setup through verification.” Existing counted guard plus minimal call-site coverage keeps the change in the approved fixture scope.
+- Ruling: Permit narrow edits to the ACS mapping and CPS flow fixture helpers where the same setup overwrites a counted guard. This is required by the all-five-path offline fixture contract and preserves the archived production software.
+- Deviation (Task 1): Scoped fixture helper changes restore the counted V12 guards during both ITA setups and the standalone ACS and CPS reference or population setup. Source: plan, Task 1.
+- Deviation (Task 5): After independent parity checks, the five-year aligner streams both inputs in verified UInt64 ordinal order. Source: plan, Task 5.
+- Deviation (Task 6): The Stage 13 profile adapter reuses Stage 12 disk-backed distribution blocks with scoped emission and materializes eligible membership once per panel. Source: plan, Task 6.
+- Deviation (Task 10): A digest-bound companion records authenticated members and their logical column projections for the accepted release and audit. Source: plan, Task 10.
+
+Closed earlier deferred items:
+- "Full build, size gate and comparators (old Stage 13): the V9 headline" (deferred by embedding-evaluation-data-spec-roadmap).

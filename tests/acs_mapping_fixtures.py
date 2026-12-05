@@ -229,21 +229,17 @@ def population_case(tmp_path, monkeypatch):
     from datetime import UTC, datetime
     from types import SimpleNamespace
 
+    import httpx
     import polars as pl
     from geography_fixtures import STATE_ROWS, sheet, write_counties
 
     from embedding_data import geography_parsers as gp
     from embedding_data import geography_tables as gt
-    from embedding_data import target_io
+    from embedding_data import ipums_census_access, target_io
     from embedding_data.acs_area_references import read_area_evidence
     from embedding_data.acs_mapping_contract import SelectionRequest
     from embedding_data.acs_mapping_inputs import SelectedInputs
     from embedding_data.acs_mapping_references import WORKBOOK_LAYOUTS, ReferenceSnapshot
-
-    forbid_external_access(monkeypatch)
-    import httpx
-
-    from embedding_data import ipums_census_access
 
     def forbidden(*args, **kwargs):
         raise AssertionError('offline population reference attempted external access')
@@ -251,6 +247,7 @@ def population_case(tmp_path, monkeypatch):
     monkeypatch.setattr(httpx.HTTPTransport, 'handle_request', forbidden)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', forbidden)
     monkeypatch.setattr(ipums_census_access, 'read_credential', forbidden)
+    forbid_external_access(monkeypatch)
 
     root = tmp_path / 'population-data'
     raw = root / 'raw'

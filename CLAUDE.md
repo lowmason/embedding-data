@@ -24,13 +24,55 @@ uv run embedding-data acs core --dry-run --data-dir "$(mktemp -d)"   # offline: 
 uv run --locked ruff check .                 # lint: E, F, isort, single quotes; 99 columns
 uv run --locked pre-commit install           # once per clone, from the primary checkout
 uv run --locked pre-commit run --all-files
-uv run --locked pytest -m 'not network and not slow'   # the commit hook's selection, serially
-uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files   # full, parallel
+uv run --locked pre-commit run coverage-check-full --hook-stage pre-push --all-files --verbose
 ```
 
-`pre-commit install` installs three hook types (`default_install_hook_types`). Run it from the primary checkout: linked worktrees share `.git/hooks`, and the hook script records the installing venv's Python. At commit it runs the pre-commit-hooks file checks, `ruff-check --fix`, and `coverage-check`: pytest under coverage (`COVERAGE_THRESHOLD`, default 0) with `-m 'not network and not slow'`. Before a push and on a merge commit, `coverage-check-full` runs the whole suite. A fast-forward merge runs no hook, and a conflicted merge completes through the commit hook. Both test hooks skip when every changed file is under `specs/` or is root-level Markdown, which no test reads. Both run pytest-xdist (`PYTEST_WORKERS`, default 7; `POLARS_MAX_THREADS` per worker, default 2) from a `uv run --locked --with-requirements tests/xdist-requirements.txt` overlay, with `--hypothesis-profile=parallel` (registered in `tests/conftest.py`, `deadline=None`, because shared-CPU workers made a 200 ms deadline fail reproducibly). Never add xdist or any other test tool to `pyproject.toml` or `uv.lock`: Stages 4–9 freeze the lock hash, Stages 6–9 hash `pyproject.toml`, and Stages 7–9 record every installed distribution, so a lock change breaks verification of the selected runs. `tests/test_xdist_requirements.py` keeps the overlay's pytest pins equal to `uv.lock`. The overlay needs network once per uv cache, including a restricted workspace's `UV_CACHE_DIR`. `COVERAGE_THRESHOLD` applies to both hooks, but the commit suite measures less (93% on 2026-11-14) than the full suite (95%), so a threshold between them blocks every commit. The `slow` marker is registered and applied in `tests/conftest.py` (`SLOW_TESTS`: full-chain tests of at least 60 s, call plus setup, in a serial coverage run; the first eight were 70% of serial test time on 2026-11-14), not in `pyproject.toml` or in the test files, because Stage 8 freezes some test files and Stage 9 owns others. The ruff hook's `rev` must match the ruff version in `uv.lock`. yapf is configured in `pyproject.toml` but is a manual tool, not a hook: running it reindents the ACS module to 4 spaces. There is no type checker or CI.
+### Task checks and integration
 
-**Expected baseline:** the full pytest suite (the one `network` canary deselected) and every Behave scenario pass; any failure is a regression.
+- **Commits.** Install the hooks from the primary checkout. Linked worktrees share
+  `.git/hooks`, and the installed scripts record the installing environment's Python.
+  Each commit runs the file checks and Ruff with autofix.
+- **Task review.** The implementer runs the task's focused tests and affected regressions,
+  including any affected slow cases. After a fix, rerun the tests it affects. The
+  controller independently reruns the affected focused tests and checks the mutation
+  evidence before sending the diff for task review. The evidence should identify the
+  deliberate change and the assertion that failed.
+- **Integration.** Run the `coverage-check-full` command above on the clean candidate.
+  It runs the full offline pytest suite under coverage, including slow tests. Record the
+  exact command, Git tree and result once. The hook reuses a successful receipt for the
+  same tree, dependencies and test settings through push and merge. A change to any of
+  those inputs requires a fresh pass. Run Behave acceptance scenarios and the lock check
+  as separate checks. The live OSHA canary is opt-in via `pytest -m network`.
+- **Production.** Before a production write, require a passing full-suite receipt for its
+  candidate. Present that evidence and the plan's host checks for the owner's go-ahead.
+  Each stage still requires its specified file pins, detached verification and independent
+  reconciliation.
+
+Pre-push checks the proposed ref and pre-merge-commit checks the staged merge tree.
+Verbose output shows the tree, successful receipt path and whether the suite ran or
+reused an earlier pass. For a fast-forward, run the pre-push command on the incoming
+tree before merging. For a multi-ref push, pre-commit exposes one ref to the hook.
+Gate each candidate in its matching checkout or push branches separately. The Git
+common directory holds successful receipts under `integration-test-gate/<sha256>.json`.
+
+For a conflict resolution, `git merge --no-commit`, or `git merge --squash`, stage
+the final changes with `git add`, then check the staged tree before committing it.
+
+```bash
+uv run --locked pre-commit run coverage-check-merge --hook-stage pre-merge-commit --all-files --verbose
+```
+
+The full gate uses `PYTEST_WORKERS` (default 7), `POLARS_MAX_THREADS` (default 2
+per worker) and `COVERAGE_THRESHOLD` (default 0). Its xdist workers use the Hypothesis
+`parallel` profile, which disables per-example deadlines on shared CPUs.
+`tests/conftest.py` marks full-chain cases as `slow` for focused selection.
+Keep test tools in the `uv run --locked --with-requirements tests/xdist-requirements.txt`
+overlay. Stages 4–9 freeze the lock hash, Stages 6–9 hash `pyproject.toml`, and
+Stages 7–9 record every installed distribution. `tests/test_xdist_requirements.py`
+checks that the overlay's pytest pins match `uv.lock`. Populate each uv cache once
+with network access, including a restricted workspace's `UV_CACHE_DIR`.
+Keep the Ruff hook's `rev` aligned with `uv.lock`. Run yapf manually when needed,
+as it reindents the ACS module to four spaces. The project has no type checker or CI.
 
 ## Architecture
 

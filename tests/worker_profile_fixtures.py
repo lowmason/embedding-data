@@ -864,13 +864,15 @@ def _cps_originals(root):
     return selections
 
 
-def seed_stage12_chain(tmp_path, monkeypatch):
+def seed_stage12_chain(tmp_path, monkeypatch, *, guard=None):
     '''Build genuine authenticated upstreams from synthetic deliveries in a fresh local tree.'''
     import acs_mapping_fixtures as mapping
     import cps_flow_fixtures as flows
     import pytest
+    import target_fixtures
+    import test_acs_ct_population
     import test_ipums_acceptance
-    from acs_target_fixtures import prepare_target_delivery
+    from acs_target_fixtures import count_after_guard_installs, prepare_target_delivery
     from test_acs_ct_population import ct_files
 
     from embedding_data import (
@@ -881,8 +883,15 @@ def seed_stage12_chain(tmp_path, monkeypatch):
     )
 
     root, setup = tmp_path / 'data', tmp_path / 'setup'
-    setup.mkdir()
-    rp, _ = acquire_fixture(root, 'earnings_fixture')
+    with monkeypatch.context() as earnings_patch:
+        if guard is not None:
+            guard(earnings_patch, allow_mock_transport=True)
+        setup.mkdir()
+        rp, _ = acquire_fixture(root, 'earnings_fixture')
+    if guard is not None:
+        count_after_guard_installs(monkeypatch, (target_fixtures, mapping, test_acs_ct_population),
+                                  guard)
+        guard(monkeypatch)
     originals = mapping.national_mapping_originals(setup / 'national')
     ct = ct_files.__wrapped__(setup, monkeypatch)
     with pytest.MonkeyPatch.context() as partial:

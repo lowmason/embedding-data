@@ -88,7 +88,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 > Stage 12: COMPLETE (2026-12-04) — implemented by plan 33 (specs/plans/completed/33-worker-profiles-cps-cross-sections.md). Its Handoff section names what Stage 13 consumes.
 > Next: resume the roadmap.
 
-- [ ] Stage 13: Verify the remaining core evaluation families
+- [x] Stage 13: Verify the remaining core evaluation families
       Objective: Close the remaining verification obligations of the original eight-family specification.
       Outcomes: O32
       Consumes: Stage 12, existing pinned targets and family decisions. [Original stage](completed/embedding-evaluation-data-spec-roadmap.md#stages) · [Remaining items](deferred_items.md)
@@ -96,6 +96,9 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Exit: All eight families pass the offline contract, comparators have a measured result or documented applicability decision, and output manifests and README carry IPUMS citations.
       Leaves out: Each new public evaluation family has its own admission and protocol.
       ROUTING: brainstorming
+
+> Stage 13: COMPLETE (2026-12-05) — implemented by plan 34 (specs/plans/completed/34-remaining-core-evaluation-verification.md). [Measured finding](findings/stage-13-remaining-core-evaluation-verification.md)
+> Next: resume the roadmap.
 
 - [ ] Stage 33: Decide source roles and protect the text benchmarks
       Objective: Establish which public observations can enter training, development and held-out evaluation.
