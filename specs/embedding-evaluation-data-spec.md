@@ -306,9 +306,18 @@ ID is `us2024c`, with delivered SAMPLE=202403, YEAR=2024 and all five
 MULTYEAR components. *(verified V4, plan 7, 2026-10-15;
 [measured finding](findings/stage-7-ipums-extract-verification.md#v4-and-v5-observed-sample-and-variable-acceptance))*
 
+Stage 13 measured both panels for all 748,995 frozen annual shortfall keys.
+The release keeps the separate annual evidence, both panels' component support,
+and paired uncertainty from the same 80 signed draws.
+[Five-year results](findings/stage-13-remaining-core-evaluation-verification.md#r32-targeted-five-year-comparison)
+
 **R3.3** **Vintage comparator, optional: 2022 ACS (`us2022a`).** It shares the
 core's SOC and PUMA vintages but uses 2017 NAICS, which makes it a test of
 whether NAICS embeddings hold up across a vintage change. *(chosen; D)*
+Stage 13 recorded 112 applicable and 100 inapplicable scopes under the
+owner-approved applicability-only design. The disposition gives endpoint
+mapping, support and period qualifications for each scope.
+[2022 disposition](findings/stage-13-remaining-core-evaluation-verification.md#r33-optional-2022-comparator)
 
 **R3.4** Exclude Puerto Rico Community Survey samples; Puerto Rico is not in a
 census region or division. *(chosen; D)*
@@ -564,9 +573,9 @@ worker-profile family above is unchanged. *(owner, plan 14, 2026-11-19)*
 **R7.3** Every target reports its unweighted count. The minimum count for
 headline use is set for each family from its observed distributions, not picked
 here. The [V9 ITA NAICS decision](findings/v9-ita-naics-minimum-counts.md) sets
-it for ITA co-ownership, the 2023 ITA area mix and ITA text–code pairs. For every
-other family it stays *(open — resolved by measurement, not argument, discharged
-by V9)*. *(owner, plan 12, 2026-11-17)*
+it for ITA co-ownership, the 2023 ITA area mix and ITA text–code pairs. That
+decision left other families for later measured V9 decisions.
+*(owner, plan 12, 2026-11-17)*
 The matched-month recurrence rule yielded no headline minimum for the selected
 Stage 11 CPS job-change flows. This bundle supports descriptive reporting only.
 [CPS headline-use decision](naics-evaluation-data-stage-29-findings.md#1-decision) *(owner, plan 27, 2026-11-30)*
@@ -601,6 +610,14 @@ scopes outside this measurement are deferred for headline use. Each retained
 share uses its published denominator. *(owner, 2026-12-01)*
 [Product decisions and measured coverage](naics-evaluation-data-stage-28-findings.md#11-direct-screen-coverage)
 
+Stage 13 adopts `n_unweighted ≥ 20` for 12 strict native ACS worker-profile
+share scopes covering age bands, sex and educational attainment in both worker
+universes and on both native axes. The other 168 Stage 12 native scopes have
+a recorded numerical-rule deferral. Shared `sector_major` staffing remains
+descriptive. The eligibility disposition preserves each original publication's
+flags, and scoring still requires an approved protocol entry.
+[Stage 13 V9 decisions](findings/stage-13-remaining-core-evaluation-verification.md#v9-decisions-and-coverage)
+
 **R7.4** Outputs are Parquet. Pairwise families share one long schema —
 `source`, `family`, `unit_a_type`, `unit_a`, `unit_b_type`, `unit_b`, `measure`,
 `value`, `se`, `se_method`, `n_unweighted`, `n_weighted`, `sample_set`,
@@ -634,7 +651,11 @@ single persons, such as predictions, residuals, cached folds and debug output, a
 by the same rule. Only aggregate scores and decisions are shared. *(owner, plan 14,
 2026-11-19)*
 
-**R8.2** Cite IPUMS USA and IPUMS CPS as their terms require. *(verified; USA)*
+**R8.2** Cite IPUMS USA and IPUMS CPS as their terms require. Stage 13 verified
+both collections' delivery citations and provider acknowledgments. The README
+cites IPUMS USA 16.0 and IPUMS CPS 13.0, and the pinned aggregate manifest ties
+each use to the authenticated delivery, contributing samples and source run.
+[Citation evidence](findings/stage-13-remaining-core-evaluation-verification.md#provenance-inventory-and-citations)
 
 **R8.3** ITA files are public, so ITA-derived tables may contain
 establishment-level rows. *(verified; ITA)* TRI files are EPA data, in the public domain by default under EPA's data license. TRI-derived tables may contain facility-year and parent rows. They publish no Dun & Bradstreet number. USAspending subaward data and the SAM.gov public entity extract are public. Tables derived from them may contain UEI pairs. They read no Dun & Bradstreet Open Data field, use no SAM.gov record last updated before 2022-04-04, and publish no name or address. BEA input–output tables are public under BEA's own statement. Tables derived from them may contain every published cell. They cite BEA.
@@ -728,6 +749,11 @@ bullet here.
   to the restricted secondary panel of strict observed 2024 domestic flows in
   both universes and measures. *(owner, 2026-11-30 and 2026-12-01)*
   [Stage 28 ACS decisions](naics-evaluation-data-stage-28-findings.md#1-decision) · [Screen coverage by product](naics-evaluation-data-stage-28-findings.md#11-direct-screen-coverage) · [Measured migration coverage](findings/acs-migration-secondary-panel.md#measured-coverage)
+  Stage 13 calibrated all 180 native Stage 12 scopes and eight descriptive
+  shared-staffing scopes. The 20-record floor retains 26,109 of 38,795 defined
+  shares in the 12 adopted scopes. Each retains weight of at least 98.681% and
+  at least two alternatives for 90.286% or more of its origins.
+  [Calibration and dispositions](findings/stage-13-remaining-core-evaluation-verification.md#v9-decisions-and-coverage)
 - **V10 — totals reproduction**. Compare ITA rows per year with OSHA's published
   submission counts, ACS pooled employment by state with published ACS
   estimates, and CPS monthly employment with BLS levels. CPS totals use
@@ -749,7 +775,10 @@ bullet here.
   [stage spec](completed/cps-job-change-flows.md))*
 - **V12 — offline contract test**. From fixture raw files through Parquet
   conversion, code parsing, geography allocation, one target per family, and the
-  manifest, with no network and no credentials.
+  manifest, with no network and no credentials. On the reviewed Stage 13 tree,
+  five credential-stripped fixture paths covered all eight original families
+  and recorded zero network, environment-file or live-client attempts.
+  [V12 results](findings/stage-13-remaining-core-evaluation-verification.md#v12-offline-contract)
 
 ## Out of scope
 
