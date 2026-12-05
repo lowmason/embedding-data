@@ -2,8 +2,8 @@ import csv
 import json
 
 from test_dbe_pilot_measure import REFERENCE, make_references, refs
-from test_dbe_pilot_review import decision, review_files
-from test_dbe_qualification_review import prepare
+from test_dbe_pilot_review import decision
+from test_dbe_qualification_review import prepare, review_files
 from test_dbe_qualification_source import cli, firm, invoke
 
 from embedding_data import dbe_pilot_review as review

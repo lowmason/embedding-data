@@ -25,7 +25,7 @@ from embedding_data.dbe_pilot_source import (
     read_pinned_json,
     write_jsonl,
 )
-from embedding_data.dbe_qualification_source import LAYOUT, load_snapshot
+from embedding_data.dbe_qualification_source import LAYOUT
 
 RUN_ROOT = 'derived/dbe-qualification/runs'
 
@@ -113,9 +113,11 @@ def _verified_review(
 ) -> tuple[Snapshot, review.PreparedReview, review.FrozenReview, qualification_review.Preparation]:
     work = qualification_review.work_directory(data_dir, review_id)
     frozen = review.load_frozen(work, review_sha256)
-    prepared = qualification_review.load_prepared(work, frozen.receipt['prepare_sha256'])
+    snapshot, prepared = qualification_review.load_bound_preparation(
+        data_dir, work, frozen.receipt['prepare_sha256'],
+    )
+    qualification_review.verify_frozen(prepared, frozen)
     receipt = prepared.receipt
-    snapshot = load_snapshot(data_dir, receipt['snapshot_id'], receipt['snapshot_sha256'])
     link_evidence = (
         work / 'link-evidence.jsonl'
         if 'link-evidence.jsonl' in receipt['qualification_inventory'] else None

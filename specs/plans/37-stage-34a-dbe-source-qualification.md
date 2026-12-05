@@ -62,6 +62,29 @@ corresponding pin or count on success. On refusal, exit 2 with a reason and
 artifact role or run ID, keeping firm details and local evidence out of logs.
 Preserve existing Stage 34 files and command behavior.
 
+## Synthetic workbook contract
+
+D6 uses layout `synthetic-az-utracs-v1` and one worksheet named
+`Synthetic AZ UTRACS DBE`. Its ordered headers are `Firm ID`, `Firm Name`,
+`Street`, `City`, `State`, `Business Description`, `DBE Status`,
+`Certified NAICS`, `NAICS Edition`, `Certifier`, and `Certification Title`.
+An `Active DBE` row carries its description and at most one certification
+entry. Multiple entries can repeat the same firm-description observation.
+Use text cells throughout, including for identifiers, codes and editions.
+The source locator is the snapshot ID and worksheet row number. A blank
+edition stays unknown. The intake receipt records the layout, generated
+workbook hash and byte size, expected row count, creation time, and
+field-level fixture permissions. Fixture files and reference runs live in
+temporary data roots. The pinned review time ledger starts with
+`review_mode: synthetic`, `shared_model_weights: false` and a nonnegative
+`elapsed_seconds`.
+
+The module CLI is `python -m embedding_data.dbe_qualification`. Exercise
+the full workflow and independent verification with
+`uv run --offline --locked pytest tests/test_dbe_qualification_reconcile.py -q`.
+The test generates its own workbook and classification references, runs the
+commands, and checks both a valid result and deliberately rehashed changes.
+
 ### Task 1. Screen the documented export and obtain the owner's disposition or clearance to plan its intake
 
 **Files**

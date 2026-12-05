@@ -3,8 +3,10 @@ import subprocess
 import sys
 
 import pytest
+from bea_fixtures import Stored, write_workbook
 from code_fixtures import write_xlsx
 
+from embedding_data import manifest
 from embedding_data.manifest import sha256_file
 
 HEADER = [
@@ -122,3 +124,42 @@ def test_import_refuses_production_layout(tmp_path):
     assert result.returncode == 2
     assert 'only the synthetic Arizona layout' in result.stderr
     assert not root.exists()
+
+
+def test_import_refuses_a_numeric_code_cell(tmp_path):
+    root = tmp_path / 'data'
+    inputs = intake(tmp_path, [firm('Hauling')])
+    workbook = tmp_path / 'directory.xlsx'
+    cells = firm('Hauling', code=Stored('484230.0'))
+    write_workbook(workbook, {SHEET: [HEADER, cells]})
+    payload = json.loads(inputs.read_text())
+    payload['directory'].update(sha256=sha256_file(workbook), size=workbook.stat().st_size)
+    inputs.write_text(json.dumps(payload))
+    result = invoke(root, 'import-snapshot', 'sample', '--intake', inputs)
+    assert result.returncode == 2
+    assert 'text cells' in result.stderr
+    assert not (root / 'raw/dbe-qualification/sample').exists()
+
+
+def test_failed_manifest_update_is_retryable(tmp_path, monkeypatch):
+    from embedding_data.dbe_qualification_source import import_snapshot
+
+    root = tmp_path / 'data'
+    first = intake(tmp_path, [firm('Hauling freight')])
+    import_snapshot(root, 'existing', first)
+    ledger = root / 'raw/manifest.jsonl'
+    retained = ledger.read_bytes()
+    second = intake(tmp_path, [firm('Hauling chilled cargo')])
+
+    def partial_write(staged_ledger, _records):
+        with staged_ledger.open('ab') as file:
+            file.write(b'partial ledger row')
+        raise OSError('injected append failure')
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(manifest, 'append_entries', partial_write)
+        with pytest.raises(OSError, match='injected append failure'):
+            import_snapshot(root, 'retry', second)
+    assert ledger.read_bytes() == retained
+    assert not (root / 'raw/dbe-qualification/retry').exists()
+    assert import_snapshot(root, 'retry', second)

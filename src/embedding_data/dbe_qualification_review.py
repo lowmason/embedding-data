@@ -1,8 +1,10 @@
 '''Freeze a reproducible sample and prepare Stage 34-compatible blind review.'''
 
 import json
+import math
 import re
 import shutil
+import unicodedata
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from hashlib import sha256
@@ -13,10 +15,11 @@ from embedding_data import manifest, target_io
 from embedding_data.dbe_pilot_source import (
     PilotError,
     Snapshot,
+    read_jsonl,
     read_pinned_json,
     write_jsonl,
 )
-from embedding_data.dbe_qualification_source import LAYOUT
+from embedding_data.dbe_qualification_source import LAYOUT, load_snapshot
 
 CAP = 200
 SEED = 20261205
@@ -75,7 +78,8 @@ def project_review(snapshot: Snapshot, link_evidence: Path | None) -> Preparatio
     population = []
     for key, rows in sorted(by_text.items()):
         identifiers = {
-            value for row in rows for value in (row.legal_name, row.firm_id, row.address[0])
+            unicodedata.normalize('NFKC', value)
+            for row in rows for value in (row.legal_name, row.firm_id, row.address[0])
             if value
         }
         identities = {
@@ -149,7 +153,9 @@ def prepare_review(
     return manifest.sha256_file(final / 'prepare.json')
 
 
-def load_prepared(work_dir: Path, prepare_sha256: str) -> review.PreparedReview:
+def load_bound_preparation(
+    data_dir: Path, work_dir: Path, prepare_sha256: str,
+) -> tuple[Snapshot, review.PreparedReview]:
     receipt = read_pinned_json(work_dir / 'prepare.json', prepare_sha256, 'preparation')
     if (receipt['layout'], receipt['scope']) != (LAYOUT, 'synthetic'):
         raise PilotError('preparation is outside the synthetic scope')
@@ -159,4 +165,59 @@ def load_prepared(work_dir: Path, prepare_sha256: str) -> review.PreparedReview:
     for name, record in extras.items():
         if target_io.file_record(target_io.relative_file(work_dir, name)) != record:
             raise PilotError(f'{name} differs from the preparation pin')
-    return review.load_prepared(work_dir, prepare_sha256)
+    snapshot = load_snapshot(data_dir, receipt['snapshot_id'], receipt['snapshot_sha256'])
+    return snapshot, review.load_prepared(work_dir, prepare_sha256)
+
+
+def _check_review_logistics(time: list[dict]) -> None:
+    if not time:
+        raise PilotError('missing synthetic review logistics')
+    details = time[0]
+    elapsed = details.get('elapsed_seconds')
+    if (details.get('review_mode') != 'synthetic'
+            or details.get('shared_model_weights') is not False
+            or type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0):
+        raise PilotError('invalid synthetic review logistics')
+
+
+def freeze_review(work_dir: Path, prepare_sha256: str, review_inputs: Path) -> str:
+    _, files = review._review_inputs(review_inputs)
+    _check_review_logistics(read_jsonl(files['time']))
+    return review.freeze_review(work_dir, prepare_sha256, review_inputs)
+
+
+def verify_frozen(prepared: review.PreparedReview, frozen: review.FrozenReview) -> None:
+    members = frozen.receipt['members']
+    role_files = [Path(members[role]['path']) for role in ('primary', 'second', 'adjudication')]
+    primary, second, adjudicated = (
+        review._decisions(file, set(prepared.items)) for file in role_files
+    )
+    disputes = {
+        item for item in second if item in primary
+        and review._decision_key(primary[item]) != review._decision_key(second[item])
+    }
+    if set(primary) != set(prepared.items) or set(adjudicated) != disputes:
+        raise PilotError('frozen review coverage differs from reviewer decisions')
+    required = set(review._required(primary, adjudicated))
+    coverage = {
+        'primary': len(primary),
+        'second': len(second),
+        'disagreements': len(disputes),
+        'changes': sum(
+            review._decision_key(primary[item]) != review._decision_key(result)
+            for item, result in adjudicated.items()
+        ),
+        'required_by_outcome': {
+            outcome: sum(primary[item]['outcome'] == outcome for item in required)
+            for outcome in review.OUTCOMES
+        },
+    }
+    resolved = {item: adjudicated.get(item, first) for item, first in primary.items()}
+    if set(second) != required or coverage != frozen.receipt['coverage']:
+        raise PilotError('frozen review coverage differs from reviewer decisions')
+    if resolved != frozen.annotations:
+        raise PilotError('frozen outcomes differ from reviewer decisions')
+    time = read_jsonl(Path(members['time']['path']))
+    _check_review_logistics(time)
+    if time != frozen.receipt['time']:
+        raise PilotError('frozen review logistics differ from pinned ledger')

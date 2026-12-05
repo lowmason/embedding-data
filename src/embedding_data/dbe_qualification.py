@@ -71,17 +71,19 @@ def _run(args: argparse.Namespace) -> str:
             args.references, args.references_sha256,
         )
         frozen = review.load_frozen(work, args.review_sha256)
-        items = qualification_review.load_prepared(work, frozen.receipt['prepare_sha256']).items
+        items = review.load_prepared(work, frozen.receipt['prepare_sha256']).items
         write_jsonl(args.out, ({**asdict(hit), 'description': items[hit.item_id]} for hit in hits))
         args.out.chmod(0o600)
         return f'hits={len(hits)}'
-    prepared = qualification_review.load_prepared(work, args.prepare_sha256)
+    _, prepared = qualification_review.load_bound_preparation(
+        args.data_dir, work, args.prepare_sha256,
+    )
     if args.command == 'assign-second':
         queue = review.second_queue(work, args.prepare_sha256, args.primary, args.adjudication)
         review.write_packet(args.out, prepared.items, queue)
         args.out.chmod(0o600)
         return f'items={len(queue)}'
-    pin = review.freeze_review(work, args.prepare_sha256, args.review_inputs)
+    pin = qualification_review.freeze_review(work, args.prepare_sha256, args.review_inputs)
     return f'review_sha256={pin}'
 
 

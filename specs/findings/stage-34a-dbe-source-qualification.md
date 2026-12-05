@@ -93,6 +93,16 @@ contracts remain available if a later export clears the gate.
 [Stage 34 intake](../../src/embedding_data/dbe_pilot_source.py) ·
 [Plan 36, Task 5](../plans/completed/36-new-york-dbe-naics-description-pilot.md#task-5-run-the-measured-pilot-and-record-the-disposition)
 
+The owner subsequently authorized implementing the pilot with synthetic
+fixtures under the working field assumption. The fixture implementation
+uses its own worksheet and layout identity. It exercises the documented
+sampling and review rules, detached replay, and independent reconciliation
+from the synthetic workbook. One test generates 201 eligible units, reviews
+200, and confirms 200 verified pairs against synthetic references. It also
+checks that the independent reconciler rejects rehashed changes to the
+sample and per-code counts. These checks measure software behavior.
+[Plan 37 synthetic workbook contract](../plans/37-stage-34a-dbe-source-qualification.md#synthetic-workbook-contract)
+
 ## Questions for owner routing
 
 Proposed routing is ADOT AZ UTRACS Technology Support for the delivery

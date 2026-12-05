@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import re
 import sys
 from collections import Counter, defaultdict
@@ -13,7 +14,7 @@ from zipfile import BadZipFile
 
 import polars as pl
 import reconcile_dbe_pilot as prior
-from reconcile_bea_io_tables import read_sheet
+from reconcile_bea_io_tables import NumericCell, read_sheet
 
 LAYOUT = 'synthetic-az-utracs-v1'
 HEADER = (
@@ -21,6 +22,7 @@ HEADER = (
     'DBE Status', 'Certified NAICS', 'NAICS Edition', 'Certifier', 'Certification Title',
 )
 CHECK = prior._check
+OUTCOMES = ('exact', 'broader', 'ambiguous', 'unmapped')
 
 
 def _hash(text):
@@ -49,6 +51,8 @@ def _workbook(data_dir, inputs):
     grid = read_sheet(raw, 'Synthetic AZ UTRACS DBE')
     CHECK(tuple(grid[0].get(i) for i in range(len(HEADER))) == HEADER, 'workbook header')
     CHECK(all(set(row) <= set(range(len(HEADER))) for row in grid.values()), 'workbook width')
+    CHECK(not any(isinstance(cell, NumericCell) for row in grid.values() for cell in row.values()),
+          'workbook requires text cells')
     delivered = max(grid)
     rows = {}
     for index in range(1, delivered + 1):
@@ -71,7 +75,7 @@ def _entity_key(text):
 
 
 def _name_tokens(name):
-    return set(name.split()) - {'llc', 'inc', 'ltd', 'corporation', 'company', 'co', 'the'}
+    return set(name.split()) - {'llc', 'inc', 'ltd', 'corp', 'corporation', 'company', 'co', 'the'}
 
 
 def _groups(rows, link_evidence):
@@ -140,6 +144,66 @@ def _selection(snapshot_id, rows, groups):
     return sample, units, {key: value for key, value in units.items() if key in selected}
 
 
+def _decision_key(decision):
+    return decision['outcome'], decision['code'], set(decision['candidates'])
+
+
+def _frozen_claims(frozen, decisions, item_ids):
+    files = {role: prior._pinned_record(record) for role, record in frozen['members'].items()}
+    role_rows = {
+        role: prior._jsonl(files[role]) for role in ('primary', 'second', 'adjudication')
+    }
+    primary, second, adjudicated = (
+        {entry['item_id']: entry for entry in role_rows[role]}
+        for role in ('primary', 'second', 'adjudication')
+    )
+    CHECK(
+        len(primary) == len(role_rows['primary'])
+        and len(second) == len(role_rows['second'])
+        and len(adjudicated) == len(role_rows['adjudication'])
+        and set(primary) == set(item_ids.values())
+        and set(second) <= set(primary)
+        and all(row['outcome'] in OUTCOMES for row in primary.values()),
+        'frozen review coverage',
+    )
+    disputes = {
+        item for item, entry in second.items()
+        if _decision_key(primary[item]) != _decision_key(entry)
+    }
+    CHECK(set(adjudicated) == disputes, 'frozen review coverage')
+    misses = {primary[item]['outcome'] for item, row in adjudicated.items()
+              if row['outcome'] == 'exact'}
+    queue = set()
+    by_outcome = {}
+    for outcome in OUTCOMES:
+        items = [item for item, row in primary.items() if row['outcome'] == outcome]
+        items.sort(key=lambda item: (_hash(f'20261205:{outcome}:{item}'), item))
+        if outcome != 'exact' and outcome not in misses:
+            items = items[:max(20, (len(items) + 9) // 10)]
+        queue.update(items)
+        by_outcome[outcome] = len(items)
+    coverage = {
+        'primary': len(primary),
+        'second': len(second),
+        'disagreements': len(disputes),
+        'changes': sum(_decision_key(primary[i]) != _decision_key(row)
+                       for i, row in adjudicated.items()),
+        'required_by_outcome': by_outcome,
+    }
+    CHECK(set(second) == queue and coverage == frozen['coverage'], 'frozen review coverage')
+    CHECK({**primary, **adjudicated} == decisions, 'frozen review outcomes')
+    time = prior._jsonl(files['time'])
+    CHECK(time and time == frozen['time'], 'frozen review logistics')
+    elapsed = time[0].get('elapsed_seconds')
+    CHECK(
+        time[0].get('review_mode') == 'synthetic'
+        and time[0].get('shared_model_weights') is False
+        and type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= 0,
+        'frozen review logistics',
+    )
+    return coverage
+
+
 def _review(data_dir, inputs, rows):
     work = data_dir / 'derived/dbe-qualification/work' / _identifier(inputs['review_id'])
     prepared = prior._json(prior._authenticate(work / 'prepare.json', inputs['prepare_sha256']))
@@ -172,13 +236,12 @@ def _review(data_dir, inputs, rows):
     decisions = {row['item_id']: row for row in annotations}
     CHECK(len(annotations) == len(decisions) and set(decisions) == set(item_ids.values()),
           'frozen review coverage')
-    for record in frozen['members'].values():
-        prior._pinned_record(record)
+    coverage = _frozen_claims(frozen, decisions, item_ids)
     with files['blind.csv'].open(newline='', encoding='utf-8') as stream:
         packet = {row['item_id']: row['description'] for row in csv.DictReader(stream)}
     CHECK(set(packet) == set(item_ids.values()), 'blind packet coverage')
     masked_empty = sum(not value for value in packet.values())
-    return sample, population, selected, item_ids, decisions, frozen['coverage'], masked_empty
+    return sample, population, selected, item_ids, decisions, coverage, masked_empty
 
 
 def _copy_status(population, item_ids, reference_text, dispositions):

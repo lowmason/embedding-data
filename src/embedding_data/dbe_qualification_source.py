@@ -1,8 +1,11 @@
 '''Offline intake for the assumed, synthetic Arizona DBE export layout.'''
 
+import fcntl
 import json
+import os
 import re
 import shutil
+import tempfile
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -48,9 +51,12 @@ def _read_rows(file: Path) -> list[tuple]:
         workbook = fastexcel.read_excel(file.read_bytes())
         if workbook.sheet_names != [SHEET]:
             raise PilotError('workbook must contain only the synthetic Arizona sheet')
-        rows = workbook.load_sheet(SHEET, header_row=None, dtypes='string').to_polars().rows()
+        table = workbook.load_sheet(
+            SHEET, header_row=None, schema_sample_rows=None, dtype_coercion='strict',
+        ).to_polars()
+        rows = table.rows()
     except fastexcel.FastExcelError as error:
-        raise PilotError('synthetic workbook cannot be read') from error
+        raise PilotError('synthetic workbook requires readable text cells') from error
     if not rows or rows[0] != HEADER:
         raise PilotError('workbook header differs from the synthetic layout')
     return rows[1:]
@@ -78,6 +84,27 @@ def _project(file: Path, receipt: dict) -> Snapshot:
                 certifier.strip() or None, f'{SHEET}:{number}:H–K',
             ))
     return Snapshot(rows, entries, receipt)
+
+
+def _publish_snapshot(
+    stage: Path, final: Path, ledger: Path, record: manifest.ManifestEntry,
+) -> None:
+    descriptor = os.open(ledger.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        with tempfile.TemporaryDirectory(dir=ledger.parent, prefix='.fixture-ledger-') as scratch:
+            staged_ledger = Path(scratch) / ledger.name
+            if ledger.exists():
+                shutil.copyfile(ledger, staged_ledger)
+            manifest.append_entries(staged_ledger, [record])
+            stage.rename(final)
+            try:
+                staged_ledger.replace(ledger)
+            except OSError:
+                final.rename(stage)
+                raise
+    finally:
+        os.close(descriptor)
 
 
 def import_snapshot(data_dir: Path, snapshot_id: str, intake_file: Path) -> str:
@@ -109,11 +136,9 @@ def import_snapshot(data_dir: Path, snapshot_id: str, intake_file: Path) -> str:
         }
         snapshot = _project(local_file, receipt)
         receipt.update(row_count=len(snapshot.rows), entry_count=len(snapshot.entries))
-        manifest_path = data_dir / 'raw/manifest.jsonl'
-        manifest.check_appendable(manifest_path, [record])
+        manifest_path = target_io.relative_file(data_dir, 'raw/manifest.jsonl')
         target_io.write_json(stage / 'snapshot.json', receipt)
-        stage.rename(final)
-        manifest.append_entries(manifest_path, [record])
+        _publish_snapshot(stage, final, manifest_path, record)
     finally:
         if stage.exists():
             shutil.rmtree(stage)

@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from test_dbe_qualification_measure import build_run
-from test_dbe_qualification_source import firm
+from test_dbe_qualification_source import firm, invoke
 
 from embedding_data import target_io
 from embedding_data.manifest import sha256_file
@@ -82,3 +82,36 @@ def test_independent_reconcile_detects_consistent_rehash(tmp_path):
     result = independently_reconcile(root, repin_swapped_sample(work, run, descriptions))
     assert result.returncode == 1
     assert 'sample' in result.stderr
+
+
+def test_reconcile_shared_address_with_unrelated_corporate_names(tmp_path):
+    root, _, run, pin = build_run(tmp_path, [
+        firm('Ship chilled produce through southwestern states', firm_id=None, name='Atlas Corp'),
+        firm('Haul frozen seafood past state borders', firm_id=None, name='Birch Corp'),
+    ])
+    report = json.loads((run / 'report.json').read_text())
+    assert report['confirmed_firms'] == 2
+    result = independently_reconcile(root, pin)
+    assert (result.returncode, result.stdout.strip()) == (0, 'equal'), result.stderr
+
+
+def test_verifiers_refuse_rehashed_review_coverage(tmp_path):
+    root, work, run, _ = build_run(tmp_path, [firm('Haul chilled fruit through Arizona')])
+    frozen = work / 'frozen/review.json'
+    review_receipt = json.loads(frozen.read_text())
+    review_receipt['coverage']['second'] = 777
+    target_io.write_json(frozen, review_receipt)
+    inputs = run / 'inputs.json'
+    stored = json.loads(inputs.read_text())
+    stored['inputs']['review_sha256'] = sha256_file(frozen)
+    target_io.write_json(inputs, stored)
+    report = run / 'report.json'
+    stored_report = json.loads(report.read_text())
+    stored_report['review_coverage']['second'] = 777
+    target_io.write_json(report, stored_report)
+    pin = repin_output(run)
+    independent = independently_reconcile(root, pin)
+    replay = invoke(root, 'verify', 'run', '--outputs-sha256', pin)
+    assert (independent.returncode, replay.returncode) == (1, 2)
+    assert 'frozen review coverage' in independent.stderr
+    assert 'frozen review coverage' in replay.stderr

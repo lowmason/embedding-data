@@ -1,8 +1,24 @@
 import csv
 import json
 
-from test_dbe_pilot_review import decision, review_files
+from test_dbe_pilot_review import decision
+from test_dbe_pilot_review import review_files as legacy_review_files
 from test_dbe_qualification_source import cli, firm, intake, invoke
+
+from embedding_data.manifest import sha256_file
+
+def review_files(tmp_path, primary, second, adjudication):
+    inputs = legacy_review_files(tmp_path, primary, second, adjudication)
+    receipt = json.loads(inputs.read_text())
+    time = tmp_path / 'time.jsonl'
+    time.write_text(json.dumps({
+        'review_mode': 'synthetic',
+        'shared_model_weights': False,
+        'elapsed_seconds': 3600,
+    }) + '\n')
+    receipt['members']['time']['sha256'] = sha256_file(time)
+    inputs.write_text(json.dumps(receipt))
+    return inputs
 
 def prepare(tmp_path, rows):
     root = tmp_path / 'data'
@@ -74,3 +90,37 @@ def test_freeze_refuses_changed_sample(tmp_path):
                     '--primary', tmp_path / 'absent', '--out', tmp_path / 'second.csv')
     assert result.returncode == 2
     assert 'sample.json' in result.stderr
+
+
+def test_blind_packet_masks_normalized_firm_name(tmp_path):
+    name = 'Ａｔｌａｓ Corp'
+    _, work, _, _ = prepare(tmp_path, [firm(f'{name} transports chilled fruits', name=name)])
+    with (work / 'blind.csv').open(newline='') as file:
+        item, = csv.DictReader(file)
+    assert item['description'] == 'transports chilled fruits'
+
+
+def test_freeze_refuses_if_snapshot_is_missing(tmp_path):
+    root, work, _, pin = prepare(tmp_path, [firm('Haul refrigerated food')])
+    with (work / 'blind.csv').open(newline='') as file:
+        primary = [decision(item['item_id']) for item in csv.DictReader(file)]
+    inputs = review_files(
+        tmp_path, primary, [dict(row, reviewer_id='second') for row in primary], [],
+    )
+    (root / 'raw/dbe-qualification/snapshot/directory.xlsx').unlink()
+    result = invoke(root, 'freeze', 'review', '--prepare-sha256', pin, '--review-inputs', inputs)
+    assert result.returncode == 2
+    assert not (work / 'frozen').exists()
+
+
+def test_freeze_requires_fixture_review_logistics(tmp_path):
+    root, work, _, pin = prepare(tmp_path, [firm('Haul refrigerated food')])
+    with (work / 'blind.csv').open(newline='') as file:
+        primary = [decision(item['item_id']) for item in csv.DictReader(file)]
+    inputs = legacy_review_files(
+        tmp_path, primary, [dict(row, reviewer_id='second') for row in primary], [],
+    )
+    result = invoke(root, 'freeze', 'review', '--prepare-sha256', pin, '--review-inputs', inputs)
+    assert result.returncode == 2
+    assert 'review logistics' in result.stderr
+    assert not (work / 'frozen').exists()
