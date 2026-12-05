@@ -153,6 +153,8 @@ def test_stage9_parity_with_annual_members_and_unselected_category(
         {
             'source_row': i,
             'occupation_code_lookup_id': 'occupation-' + b,
+            'QOCC': '4' if b == 'b' else '0',
+            'occupation_flag_partial': b == 'a',
             'acs_component_year': year,
             'acs_sample_id': f'us{year}a',
         }
@@ -245,6 +247,7 @@ def test_stage9_parity_with_annual_members_and_unselected_category(
         'unit_b': 'feature:acs_sex:1',
         'measure': 'share',
     }
+    slots.append({**row, 'measure': 'annual_average_total'})
     slots.extend(
         [profile, {**row, 'unit_a': '00-missing-origin'}, {**row, 'unit_b': '00-missing-endpoint'}]
     )
@@ -266,6 +269,12 @@ def test_stage9_parity_with_annual_members_and_unselected_category(
             'sample_id': 'us2024c',
             'flag_rules': membership_rules(),
             'node_paths': nodes,
+            'annual_average_weights': {
+                prod.product_id: dict.fromkeys(
+                    ('reference', 'annual_core', 'all_components', 'recent_components'),
+                    'synthetic delivered-weight interpretation',
+                )
+            },
             'profile_rules': profile_rules,
             'registry_paths': {'acs_code_lookup': codes, 'acs_area_lookup': areas},
         },
@@ -275,11 +284,24 @@ def test_stage9_parity_with_annual_members_and_unselected_category(
     assert table.filter(family='worker_profile')['full'][0]['estimate'] == pytest.approx(1 / 3)
     assert table.filter(unit_a='00-missing-origin')['full'][0]['estimate'] is None
     actual = table.filter(
-        family='staffing_pattern', unit_a=row['unit_a'], unit_b=row['unit_b']
+        family='staffing_pattern',
+        unit_a=row['unit_a'],
+        unit_b=row['unit_b'],
+        measure='forward_share',
     ).row(0, named=True)
     absent = table.filter(
         (pl.col('family') == 'staffing_pattern') & (pl.col('unit_b') != row['unit_b'])
     )
+    total = table.filter(measure='annual_average_total').row(0, named=True)
+    assert 'occupation_flag_partial' in selected['flags']
+    assert 'source_evidence_QOCC_allocated' not in selected['flags']
+    for panel in ('full', 'recent'):
+        assert actual[panel]['flags'] == selected['flags']
+        assert total[panel]['estimate'] == actual[panel]['cell_mass']
+        assert total[panel]['flags'] == selected['flags']
+        assert all(
+            f == ['size_gate_pending'] for f in absent[panel].struct.field('flags').to_list()
+        )
     assert absent.height == 129
     assert absent['full'].struct.field('estimate').unique().to_list() == [0.0]
     assert (
@@ -332,6 +354,7 @@ def test_fractional_workplace_denominator(tmp_path, view, origin, factor, empty)
             {
                 'source_row': i,
                 'industry_code_lookup_id': 'industry-' + code,
+                'industry_flag_partial': code == 'b',
                 'workplace_factor_key': key,
                 'PERWT': Decimal(mass),
                 'acs_component_year': year,
@@ -380,6 +403,8 @@ def test_fractional_workplace_denominator(tmp_path, view, origin, factor, empty)
         assert actual['paired_reason'] == 'full:zero_denominator,recent:zero_denominator'
         assert actual['undefined_paired_replicates'] == list(panels.IDS)
         return
+    assert 'industry_flag_partial' not in actual['full']['flags']
+    assert 'size_gate_pending' in actual['full']['flags']
     assert actual['full']['fractional_support_mass'] == 2 * factor
     assert actual['full']['denominator_fractional_support_mass'] == 3 * factor
     assert actual['full']['denominator_mass'] == 12 * factor

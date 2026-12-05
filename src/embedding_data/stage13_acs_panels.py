@@ -800,7 +800,8 @@ def _stage9(source, rows, metadata, years, scratch):
                 series.append(_mass(n, d, value, reason, exact=not allocated))
         point_den = denominator.get(0, {})
         point_cell = numerator.get(0, {})
-        panel = _support(series, components, point_den.get('flags', []), years)
+        flags = {'size_gate_pending', *point_cell.get('flags', [])}
+        panel = _support(series, components, flags, years)
         panel.update(supplement(0, point_cell, point_den))
         yield panel, series
 
