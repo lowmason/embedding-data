@@ -407,7 +407,7 @@ def prepare_v12_delivery(profile, ddi, frame):
     return ddi, pl.concat([frame, *additions])
 
 
-def install_counted_guards(monkeypatch, counts):
+def install_counted_guards(monkeypatch, counts, *, allow_mock_transport=False):
     '''Count before denial at actual transports, bound clients and protected file paths.'''
     import builtins
     import io
@@ -424,6 +424,7 @@ def install_counted_guards(monkeypatch, counts):
         acs_benchmark_extract,
         acs_mapping_references,
         cps_benchmark_extract,
+        cps_flow_references,
         geography_references,
         ipums_census_access,
         ipums_references,
@@ -441,7 +442,7 @@ def install_counted_guards(monkeypatch, counts):
     seams = [
         ('network', socket, ('create_connection',)),
         ('network', socket.socket, ('connect', 'connect_ex')),
-        ('network', httpx, ('get', 'post', 'request', 'stream', 'Client', 'AsyncClient')),
+        ('network', httpx, ('get', 'post', 'request', 'stream', 'AsyncClient')),
         ('environment_file', dotenv, ('load_dotenv', 'dotenv_values')),
         ('environment_file', ipums_census_access, ('dotenv_values', 'read_credential')),
         ('live_client', ipumspy, ('IpumsApiClient',)),
@@ -456,6 +457,24 @@ def install_counted_guards(monkeypatch, counts):
         for name in names:
             monkeypatch.setattr(owner, name, partial(deny, category))
             probes.append((category, partial(getattr(owner, name), 'guard-probe')))
+
+    client = httpx.Client
+    make_flow_client = cps_flow_references.make_client
+
+    def guarded_client(*args, **kwargs):
+        if (allow_mock_transport and type(kwargs.get('transport')) is httpx.MockTransport
+                and kwargs.get('proxy') is None and kwargs.get('mounts') is None):
+            return client(*args, **kwargs)
+        deny('network')
+
+    def guarded_flow_client(transport=None):
+        if allow_mock_transport and type(transport) is httpx.MockTransport:
+            return make_flow_client(transport)
+        deny('live_client')
+
+    monkeypatch.setattr(httpx, 'Client', guarded_client)
+    monkeypatch.setattr(cps_flow_references, 'make_client', guarded_flow_client)
+    probes.extend([('network', guarded_client), ('live_client', guarded_flow_client)])
 
     production = Path('/Users/lowell/Projects/embedding-data')
     environment_files = {production / '.env', paths.PROJECT_ROOT / '.env'}

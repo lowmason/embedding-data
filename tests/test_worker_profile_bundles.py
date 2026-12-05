@@ -175,8 +175,8 @@ def _reject_incomplete_aggregates(directory, tmp_path):
 
 
 def test_offline_stage12_chain(tmp_path, monkeypatch, capsys):
-    case = seed_stage12_chain(tmp_path, monkeypatch)
     from collections import Counter
+    from functools import partial
 
     from embedding_data import (
         acs_mapping_bundle,
@@ -189,7 +189,8 @@ def test_offline_stage12_chain(tmp_path, monkeypatch, capsys):
     )
 
     counts = Counter()
-    install_counted_guards(monkeypatch, counts)
+    case = seed_stage12_chain(tmp_path, monkeypatch,
+                              guard=partial(install_counted_guards, counts=counts))
 
     def forbidden(*args, **kwargs):
         counts['upstream'] += 1
