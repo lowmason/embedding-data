@@ -44,6 +44,14 @@ def _parser() -> argparse.ArgumentParser:
     copies.add_argument('--references', type=Path, required=True)
     copies.add_argument('--references-sha256', required=True)
     copies.add_argument('--out', type=Path, required=True)
+    measure = commands.add_parser('measure')
+    measure.add_argument('run_id')
+    measure.add_argument('--data-dir', type=Path, required=True)
+    measure.add_argument('--run-inputs', type=Path, required=True)
+    verify = commands.add_parser('verify')
+    verify.add_argument('run_id')
+    verify.add_argument('--data-dir', type=Path, required=True)
+    verify.add_argument('--outputs-sha256', required=True)
     return parser
 
 
@@ -57,6 +65,12 @@ def _run(args: argparse.Namespace) -> str:
     if args.command == 'import-snapshot':
         pin = source.import_snapshot(args.data_dir, args.snapshot_id, args.intake)
         return f'snapshot_sha256={pin}'
+    if args.command == 'measure':
+        pin = measurement.measure(args.data_dir, args.run_id, args.run_inputs)
+        return f'outputs_sha256={pin}'
+    if args.command == 'verify':
+        measurement.verify(args.data_dir, args.run_id, args.outputs_sha256)
+        return 'equal'
     work = _work_dir(args.data_dir, args.review_id)
     if args.command == 'prepare':
         snapshot = source.load_snapshot(args.data_dir, args.snapshot_id, args.snapshot_sha256)

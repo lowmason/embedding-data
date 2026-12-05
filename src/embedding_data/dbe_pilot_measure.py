@@ -1,17 +1,35 @@
 '''NAICS evidence, wording checks and verified DBE units.'''
 
+import csv
 import json
+import math
 import re
-from collections import defaultdict
-from dataclasses import dataclass
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
 
 from embedding_data import manifest, target_io
-from embedding_data.dbe_pilot_review import FrozenReview, PreparedReview, exact_key
-from embedding_data.dbe_pilot_source import PilotError, read_jsonl, read_pinned_json
+from embedding_data.dbe_pilot_review import (
+    OUTCOMES,
+    FrozenReview,
+    PreparedReview,
+    exact_key,
+    load_frozen,
+    load_prepared,
+)
+from embedding_data.dbe_pilot_source import (
+    PilotError,
+    load_snapshot,
+    permitted,
+    read_jsonl,
+    read_pinned_json,
+    write_jsonl,
+)
 
 COPY_CUTOFF = 0.80
 MIN_TRIGRAM_TEXT = 8
@@ -491,3 +509,243 @@ def verify_units(
             )
         )
     return output
+
+
+PER_CODE_FIELDS = (
+    'code',
+    'exact_units',
+    'verified_units',
+    'exact_texts',
+    'verified_texts',
+    'exact_confirmed_firms',
+    'verified_confirmed_firms',
+    'exact_provisional_units',
+    'verified_provisional_units',
+)
+RUN_MEMBERS = {'inputs.json', 'report.json', 'per_code.csv', 'units.jsonl'}
+COST_FIELDS = {
+    'elapsed_seconds',
+    'reviewer_hours',
+    'adjudicator_hours',
+    'compute_seconds',
+    'storage_bytes',
+    'direct_spend_usd',
+}
+
+
+def _coverage(exact: list[Unit], verified: list[Unit], code: str) -> dict:
+    return {
+        'code': code,
+        'exact_units': len(exact),
+        'verified_units': len(verified),
+        'exact_texts': len({unit.description_key for unit in exact}),
+        'verified_texts': len({unit.description_key for unit in verified}),
+        'exact_confirmed_firms': len({u.firm_group_id for u in exact if u.firm_group_id}),
+        'verified_confirmed_firms': len(
+            {u.firm_group_id for u in verified if u.firm_group_id}
+        ),
+        'exact_provisional_units': sum(unit.firm_group_id is None for unit in exact),
+        'verified_provisional_units': sum(unit.firm_group_id is None for unit in verified),
+    }
+
+
+def _rate(count: int, denominator: int) -> float | None:
+    return count / denominator if denominator else None
+
+
+def summarize(
+    units: list[Unit], references: References, diagnostics: dict
+) -> tuple[dict, list[dict]]:
+    exact_by_code = defaultdict(list)
+    verified_by_code = defaultdict(list)
+    outcomes = Counter({outcome: 0 for outcome in OUTCOMES})
+    flags = Counter()
+    losses = Counter({reason: 0 for reason in PRIMARY_FAILURES})
+    for unit in units:
+        outcomes[unit.outcome] += 1
+        flags.update(unit.flags)
+        if unit.outcome == 'exact':
+            exact_by_code[unit.code].append(unit)
+            if unit.verified:
+                verified_by_code[unit.code].append(unit)
+            else:
+                if unit.primary_failure not in PRIMARY_FAILURES:
+                    raise PilotError('unverified exact unit lacks a primary reason')
+                losses[unit.primary_failure] += 1
+        elif unit.verified:
+            raise PilotError('verified unit lacks exact text support')
+    per_code = [
+        _coverage(exact_by_code[code], verified_by_code[code], code)
+        for code in references.leaves
+    ]
+    exact_n = outcomes['exact']
+    verified_n = sum(row['verified_units'] for row in per_code)
+    exact_provisional = sum(row['exact_provisional_units'] for row in per_code)
+    verified_provisional = sum(row['verified_provisional_units'] for row in per_code)
+    provisional = sum(unit.firm_group_id is None for unit in units)
+    confirmed = len(units) - provisional
+    if exact_n != sum(row['exact_units'] for row in per_code):
+        raise PilotError('text exact coverage does not close to the canonical universe')
+    if exact_n - verified_n != sum(losses.values()):
+        raise PilotError('unverified exact units do not close to the loss totals')
+    counts = Counter(unit.description_key for unit in units)
+    report = {
+        **diagnostics,
+        'denominator': len(units),
+        'text_only_exact_n': exact_n,
+        'verified_pair_n': verified_n,
+        'text_only_exact_rate': _rate(exact_n, len(units)),
+        'verified_pair_yield': _rate(verified_n, len(units)),
+        'provisional_units': provisional,
+        'provisional_exact_n': exact_provisional,
+        'provisional_verified_n': verified_provisional,
+        'confirmed_denominator': confirmed,
+        'confirmed_exact_n': exact_n - exact_provisional,
+        'confirmed_verified_n': verified_n - verified_provisional,
+        'confirmed_text_only_exact_rate': _rate(exact_n - exact_provisional, confirmed),
+        'confirmed_verified_pair_yield': _rate(verified_n - verified_provisional, confirmed),
+        'outcome_counts': dict(outcomes),
+        'flag_counts': dict(flags),
+        'primary_failure_counts': dict(losses),
+        'primary_failure_order': list(PRIMARY_FAILURES),
+        'distinct_texts': len(counts),
+        'repeated_text_keys': sum(n > 1 for n in counts.values()),
+        'repeated_text_units': sum(n for n in counts.values() if n > 1),
+        'largest_text_group_units': max(counts.values(), default=0),
+        'confirmed_firms': len({u.firm_group_id for u in units if u.firm_group_id}),
+        'max_units_per_confirmed_firm': max(
+            Counter(u.firm_group_id for u in units if u.firm_group_id).values(),
+            default=0,
+        ),
+    }
+    return report, per_code
+
+
+def _software_record() -> dict:
+    project = Path(__file__).resolve().parents[2]
+    modules = Path(__file__).parent
+    paths = [project / 'uv.lock', project / 'pyproject.toml']
+    paths.extend(
+        modules / name
+        for name in (
+            'dbe_pilot.py',
+            'dbe_pilot_source.py',
+            'dbe_pilot_review.py',
+            'dbe_pilot_measure.py',
+            'manifest.py',
+            'target_io.py',
+            'geography_references.py',
+        )
+    )
+    return {
+        'python': sys.version,
+        'polars': pl.__version__,
+        'hashes': {
+            path.relative_to(project).as_posix(): manifest.sha256_file(path) for path in paths
+        },
+    }
+
+
+def _pinned_member(inputs: dict, role: str) -> tuple[Path, str]:
+    record = inputs[role]
+    return Path(record['path']), record['sha256']
+
+
+def _measure_data(data_dir: Path, inputs: dict) -> tuple[list[Unit], dict, list[dict]]:
+    snapshot = load_snapshot(data_dir, inputs['snapshot_id'], inputs['snapshot_sha256'])
+    review_id = inputs['review_id']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', review_id):
+        raise PilotError('invalid review ID')
+    work = target_io.relative_file(data_dir, f'derived/ny_dbe/pilot-work/{review_id}')
+    frozen = load_frozen(work, inputs['review_sha256'])
+    if frozen.receipt['prepare_sha256'] != inputs['prepare_sha256']:
+        raise PilotError('frozen review was prepared from a different inventory')
+    prepared = load_prepared(work, inputs['prepare_sha256'])
+    expected_rows = [dict(asdict(row), address=list(row.address)) for row in snapshot.rows]
+    if (
+        prepared.receipt['snapshot_id'] != inputs['snapshot_id']
+        or prepared.rows != expected_rows
+        or prepared.entries != [asdict(entry) for entry in snapshot.entries]
+    ):
+        raise PilotError('preparation differs from pinned snapshot')
+    references = select_references(data_dir, *_pinned_member(inputs, 'references'))
+    evidence, evidence_pin = _pinned_member(inputs, 'evidence')
+    read_pinned_json(evidence, evidence_pin, 'copy and edition evidence')
+    costs_file, cost_pin = _pinned_member(inputs, 'costs')
+    costs = read_pinned_json(costs_file, cost_pin, 'cost input')
+    if not COST_FIELDS <= costs.keys() or any(
+        type(costs[field]) not in (int, float)
+        or not math.isfinite(costs[field])
+        or costs[field] < 0
+        for field in COST_FIELDS
+    ):
+        raise PilotError('incomplete or invalid cost inputs')
+    units = verify_units(prepared, frozen, references, evidence)
+    blanks = sum(not row['description_key'] for row in prepared.assignments)
+    diagnostics = {
+        'raw_rows': len(snapshot.rows),
+        'blank_rows': blanks,
+        'collapsed_rows': len(snapshot.rows) - blanks - len(units),
+        'entry_kind_counts': dict(Counter(entry.kind for entry in snapshot.entries)),
+        'linkage_counts': dict(Counter(row['status'] for row in prepared.linkage)),
+        'masked_texts': len(prepared.receipt['masked_items']),
+        'masked_to_empty': len(prepared.receipt['empty_items']),
+        'review_coverage': frozen.receipt['coverage'],
+        'cost': costs,
+        'aggregate_publication_permitted': permitted(
+            snapshot.receipt['permissions'],
+            'publish_aggregates',
+            {'per_code', 'report'},
+        ),
+    }
+    summary, per_code = summarize(units, references, diagnostics)
+    return units, summary, per_code
+
+
+def _write_measurement(directory: Path, data_dir: Path, inputs: dict) -> None:
+    units, summary, per_code = _measure_data(data_dir, inputs)
+    write_jsonl(directory / 'units.jsonl', (asdict(unit) for unit in units))
+    target_io.write_json(directory / 'report.json', summary)
+    with (directory / 'per_code.csv').open('x', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=PER_CODE_FIELDS, lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(per_code)
+
+
+def measure(data_dir: Path, run_id: str, run_inputs: Path) -> str:
+    inputs = json.loads(run_inputs.read_text(encoding='utf-8'))
+    metadata = {
+        'run_id': run_id,
+        'schema': 'ny-dbe-naics-pilot-v1',
+        'inputs': inputs,
+        'software': _software_record(),
+    }
+    final, stage = target_io.stage(data_dir / 'derived/ny_dbe/pilot', run_id, data_dir)
+    _write_measurement(stage, data_dir, inputs)
+    target_io.write_json(stage / 'inputs.json', metadata)
+    files = target_io.inventory(stage, sorted(RUN_MEMBERS))
+    target_io.write_json(stage / 'outputs.json', files)
+    target_io.verify_inventory(stage, files, RUN_MEMBERS)
+    stage.rename(final)
+    return manifest.sha256_file(final / 'outputs.json')
+
+
+def verify(data_dir: Path, run_id: str, outputs_sha256: str) -> None:
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', run_id):
+        raise PilotError('invalid pilot run ID')
+    directory = target_io.relative_file(data_dir, f'derived/ny_dbe/pilot/{run_id}')
+    records = read_pinned_json(directory / 'outputs.json', outputs_sha256, 'pilot output')
+    target_io.verify_inventory(directory, records, RUN_MEMBERS)
+    metadata = json.loads((directory / 'inputs.json').read_text(encoding='utf-8'))
+    if (
+        metadata['run_id'] != run_id
+        or metadata['schema'] != 'ny-dbe-naics-pilot-v1'
+        or metadata['software'] != _software_record()
+    ):
+        raise PilotError('run identity or replay software differs')
+    with tempfile.TemporaryDirectory(prefix='ny-dbe-replay-') as scratch:
+        replay_root = Path(scratch)
+        _write_measurement(replay_root, data_dir, metadata['inputs'])
+        for name in RUN_MEMBERS - {'inputs.json'}:
+            if target_io.file_record(replay_root / name) != records[name]:
+                raise PilotError(f'replayed {name} differs')
