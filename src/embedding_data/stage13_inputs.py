@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -83,8 +84,7 @@ def load_selection(path: Path) -> dict:
     for record in selection['runs'].values():
         _record(record)
     identities = {k: (r['id'], r['sha256']) for k, r in selection['runs'].items()}
-    if any(i == APPROVED[k][0] or p == APPROVED[k][1] for k, (i, p) in identities.items()):
-        _require(identities == APPROVED, 'mixed production selection')
+    _require(identities == APPROVED, 'unapproved production selection')
     return selection
 
 
@@ -102,11 +102,25 @@ def _json_member(path, record):
     return _object(raw)
 
 
+def _file_identity(stat):
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _still_selected(path, identity):
+    _require(_file_identity(path.lstat()) == identity, f'{path.name}: selected file changed')
+
+
 def _bytes(path, record):
-    _require(isinstance(record, dict) and isinstance(record.get('sha256'), str)
-             and PIN.fullmatch(record['sha256']) and type(record.get('size')) is int
-             and path.is_file() and path.stat().st_size == record['size']
-             and manifest.sha256_file(path) == record['sha256'], f'{path.name}: hash or size')
+    with path.open('rb') as stream:
+        stat = os.fstat(stream.fileno())
+        identity = _file_identity(stat)
+        _require(isinstance(record, dict) and isinstance(record.get('sha256'), str)
+                 and PIN.fullmatch(record['sha256']) and type(record.get('size')) is int
+                 and stat.st_size == record['size']
+                 and hashlib.file_digest(stream, 'sha256').hexdigest() == record['sha256'],
+                 f'{path.name}: hash or size')
+    _still_selected(path, identity)
+    return identity
 
 
 def _metadata(path):
@@ -116,8 +130,11 @@ def _metadata(path):
                     schema={k: str(v) for k, v in schema.items()})
 
 
-def _check_table(path, record, expected=None):
-    metadata = _metadata(path)
+def _check_table(path, record, identity, expected=None):
+    with path.open('rb') as stream:
+        _require(_file_identity(os.fstat(stream.fileno())) == identity, 'selected file changed')
+        metadata = _metadata(stream)
+    _still_selected(path, identity)
     _require(record.keys() == {'sha256', 'size', *metadata} and type(record['rows']) is int
              and all(record[k] == v for k, v in metadata.items()), 'Parquet metadata')
     if expected is not None:
@@ -170,9 +187,7 @@ def open_run(data_dir: Path, key: str, record: dict, *,
              members: frozenset[str] | None) -> PinnedRun:
     _record(record)
     _require(key in ROOTS, 'unknown run')
-    approved_id, approved_pin = APPROVED[key]
-    if record['id'].startswith(approved_id) or record['sha256'] == approved_pin:
-        _require((record['id'], record['sha256']) == APPROVED[key], 'unaccepted publication')
+    _require((record['id'], record['sha256']) == APPROVED[key], 'unaccepted publication')
     file = target_io.relative_file(data_dir, f'{ROOTS[key]}/{record["id"]}/outputs.json')
     raw = file.read_bytes()
     _require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'detached inventory pin')
@@ -200,12 +215,11 @@ def open_run(data_dir: Path, key: str, record: dict, *,
         _require(requested == {'inputs.json', 'report.json', *(n + '.parquet' for n in tables)},
                  'wrong publication members')
     selected = {n: paths[n] for n in sorted(requested)}
-    for name, path in selected.items():
-        _bytes(path, inventory[name])
+    identities = {n: _bytes(path, inventory[n]) for n, path in selected.items()}
     for name, path in selected.items():
         if path.suffix == '.parquet':
             schema = profiles.SCHEMAS[path.stem] if key in BUNDLES else None
-            _check_table(path, inventory[name], schema)
+            _check_table(path, inventory[name], identities[name], schema)
     inputs = _json_member(selected['inputs.json'], inventory['inputs.json'])
     _identity(key, record['id'], inputs)
     if key in BUNDLES:
@@ -213,6 +227,8 @@ def open_run(data_dir: Path, key: str, record: dict, *,
         _require(report.get('contract') == profiles.VERSION
                  and report.get('bundle') == BUNDLES[key],
                  'wrong report identity')
+    for name, path in selected.items():
+        _still_selected(path, identities[name])
     return PinnedRun(data_dir, key, record['id'], record['sha256'],
                      {n: inventory[n] for n in selected}, selected, inputs, whole)
 
@@ -299,8 +315,8 @@ def open_delivery(data_dir: Path, ipums: PinnedRun, profile: str, *, data_member
             _bytes(file, citation)
     parquet = target_io.relative_file(data_dir, relative)
     if data_members:
-        _bytes(parquet, record['parquet_record'])
-        _check_table(parquet, record['parquet_record'])
+        identity = _bytes(parquet, record['parquet_record'])
+        _check_table(parquet, record['parquet_record'], identity)
     original = _json_member(files[0], next(c for c in citations if c['path'] == paths[0]))
     definition = ipums_ddi.read_definition(files[0])
     ddi = ipums_ddi.read_ddi(files[1])
@@ -313,6 +329,8 @@ def open_delivery(data_dir: Path, ipums: PinnedRun, profile: str, *, data_member
              and all(c['samples'] == list(samples) and c['collection'] == collection
                      and c['extract_number'] == int(match[1]) for c in citations),
              'delivery definition, DDI or sample order')
+    if data_members:
+        _still_selected(parquet, identity)
     return PinnedDelivery(profile, name, samples, definition, ddi, citations, files[0], files[1],
                           files[2] if data_members else None, parquet if data_members else None,
                           record['parquet_record'])
