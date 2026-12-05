@@ -1,6 +1,6 @@
 # New York DBE business descriptions and six-digit NAICS
 
-**Status:** Draft for owner review · Stage 34 · O34 · 2026-12-05
+**Status: COMPLETE (2026-12-05)** · Stage 34 · O34 · [Measured finding](../findings/stage-34-new-york-dbe-naics-description-pilot.md)
 
 ## Intent
 
@@ -10,8 +10,8 @@ verified, independently worded pair with a certified work type. Report both
 rates and observed per-code counts for one snapshot of the New York State
 Unified Certification Program (NYSUCP) directory. Use the findings to decide
 whether to admit, hold, or reject the source for the proposed Stage 36 use.
-[Roadmap](naics-evaluation-data-roadmap.md#december-1-stage-entries) ·
-[Stage 33 admission and provenance](completed/code-text-corpus.md#admission-and-provenance)
+[Roadmap](../naics-evaluation-data-roadmap.md#december-1-stage-entries) ·
+[Stage 33 admission and provenance](code-text-corpus.md#admission-and-provenance)
 
 The snapshot includes every directory row, including firms based outside New
 York. The findings describe that certification population at the selected
@@ -44,7 +44,7 @@ linkage rules below are proposed design choices.
    repository's host and owner gates for any production acquisition or write.
    [Export catalog](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program) ·
    [Open NY terms](https://data.ny.gov/dataset/OPEN-NY-Terms-Of-Use/77gx-ii52) ·
-   [Repository production rules](../CLAUDE.md#task-checks-and-integration)
+   [Repository production rules](../../CLAUDE.md#task-checks-and-integration)
 2. Validate the delivered header and layout before parsing. `Business
    Description` comes from the firm's certification application. The older
    dictionary describes numbered certification slots. Current column metadata
@@ -80,7 +80,7 @@ codes and titles, certifiers, and copy flags. Mask explicit NAICS code tokens
 within the text while preserving activity details. Report how many texts need
 masking and how many have no activity wording left. Keep those items in scope
 and record them as unmapped when the remaining text supplies no label.
-[Stage 33 text rules](completed/code-text-corpus.md#group-and-text-rules) ·
+[Stage 33 text rules](code-text-corpus.md#group-and-text-rules) ·
 [NAICS 2022 manual](https://www.census.gov/naics/reference_files_tools/2022_NAICS_Manual.pdf)
 
 | Text outcome | Evidence required |
@@ -121,7 +121,7 @@ the crosswalk leaves more than one destination or part of the native industry
 unresolved. Unknown editions, malformed codes, and absent certification
 remain visible reasons for a missing verified pair. Obtain edition or
 assignment clarification from publisher documentation or a documented
-publisher response where needed. [Stage 4 code bundle](../README.md#classification-references-and-canonical-ita-bundles) ·
+publisher response where needed. [Stage 4 code bundle](../../README.md#classification-references-and-canonical-ita-bundles) ·
 [Census code lists and concordances](https://www.census.gov/naics/)
 
 For a multi-code record, the frozen blind judgment provides independent
@@ -149,7 +149,7 @@ copy or template flags from verified yield while preserving the text outcome.
 Record within-source duplication separately and show its concentration in the
 totals. The copy review uses the description and matched text evidence, with
 the certification result hidden.
-[Stage 33 reference-copy rules](completed/code-text-corpus.md#group-and-text-rules)
+[Stage 33 reference-copy rules](code-text-corpus.md#group-and-text-rules)
 
 ## Measurements and decision
 
@@ -185,7 +185,7 @@ when missing evidence or an unresolved use decision prevents admission.
 shows the source is unsuitable. State the evidence and the affected fields
 and uses. The owner makes the disposition. Stage 36 still requires its own
 applicable protected-source clearance on the admitted subset.
-[Stage 33 benchmark exclusions](completed/code-text-corpus.md#benchmark-exclusion-rules)
+[Stage 33 benchmark exclusions](code-text-corpus.md#benchmark-exclusion-rules)
 
 ## Deliverables and acceptance
 

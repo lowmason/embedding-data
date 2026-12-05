@@ -6,7 +6,7 @@ code based on text alone to **708 of 2,176 units (32.54%)**. The verified
 pair yield was **0 of 2,176 (0.00%)**. The publisher evidence leaves the
 certification entries' NAICS edition unresolved, and fitting rights for
 firm-authored descriptions remain open.
-[Approved design](../new-york-dbe-naics-description-pilot.md)
+[Approved design](../completed/new-york-dbe-naics-description-pilot.md)
 
 ## Snapshot rates and coverage
 

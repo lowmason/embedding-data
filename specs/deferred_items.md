@@ -420,3 +420,12 @@ Stage 15 Task 5. The original deferral below records the November decision.
       because it sends the diff to OpenAI and no approval was given. Only the opus
       code-reviewer seat ran. Size: quick-fix. Done when: the owner approves a Codex review of
       the branch range and its findings are triaged, or the owner drops the seat.
+
+## 36-new-york-dbe-naics-description-pilot — 2026-12-05
+- [ ] Revisit the Stage 36 Hold on the New York DBE source (Plan 36 Task 5 and
+      owner disposition). The pilot yielded zero verified pairs. Fitting and
+      field redistribution rights remain unresolved. Size: design. Revisit if:
+      the owner records authoritative evidence that identifies the NAICS edition
+      for applicable entries in the pinned export and clarifies the rights to
+      fit on and redistribute firm-authored descriptions.
+      [Stage 34 finding](findings/stage-34-new-york-dbe-naics-description-pilot.md)

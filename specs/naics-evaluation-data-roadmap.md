@@ -112,14 +112,17 @@ must have its overlap assessed before it can serve as evidence for judging that 
 > Stage 33: COMPLETE (2026-12-05) — implemented by plan 35 (specs/plans/completed/35-code-text-corpus.md). Its Handoff section names what Stages 34–37 and 40 consume.
 > Next: resume the roadmap.
 
-- [ ] Stage 34: Measure NAICS business-description pairs
+- [x] Stage 34: Measure NAICS business-description pairs
       Objective: Establish how often a firm's own description supports an exact six-digit NAICS 2022 label.
       Outcomes: O34
       Consumes: Stage 33's [source-role register](completed/code-text-corpus.md#source-role-register) and [admission requirements](completed/code-text-corpus.md#admission-and-provenance), including the New York DBE export route and dictionary. [New York directory and distributions](https://catalog.data.gov/dataset/certified-disadvantaged-business-enterprises-dbes-in-the-nys-unified-certification-program) · [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
-      Produces: A pinned export and a pilot finding that separates the firm's description of its primary activity from the full set of certified work types. Multiple certified codes require independent evidence for any exact pair.
+      Produces: A pinned export and a pilot finding that separates the firm's description of its primary activity from the full set of certified work types. Multiple certified codes require independent evidence for any exact pair. [Measured finding](findings/stage-34-new-york-dbe-naics-description-pilot.md)
       Exit: Record the source hash, edition, permitted uses, usable texts and distinct firms per code, ambiguous and unmapped counts, taxonomy copies, near duplicates and run cost. Admit the source, hold it for missing evidence, or reject it.
       Leaves out: The training release is Stage 36.
       ROUTING: brainstorming
+
+> Stage 34: COMPLETE (2026-12-05) — implemented by plan 36 (specs/plans/completed/36-new-york-dbe-naics-description-pilot.md). Its Handoff section names what Stage 36 consumes.
+> Next: resume the roadmap.
 
 - [ ] Stage 35: Measure SOC job-title pairs
       Objective: Establish coverage of detailed SOC 2018 by employer or representative job titles.
