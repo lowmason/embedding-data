@@ -146,6 +146,7 @@ def _reconcile(support, replicates, targets, source, observe):
     rep_rows = vectors(replicates, source)
     checked = 0
     discrepancies = []
+    support_only_ids = []
     coverage = defaultdict(Counter)
     previous = None
     for row in ordered_rows(pool.filter(record_kind='pool')):
@@ -170,6 +171,11 @@ def _reconcile(support, replicates, targets, source, observe):
             counts['support_only'] += 1
             require(row['se_status'] == 'undefined' and row['se_reason'] == 'undefined_point',
                     'undefined native point')
+            if ids := row['undefined_replicates']:
+                counts['support_only_published_undefined_replicates'] += len(ids)
+                support_only_ids.append({**dict(zip(STAT, identity, strict=True)),
+                                         'se_reason': row['se_reason'],
+                                         'undefined_replicates': ids})
             observe(row, None, None, None)
             continue
         series = next(rep_rows, None)
@@ -200,8 +206,9 @@ def _reconcile(support, replicates, targets, source, observe):
     require(next(target_rows, None) is None, 'extra projected target')
     require(next(rep_rows, None) is None, 'extra replicate vector')
     labels = ('pooled_statistics', 'support_only', 'replicate_series', 'replicate_rows',
-              'undefined_replicates')
+              'undefined_replicates', 'support_only_published_undefined_replicates')
     return {'series_checked': checked, 'discrepancies': discrepancies,
+            'support_only_undefined_replicates': support_only_ids,
             'coverage': [{**dict(zip(SCOPE, scope, strict=True)),
                           **{label: counts[label] for label in labels}}
                          for scope, counts in sorted(coverage.items())]}

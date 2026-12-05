@@ -281,3 +281,25 @@ def add_shared_staffing(members):
     for name, records in tables.items():
         frame = pl.DataFrame(records, schema=contract.SCHEMAS[name]).sort(contract.KEYS[name])
         frame.write_parquet(members[name + '.parquet'])
+
+
+def test_support_only_published_ids_are_distinct_from_checked_vectors(tmp_path):
+    def add_support_only(tables):
+        tables['support'].append(dict(tables['support'][0], unit_a='z',
+            n_unweighted=0, denominator_n_unweighted=0, cell_weight_sum_exact='0',
+            denominator_weight_sum_exact='0', cell_mass=0., denominator_mass=0.,
+            point_status='undefined', point_reason='zero_denominator', se_status='undefined',
+            se_reason='undefined_point', undefined_replicates=[1, 41, 80]))
+
+    receipt = fixture(tmp_path, 'annual-core-2023-2024', mutate=add_support_only)
+    published, = receipt['support_only_undefined_replicates']
+    assert published == dict(frame='native', source='acs', family='worker_profile',
+        unit_a_type='acs_industry_category', unit_a='z', unit_b_type='acs_education', unit_b='b',
+        measure='share', sample_set='annual-core-2023-2024', vintage='frozen',
+        universe='civilian_employed:strict', se_reason='undefined_point',
+        undefined_replicates=[1, 41, 80])
+    counts, = receipt['coverage']
+    assert counts['support_only_published_undefined_replicates'] == 3
+    assert counts['undefined_replicates'] == 0
+    assert counts['support_only'] == counts['replicate_series'] == receipt['series_checked'] == 1
+    assert counts['replicate_rows'] == 80
