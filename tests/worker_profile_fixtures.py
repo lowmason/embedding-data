@@ -872,7 +872,7 @@ def seed_stage12_chain(tmp_path, monkeypatch, *, guard=None):
     import target_fixtures
     import test_acs_ct_population
     import test_ipums_acceptance
-    from acs_target_fixtures import prepare_target_delivery
+    from acs_target_fixtures import count_after_guard_installs, prepare_target_delivery
     from test_acs_ct_population import ct_files
 
     from embedding_data import (
@@ -889,17 +889,8 @@ def seed_stage12_chain(tmp_path, monkeypatch, *, guard=None):
         setup.mkdir()
         rp, _ = acquire_fixture(root, 'earnings_fixture')
     if guard is not None:
-        # Some upstream helpers import the base guard at call time, others bind
-        # the mapping guard at import time. Restore counters after each installer.
-        def counted(installer):
-            def install(patch):
-                installer(patch)
-                guard(patch)
-            return install
-
-        for module in (target_fixtures, mapping, test_acs_ct_population):
-            monkeypatch.setattr(module, 'forbid_external_access',
-                                counted(module.forbid_external_access))
+        count_after_guard_installs(monkeypatch, (target_fixtures, mapping, test_acs_ct_population),
+                                  guard)
         guard(monkeypatch)
     originals = mapping.national_mapping_originals(setup / 'national')
     ct = ct_files.__wrapped__(setup, monkeypatch)

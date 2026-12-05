@@ -1,5 +1,6 @@
 import importlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import polars as pl
@@ -13,7 +14,8 @@ def test_ita_raw_to_target_contract_offline(tmp_path, monkeypatch):
     assert len(preparation.module_hashes(modules)) == len(set(modules))
     assert all(Path(importlib.import_module('embedding_data.' + name).__file__).is_file()
                for name in modules)
-    bundle = run_ita_v12(tmp_path, monkeypatch)
+    counts = Counter()
+    bundle = run_ita_v12(tmp_path, monkeypatch, counts=counts)
     report = verify_bundle(bundle, tmp_path)
     assert report['input_rows'] == 21
     assert report['selected_year_partition'] == {
@@ -42,3 +44,4 @@ def test_ita_raw_to_target_contract_offline(tmp_path, monkeypatch):
     assert frame.select(source.columns).equals(source)
     assert frame['source_row'].to_list() == list(range(21))
     assert frame.filter(pl.col('year_filing_for').eq(2023))['id'].to_list()[:2] == [23001, 23001]
+    assert not counts

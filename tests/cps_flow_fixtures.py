@@ -1025,20 +1025,19 @@ def run_cps_flow_v12(data_dir: Path, monkeypatch) -> dict:
     the comparison, the external-access counts and the probes of the counting guards.
     '''
     import acs_mapping_fixtures as mapping
+    import target_fixtures
+    from acs_target_fixtures import count_after_guard_installs
 
     from embedding_data import cps_flow_bundle, ipums_conversion
 
     counts = {'network': 0, 'environment_file': 0, 'live_client': 0}
     probes = []
-    original_guard = mapping.forbid_external_access
 
-    def counted_guard(patch):
-        original_guard(patch)
+    def guard(patch):
         probes[:] = _count_external_access(patch, counts)
 
-    # The upstream seed and build helpers reinstall their guards: layer the counters after.
-    monkeypatch.setattr(mapping, 'forbid_external_access', counted_guard)
-    counted_guard(monkeypatch)
+    count_after_guard_installs(monkeypatch, (target_fixtures, mapping), guard)
+    mapping.forbid_external_access(monkeypatch)
     conversions = []
     convert = ipums_conversion.convert
 
@@ -1050,7 +1049,7 @@ def run_cps_flow_v12(data_dir: Path, monkeypatch) -> dict:
     chain = seed_cps_chain(data_dir.parent, monkeypatch)
     if chain.data_dir != data_dir:
         raise ValueError('the chain seeded another data directory')
-    counted_guard(monkeypatch)
+    mapping.forbid_external_access(monkeypatch)
     result = {'chain': chain, 'conversions': conversions, 'external_access_counts': counts,
               'probes': probes}
     for key, run_id in V12_RUNS.items():

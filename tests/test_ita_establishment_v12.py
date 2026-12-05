@@ -4,6 +4,7 @@ Fixture results show software readiness. They are never benchmarks.
 '''
 
 import json
+from collections import Counter
 
 import polars as pl
 from ita_establishment_fixtures import FIXTURE_BASIS, run_establishment_v12
@@ -15,7 +16,8 @@ COMMAND_MODULE = 'src/embedding_data/ita_establishment_targets.py'
 
 
 def test_ita_establishment_raw_to_target_offline(tmp_path, monkeypatch):
-    result = run_establishment_v12(tmp_path, monkeypatch)
+    counts = Counter()
+    result = run_establishment_v12(tmp_path, monkeypatch, counts=counts)
     for name in ('first', 'replay'):
         verified = result[name + '_verification']
         assert verified['outputs_sha256'] == result[name + '_pin']
@@ -59,3 +61,4 @@ def test_ita_establishment_raw_to_target_offline(tmp_path, monkeypatch):
     assert len(titles) == 3
     assert titles | indexes <= raw
     assert COMMAND_MODULE in inputs['software']['files']
+    assert not counts

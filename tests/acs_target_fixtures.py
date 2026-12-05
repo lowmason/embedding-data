@@ -429,6 +429,7 @@ def install_counted_guards(monkeypatch, counts, *, allow_mock_transport=False):
         ipums_census_access,
         ipums_references,
         ita_assignment_acquire,
+        ita_index_references,
         ita_verification_run,
         paths,
     )
@@ -440,6 +441,8 @@ def install_counted_guards(monkeypatch, counts, *, allow_mock_transport=False):
         raise AssertionError('offline ACS targets attempted protected access')
 
     seams = [
+        ('network', httpx.HTTPTransport, ('handle_request',)),
+        ('network', httpx.AsyncHTTPTransport, ('handle_async_request',)),
         ('network', socket, ('create_connection',)),
         ('network', socket.socket, ('connect', 'connect_ex')),
         ('network', httpx, ('get', 'post', 'request', 'stream', 'AsyncClient')),
@@ -451,7 +454,8 @@ def install_counted_guards(monkeypatch, counts, *, allow_mock_transport=False):
         seams.extend([('environment_file', module, ('load_dotenv',)),
                       ('live_client', module, ('IpumsApiClient',))])
     for module in (ipums_census_access, ipums_references, acs_mapping_references,
-                   geography_references, ita_assignment_acquire, ita_verification_run):
+                   geography_references, ita_assignment_acquire, ita_index_references,
+                   ita_verification_run):
         seams.append(('live_client', module, ('make_client',)))
     for category, owner, names in seams:
         for name in names:
@@ -522,6 +526,19 @@ def install_counted_guards(monkeypatch, counts, *, allow_mock_transport=False):
     return probes
 
 
+def count_after_guard_installs(monkeypatch, modules, guard):
+    '''Reinstall counters after each upstream fixture restores its own denials.'''
+    def counted(installer):
+        def install(patch):
+            installer(patch)
+            guard(patch)
+        return install
+
+    for module in modules:
+        monkeypatch.setattr(module, 'forbid_external_access',
+                            counted(module.forbid_external_access))
+
+
 def run_acs_target_v12(
     data_dir: Path, monkeypatch, *, before_targets=None
 ) -> dict[str, Path | str | dict]:
@@ -530,19 +547,16 @@ def run_acs_target_v12(
     from pathlib import Path
 
     import acs_mapping_fixtures as mapping_fixtures
+    import target_fixtures
 
     from embedding_data import acs_mapping_bundle, acs_target_bundle, manifest
 
     counts = {'network': 0, 'environment_file': 0, 'live_client': 0}
-    original_guard = mapping_fixtures.forbid_external_access
-
-    def counted_guard(patch):
-        original_guard(patch)
+    def guard(patch):
         install_counted_guards(patch, counts)
 
-    # The old seed/build helpers reinstall their guards; always layer counters afterward.
-    monkeypatch.setattr(mapping_fixtures, 'forbid_external_access', counted_guard)
-    counted_guard(monkeypatch)
+    count_after_guard_installs(monkeypatch, (target_fixtures, mapping_fixtures), guard)
+    mapping_fixtures.forbid_external_access(monkeypatch)
     fixture = mapping_fixtures.seed_reconciliation_inputs(
         data_dir.parent, monkeypatch, prepare_acs=prepare_v12_delivery)
     assert fixture.data_dir == data_dir
