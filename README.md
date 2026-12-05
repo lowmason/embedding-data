@@ -9,7 +9,7 @@ or SOC codes for training. The embedder projects fit their models.
 
 The evaluation-data specification defines the sources, samples and target
 tables. The evaluation protocol sets the conditions for using each family.
-A separate corpus specification will govern training pairs and their source
+The [corpus specification](specs/completed/code-text-corpus.md) governs training pairs and source
 admission. Benchmark tables and OSHA ITA descriptions stay out of training
 under R8.4. [Evaluation-data specification](specs/embedding-evaluation-data-spec.md) ·
 [Evaluation protocol](specs/evaluation-protocol.md)

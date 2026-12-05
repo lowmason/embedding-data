@@ -58,8 +58,8 @@ spec disagree, this spec governs and the script is corrected.
 
 **Relationship to training corpora.** On 2026-12-01 the owner restored all three
 evaluation domains to the active roadmap and added independently sourced text
-paired with NAICS or SOC codes as a training-data deliverable. A separate
-corpus specification will govern source admission, permitted uses, and the
+paired with NAICS or SOC codes as a training-data deliverable. The
+[corpus specification](completed/code-text-corpus.md) governs source admission, permitted uses, and the
 exclusion of held-out entities and duplicate evaluation text from training. The sources
 inventory supplies candidates for that work. R8.4 governs the evaluation
 tables and ITA descriptions in this specification. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work) ·
@@ -784,7 +784,8 @@ bullet here.
 
 - **Embedder training and methods.** Each embedder owns its architecture,
   curriculum, hard-negative mining, and model fitting. Preparing independent
-  NAICS and SOC training corpora belongs to the separate corpus specification.
+  NAICS and SOC training corpora belongs to the
+  [corpus specification](completed/code-text-corpus.md).
 - **Evaluation protocol.** Distance measures, rank correlations, hierarchical
   scoring of text–code pairs, data splits, and acceptance thresholds are a
   distinct subsystem. **Successor spec required before any embedder is scored.**
