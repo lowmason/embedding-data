@@ -4,8 +4,10 @@ import argparse
 import sys
 from pathlib import Path
 
+from embedding_data import dbe_pilot_review as review
+from embedding_data import dbe_qualification_review as qualification_review
 from embedding_data.dbe_pilot_source import PilotError
-from embedding_data.dbe_qualification_source import import_snapshot
+from embedding_data.dbe_qualification_source import import_snapshot, load_snapshot
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -14,12 +16,43 @@ def _parser() -> argparse.ArgumentParser:
     import_command.add_argument('snapshot_id')
     import_command.add_argument('--data-dir', type=Path, required=True)
     import_command.add_argument('--intake', type=Path, required=True)
+    prepare = commands.add_parser('prepare')
+    second = commands.add_parser('assign-second')
+    freeze = commands.add_parser('freeze')
+    for command in (prepare, second, freeze):
+        command.add_argument('review_id')
+        command.add_argument('--data-dir', type=Path, required=True)
+    prepare.add_argument('--snapshot-id', required=True)
+    prepare.add_argument('--snapshot-sha256', required=True)
+    prepare.add_argument('--link-evidence', type=Path)
+    for command in (second, freeze):
+        command.add_argument('--prepare-sha256', required=True)
+    second.add_argument('--primary', type=Path, required=True)
+    second.add_argument('--adjudication', type=Path)
+    second.add_argument('--out', type=Path, required=True)
+    freeze.add_argument('--review-inputs', type=Path, required=True)
     return parser
 
 
 def _run(args: argparse.Namespace) -> str:
-    pin = import_snapshot(args.data_dir, args.snapshot_id, args.intake)
-    return f'snapshot_sha256={pin}'
+    if args.command == 'import-snapshot':
+        pin = import_snapshot(args.data_dir, args.snapshot_id, args.intake)
+        return f'snapshot_sha256={pin}'
+    work = qualification_review.work_directory(args.data_dir, args.review_id)
+    if args.command == 'prepare':
+        snapshot = load_snapshot(args.data_dir, args.snapshot_id, args.snapshot_sha256)
+        pin = qualification_review.prepare_review(
+            snapshot, args.snapshot_sha256, work, args.link_evidence,
+        )
+        return f'prepare_sha256={pin}'
+    prepared = qualification_review.load_prepared(work, args.prepare_sha256)
+    if args.command == 'assign-second':
+        queue = review.second_queue(work, args.prepare_sha256, args.primary, args.adjudication)
+        review.write_packet(args.out, prepared.items, queue)
+        args.out.chmod(0o600)
+        return f'items={len(queue)}'
+    pin = review.freeze_review(work, args.prepare_sha256, args.review_inputs)
+    return f'review_sha256={pin}'
 
 
 def main(argv: list[str] | None = None) -> int:
