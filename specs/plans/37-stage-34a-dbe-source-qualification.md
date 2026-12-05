@@ -75,7 +75,9 @@ The source locator is the snapshot ID and worksheet row number. A blank
 edition stays unknown. The intake receipt records the layout, generated
 workbook hash and byte size, expected row count, creation time, and
 field-level fixture permissions. Fixture files and reference runs live in
-temporary data roots. The pinned review time ledger starts with
+temporary data roots. The fixture manifest lives inside each snapshot, so
+workbook, receipt and provenance publish in a single directory rename.
+The pinned review time ledger starts with
 `review_mode: synthetic`, `shared_model_weights: false` and a nonnegative
 `elapsed_seconds`.
 

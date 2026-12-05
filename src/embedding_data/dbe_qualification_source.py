@@ -1,12 +1,9 @@
 '''Offline intake for the assumed, synthetic Arizona DBE export layout.'''
 
-import fcntl
 import json
-import os
 import re
 import shutil
-import tempfile
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
@@ -86,27 +83,6 @@ def _project(file: Path, receipt: dict) -> Snapshot:
     return Snapshot(rows, entries, receipt)
 
 
-def _publish_snapshot(
-    stage: Path, final: Path, ledger: Path, record: manifest.ManifestEntry,
-) -> None:
-    descriptor = os.open(ledger.parent, os.O_RDONLY)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        with tempfile.TemporaryDirectory(dir=ledger.parent, prefix='.fixture-ledger-') as scratch:
-            staged_ledger = Path(scratch) / ledger.name
-            if ledger.exists():
-                shutil.copyfile(ledger, staged_ledger)
-            manifest.append_entries(staged_ledger, [record])
-            stage.rename(final)
-            try:
-                staged_ledger.replace(ledger)
-            except OSError:
-                final.rename(stage)
-                raise
-    finally:
-        os.close(descriptor)
-
-
 def import_snapshot(data_dir: Path, snapshot_id: str, intake_file: Path) -> str:
     supplied = json.loads(intake_file.read_text(encoding='utf-8'))
     _check_contract(supplied)
@@ -118,13 +94,12 @@ def import_snapshot(data_dir: Path, snapshot_id: str, intake_file: Path) -> str:
         with Path(workbook['path']).open('rb') as source, local_file.open('xb') as copy:
             shutil.copyfileobj(source, copy)
         record = manifest.describe_file(
-            local_file, data_dir / 'raw',
+            local_file, stage,
             retrieved_at=datetime.fromisoformat(supplied['created_at']),
             client='synthetic-import', client_version=LAYOUT, collection=LAYOUT,
         )
         if (record.sha256, record.size) != (workbook['sha256'], workbook['size']):
             raise PilotError('synthetic workbook differs from the intake pin')
-        record = replace(record, path=f'dbe-qualification/{snapshot_id}/directory.xlsx')
         receipt = {
             'scope': 'synthetic',
             'layout': LAYOUT,
@@ -136,9 +111,9 @@ def import_snapshot(data_dir: Path, snapshot_id: str, intake_file: Path) -> str:
         }
         snapshot = _project(local_file, receipt)
         receipt.update(row_count=len(snapshot.rows), entry_count=len(snapshot.entries))
-        manifest_path = target_io.relative_file(data_dir, 'raw/manifest.jsonl')
         target_io.write_json(stage / 'snapshot.json', receipt)
-        _publish_snapshot(stage, final, manifest_path, record)
+        manifest.append_entries(stage / 'manifest.jsonl', [record])
+        stage.rename(final)
     finally:
         if stage.exists():
             shutil.rmtree(stage)
@@ -153,11 +128,15 @@ def load_snapshot(data_dir: Path, snapshot_id: str, snapshot_sha256: str) -> Sna
     _check_contract(receipt)
     record = receipt['directory']
     if (receipt['snapshot_id'], receipt['scope'], record['path']) != (
-        snapshot_id, 'synthetic', f'dbe-qualification/{snapshot_id}/directory.xlsx',
+        snapshot_id, 'synthetic', 'directory.xlsx',
     ):
         raise PilotError('synthetic snapshot identity differs')
-    target_io.verify_raw(data_dir, [record])
-    snapshot = _project(directory / 'directory.xlsx', receipt)
+    workbook = target_io.relative_file(directory, 'directory.xlsx')
+    ledger = target_io.relative_file(directory, 'manifest.jsonl')
+    manifest_entry = manifest.entry_for(ledger, workbook)
+    if json.loads(json.dumps(asdict(manifest_entry))) != record:
+        raise PilotError('synthetic snapshot provenance differs')
+    snapshot = _project(workbook, receipt)
     expected_counts = receipt['row_count'], receipt['entry_count']
     if (len(snapshot.rows), len(snapshot.entries)) != expected_counts:
         raise PilotError('synthetic snapshot counts differ')

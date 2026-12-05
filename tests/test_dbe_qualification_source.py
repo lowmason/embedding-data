@@ -141,25 +141,43 @@ def test_import_refuses_a_numeric_code_cell(tmp_path):
     assert not (root / 'raw/dbe-qualification/sample').exists()
 
 
-def test_failed_manifest_update_is_retryable(tmp_path, monkeypatch):
+@pytest.mark.parametrize('error', [OSError, KeyboardInterrupt])
+def test_failed_manifest_update_is_retryable(tmp_path, monkeypatch, error):
     from embedding_data.dbe_qualification_source import import_snapshot
 
     root = tmp_path / 'data'
     first = intake(tmp_path, [firm('Hauling freight')])
     import_snapshot(root, 'existing', first)
-    ledger = root / 'raw/manifest.jsonl'
+    ledger = root / 'raw/dbe-qualification/existing/manifest.jsonl'
     retained = ledger.read_bytes()
     second = intake(tmp_path, [firm('Hauling chilled cargo')])
 
     def partial_write(staged_ledger, _records):
         with staged_ledger.open('ab') as file:
             file.write(b'partial ledger row')
-        raise OSError('injected append failure')
+        raise error('injected append failure')
 
     with monkeypatch.context() as scoped:
         scoped.setattr(manifest, 'append_entries', partial_write)
-        with pytest.raises(OSError, match='injected append failure'):
+        with pytest.raises(error, match='injected append failure'):
             import_snapshot(root, 'retry', second)
     assert ledger.read_bytes() == retained
     assert not (root / 'raw/dbe-qualification/retry').exists()
     assert import_snapshot(root, 'retry', second)
+
+
+def test_fixture_import_leaves_shared_raw_manifest_alone(tmp_path):
+    root = tmp_path / 'data'
+    raw = root / 'raw/manifest.jsonl'
+    manifest.append_entries(raw, [
+        manifest.ManifestEntry(
+            'other/previous.csv', '0' * 64, 0, '2026-12-05T12:00:00Z', 'fixture', '1',
+        ),
+    ])
+    original = raw.read_bytes()
+    inputs = intake(tmp_path, [firm('Hauling chilled cargo')])
+    cli(root, 'import-snapshot', 'sample', '--intake', inputs)
+    assert raw.read_bytes() == original
+    fixture = root / 'raw/dbe-qualification/sample'
+    record = manifest.entry_for(fixture / 'manifest.jsonl', fixture / 'directory.xlsx')
+    assert record.path == 'directory.xlsx'

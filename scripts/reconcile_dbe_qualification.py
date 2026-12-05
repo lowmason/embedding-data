@@ -44,10 +44,8 @@ def _workbook(data_dir, inputs):
     )
     record = receipt['directory']
     raw = prior._member(root, 'directory.xlsx', record)
-    locator = f'dbe-qualification/{snapshot_id}/directory.xlsx'
-    manifest = prior._jsonl(data_dir / 'raw/manifest.jsonl')
-    CHECK(record['path'] == locator, 'original workbook locator')
-    CHECK([entry for entry in manifest if entry['path'] == locator] == [record], 'raw manifest')
+    CHECK(record['path'] == 'directory.xlsx', 'original workbook locator')
+    CHECK(prior._jsonl(root / 'manifest.jsonl') == [record], 'fixture manifest')
     grid = read_sheet(raw, 'Synthetic AZ UTRACS DBE')
     CHECK(tuple(grid[0].get(i) for i in range(len(HEADER))) == HEADER, 'workbook header')
     CHECK(all(set(row) <= set(range(len(HEADER))) for row in grid.values()), 'workbook width')
