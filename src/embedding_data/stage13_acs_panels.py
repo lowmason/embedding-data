@@ -14,6 +14,7 @@ from embedding_data import acs_target_membership as membership
 from embedding_data import acs_target_projection as projection
 from embedding_data import acs_worker_profiles as profiles
 from embedding_data import worker_profile_estimation as estimation
+from embedding_data.acs_mapping_companions import _join as join_registry
 from embedding_data.acs_target_contract import PRODUCTS, observed_counterpart
 from embedding_data.acs_target_estimation import replicate_se
 from embedding_data.acs_target_rules import required_flags
@@ -189,11 +190,10 @@ def _profile(source, rows, metadata, years, scratch):
         )
     )
     origins = rows.select('unit_a').unique()
-    domain = (
-        source.drop(axis + '_unit', strict=False)
-        .join(lookup.lazy(), on=axis + '_code_lookup_id', how='inner', validate='m:1')
-        .join(origins.rename({'unit_a': axis + '_unit'}), on=axis + '_unit', how='semi')
-    )
+    # The selected-origin semi join also excludes every unmatched lookup (null unit).
+    domain = join_registry(
+        source.drop(axis + '_unit', strict=False), lookup, [axis + '_code_lookup_id']
+    ).join(origins.rename({'unit_a': axis + '_unit'}), on=axis + '_unit', how='semi')
     schema = domain.collect_schema()
     expressions = []
     for name, flag in rules['flags'].items():
@@ -473,9 +473,37 @@ def _usable_codes():
     }
 
 
+def _attach_units(frame, units):
+    '''Bind typed Stage 9 endpoints after checking each small registry for uniqueness.'''
+    for prefix, kind in [
+        ('industry', 'acs_industry_category'),
+        ('occupation', 'acs_occupation_category'),
+    ]:
+        lookup = units.filter(pl.col('unit_type').eq(kind)).select(
+            pl.col('code_code_lookup_id').alias(prefix + '_code_lookup_id'),
+            pl.col('unit_type').alias(prefix + '_unit_type'),
+            pl.col('unit').alias(prefix + '_unit'),
+        )
+        frame = join_registry(frame, lookup, [prefix + '_code_lookup_id'])
+    areas = (
+        units.filter(pl.col('kind').eq('native_area'))
+        .select('unit_type', 'unit', 'factor_keys')
+        .explode('factor_keys')
+        .drop_nulls('factor_keys')
+    )
+    for role in ('residence', 'workplace', 'migration'):
+        lookup = areas.select(
+            pl.col('factor_keys').alias(role + '_factor_key'),
+            pl.col('unit_type').alias(role + '_unit_type'),
+            pl.col('unit').alias(role + '_unit'),
+        )
+        frame = join_registry(frame, lookup, [role + '_factor_key'])
+    return frame
+
+
 def _with_evidence(source, rules, units):
     return membership._evidence(
-        membership._attach_units(source, units), rules, source.collect_schema(), _usable_codes()
+        _attach_units(source, units), rules, source.collect_schema(), _usable_codes()
     )
 
 

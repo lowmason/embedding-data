@@ -559,3 +559,114 @@ def test_recode_gates_use_only_selected_roles_and_retain_legacy_membership(
     actual = panels._native_members(five, prod, rules, units).collect()
     cols = ['source_row', 'unit_a_type', 'unit_a', 'unit_b_type', 'unit_b', 'flags']
     assert actual.select(cols).rows() == expected.select(cols).rows()
+
+
+@pytest.fixture
+def lookup_people(tmp_path):
+    from acs_target_fixtures import membership_frame
+
+    records = [
+        {'source_row': i, 'industry_code_lookup_id': code, 'workplace_factor_key': area}
+        for i, (code, area) in enumerate(
+            [
+                ('industry-a', 'work_migration:01100'),
+                ('unknown', None),
+                (None, 'unknown'),
+                ('industry-a', 'work_migration:01100'),
+            ]
+        )
+    ]
+    path = tmp_path / 'people.parquet'
+    membership_frame(records).with_columns(MULTYEAR=pl.lit(2023)).sink_parquet(path)
+    return pl.scan_parquet(path)
+
+
+def _assert_streaming_lookups(frame, count):
+    plan = frame.show_graph(plan_stage='physical', engine='streaming', raw_output=True, show=False)
+    assert 'in-memory-join' not in plan
+    assert plan.count('equi-join') >= count
+
+
+def test_evidence_registry_joins_stream_and_preserve_typed_rows(lookup_people):
+    from acs_target_fixtures import membership_rules, membership_units
+
+    rules, units = membership_rules(), membership_units()
+    expected = panels.membership._evidence(
+        panels.membership._attach_units(lookup_people, units),
+        rules,
+        lookup_people.collect_schema(),
+        panels._usable_codes(),
+    ).collect()
+    frame = panels._with_evidence(lookup_people, rules, units)
+    result = frame.collect(engine='streaming')
+    assert result.schema == expected.schema and result.equals(expected)
+    assert result['source_row'].to_list() == [0, 1, 2, 3]
+    assert result['workplace_unit'].to_list()[1:3] == [None, None]
+    _assert_streaming_lookups(frame, 5)
+
+
+def test_evidence_rejects_duplicate_area_registry(lookup_people):
+    from acs_target_fixtures import membership_rules, membership_units
+
+    units = membership_units()
+    duplicate = units.filter(unit_type='work_migration_puma')
+    with pytest.raises(ValueError, match='duplicate ACS lookup keys'):
+        panels._with_evidence(lookup_people, membership_rules(), pl.concat([units, duplicate]))
+
+
+def test_profile_registry_streams_with_selected_origin_inner_semantics(
+    tmp_path, monkeypatch, lookup_people
+):
+    unit = 'feature:acs_industry_category:industry-a'
+    codes = pl.DataFrame(
+        {
+            'system': ['naics', 'naics'],
+            'code_lookup_id': ['industry-a', 'unused'],
+            'mapping_status': ['mapped', 'mapped'],
+        }
+    )
+    path = tmp_path / 'codes.parquet'
+    codes.write_parquet(path)
+    scope = pl.LazyFrame(
+        {
+            'unit_a_type': ['acs_industry_category'],
+            'unit_a': [unit],
+            'universe': ['civilian_employed:sensitivity'],
+            'unit_b_type': ['acs_sex'],
+        }
+    )
+    meta = dict(
+        registry_paths={'acs_code_lookup': path}, profile_rules={'flags': {}, 'fields': {}}
+    )
+    captured = []
+
+    class AtMembership(Exception):
+        pass
+
+    def capture(domain, *args):
+        captured.append(domain)
+        raise AtMembership
+
+    monkeypatch.setattr(panels.profiles, '_membership', capture)
+    with pytest.raises(AtMembership):
+        next(panels._profile(lookup_people, scope, meta, (2023,), tmp_path))
+    (frame,) = captured
+    lookup = codes.select(
+        pl.col('code_lookup_id').alias('industry_code_lookup_id'),
+        pl.col('mapping_status').alias('industry_mapping'),
+    ).with_columns(industry_unit=pl.Series([unit, 'feature:acs_industry_category:unused']))
+    expected = (
+        lookup_people.join(
+            lookup.lazy(), on='industry_code_lookup_id', how='inner', validate='m:1'
+        )
+        .filter(industry_unit=unit)
+        .with_columns(period=pl.col('MULTYEAR').cast(pl.String))
+        .collect()
+    )
+    actual = frame.collect(engine='streaming')
+    assert actual.schema == expected.schema and actual.equals(expected)
+    assert actual['source_row'].to_list() == [0, 3]
+    _assert_streaming_lookups(frame, 1)
+    pl.concat([codes, codes.tail(1)]).write_parquet(path)
+    with pytest.raises(ValueError, match='duplicate ACS lookup keys'):
+        next(panels._profile(lookup_people, scope, meta, (2023,), tmp_path))
