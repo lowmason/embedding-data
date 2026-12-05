@@ -162,7 +162,7 @@
       deliverables remain open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
       → planned 2026-12-01: specs/plans/completed/33-worker-profiles-cps-cross-sections.md
       → done 2026-12-04 (plan 33). Both pinned bundles passed replay and independent reconciliation. [Finding and handoff](findings/stage-12-worker-profiles-cps-cross-sections.md#stage-13-handoff)
-- [ ] Full build, size gate and comparators (old Stage 13): the V9 headline
+- [x] Full build, size gate and comparators (old Stage 13): the V9 headline
       minimum count for all families, the complete eight-family V12 offline
       contract test, the five-year and 2022 vintage comparators, and IPUMS
       citations (spec V9, V12, R3.2, R3.3, R7.3, R8.2). Parked on 2026-11-16.
@@ -180,7 +180,8 @@
       remaining family decisions, all-family V12 check, comparator runs and
       IPUMS citations. Reuse the ACS and CPS decisions from Stages 28 and 29.
       The remaining deliverables are open. [Current scope and work](naics-evaluation-data-roadmap.md#current-scope-and-work)
-      → planned 2026-12-04: specs/plans/34-remaining-core-evaluation-verification.md
+      → planned 2026-12-04: specs/plans/completed/34-remaining-core-evaluation-verification.md
+      → done 2026-12-05 (plan 34). The revised O32 scope is complete. Stage 13 recorded the remaining V9 dispositions, verified all eight offline families, reconciled the frozen five-year comparisons, recorded the 2022 applicability decision and verified both IPUMS citation collections. [Finding](findings/stage-13-remaining-core-evaluation-verification.md)
 
 ## naics-evaluation-data-roadmap — 2026-11-16
 - [ ] Co-visitation evidence (Track B, O11): no free source records visit

@@ -1,15 +1,14 @@
 # Stage 13 remaining core evaluation verification
 
-**Design for review, 2026-12-04.** The owner selected the targeted comparator
-approach. The eligibility decisions and publication are Stage 13 deliverables.
-[Stage 13 and O32](naics-evaluation-data-roadmap.md#december-1-stage-entries)
+**Status: COMPLETE (2026-12-05).** The owner approved the targeted comparator design on December 4, 2026. The publication, independent reconciliation and lineage are recorded in the [Stage 13 finding](../findings/stage-13-remaining-core-evaluation-verification.md).
+[Stage 13 and O32](../naics-evaluation-data-roadmap.md#december-1-stage-entries)
 
 ## Intent and approaches
 
 Close the original eight-family offline contract, record the eligibility
 dispositions still open after Stages 28 and 29, measure targeted five-year ACS
 comparisons, decide where the optional 2022 comparator applies, and publish
-IPUMS citations with the aggregate evidence. [Source requirements](embedding-evaluation-data-spec.md)
+IPUMS citations with the aggregate evidence. [Source requirements](../embedding-evaluation-data-spec.md)
 
 | Approach | Scope and trade-off |
 | --- | --- |
@@ -20,7 +19,7 @@ Use a Stage 13 evidence publication with its own run ID, pinned inputs and
 detached inventory. Preserve historical publications and their pins. Keep
 protocol openings and scoring outside this stage. Apply R8.1 and R8.4 to all
 reads and outputs. The person-level ACS wage analysis follows its separate
-protocol. [Evaluation protocol](evaluation-protocol.md)
+protocol. [Evaluation protocol](../evaluation-protocol.md)
 
 ## Inputs and authentication
 
@@ -36,13 +35,13 @@ detached `outputs.json` before parsing it. Check the inventory's hashes and
 byte sizes for the two Stage 12 publications in full, and authenticate the
 earlier manifests and consumed members before use. Record the pins, applicable
 schemas and exact projections. Select source-specific periods and map endpoints
-using the pinned typed registries. [Stage 12 handoff](findings/stage-12-worker-profiles-cps-cross-sections.md#stage-13-handoff)
-· [Stage 7 verification](findings/stage-7-ipums-extract-verification.md)
-· [Stage 8 acceptance](findings/stage-8-acs-codes-area-allocation.md)
-· [Stage 6 acceptance](findings/stage-6-ita-area-mix-build.md)
-· [Stage 10 acceptance](findings/stage-10-ita-establishment-targets.md)
-· [Stage 28 ACS decisions and inputs](naics-evaluation-data-stage-28-findings.md)
-· [Stage 29 CPS decisions and inputs](naics-evaluation-data-stage-29-findings.md)
+using the pinned typed registries. [Stage 12 handoff](../findings/stage-12-worker-profiles-cps-cross-sections.md#stage-13-handoff)
+· [Stage 7 verification](../findings/stage-7-ipums-extract-verification.md)
+· [Stage 8 acceptance](../findings/stage-8-acs-codes-area-allocation.md)
+· [Stage 6 acceptance](../findings/stage-6-ita-area-mix-build.md)
+· [Stage 10 acceptance](../findings/stage-10-ita-establishment-targets.md)
+· [Stage 28 ACS decisions and inputs](../naics-evaluation-data-stage-28-findings.md)
+· [Stage 29 CPS decisions and inputs](../naics-evaluation-data-stage-29-findings.md)
 
 ## V9 eligibility and uncertainty
 
@@ -53,9 +52,9 @@ population. Keep the shared staffing comparison descriptive. A decision record
 identifies source, family, estimand, policy, universe, frame, vintage and period.
 Use the existing V9 adoption procedure for a count minimum, a measured
 precision screen where the owner authorizes one, or a reasoned deferral.
-[R7.3 and V9](embedding-evaluation-data-spec.md#r7--benchmark-targets-and-outputs)
-· [ITA V9 decisions](findings/v9-ita-naics-minimum-counts.md)
-· [Shared staffing design](completed/worker-profiles-cps-cross-sections.md#cps-staffing-check)
+[R7.3 and V9](../embedding-evaluation-data-spec.md#r7--benchmark-targets-and-outputs)
+· [ITA V9 decisions](../findings/v9-ita-naics-minimum-counts.md)
+· [Shared staffing design](worker-profiles-cps-cross-sections.md#cps-staffing-check)
 
 Join targets to native pooled support using the full statistic key with frame.
 The target projection drops `se_method` from its key for this join and adds
@@ -64,8 +63,8 @@ replicate ID. Use `(unit_type, unit)` for registry endpoints and
 `(source, feature)` for features. Check key uniqueness and target coverage.
 Keep support-only cells and null-SE reasons. Component rows carry pooled status
 fields, so measure their support using their own counts and exact weights.
-[Table keys](../src/embedding_data/worker_profile_estimation.py)
-· [Bundle contract](../src/embedding_data/worker_profile_contract.py)
+[Table keys](../../src/embedding_data/worker_profile_estimation.py)
+· [Bundle contract](../../src/embedding_data/worker_profile_contract.py)
 
 Report cell and denominator counts, exact selected weights, zero and undefined
 support, and the distribution of support across components and the pool. Count
@@ -83,7 +82,7 @@ household draws with denominator 199. Apply the documented weight divisors to
 pooled weight and mass. Pair shared staffing by policy and typed sector and
 major-group endpoints, then use each survey's own `sector_major` support and
 series. Preserve the single-sided source denominator and count this frame
-separately from native staffing. [Uncertainty and staffing evidence](findings/stage-12-worker-profiles-cps-cross-sections.md#population-denominator-and-uncertainty)
+separately from native staffing. [Uncertainty and staffing evidence](../findings/stage-12-worker-profiles-cps-cross-sections.md#population-denominator-and-uncertainty)
 
 Relate support to replicate precision and retained groups, cells and mass.
 Show coverage as count thresholds vary, including groups with zero, one,
@@ -131,8 +130,8 @@ the registered eligibility rules. Report the actual eligible components by
 panel, policy and cell. Label any strict panel with equal component support
 to its 2023–2024 counterpart as having no additional component support.
 The requested period label alone cannot establish increased support.
-[R3.2](embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa)
-· [Stage 7 weighting evidence](findings/stage-7-ipums-extract-verification.md)
+[R3.2](../embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa)
+· [Stage 7 weighting evidence](../findings/stage-7-ipums-extract-verification.md)
 · [Census PUMS accuracy and documentation](https://www.census.gov/programs-surveys/acs/microdata/documentation/2024.html)
 
 ## R3.3 optional 2022 comparator
@@ -145,8 +144,8 @@ groups and support. Document comparability of SOC, PUMA, universe, period
 and weights. The 2022 response period differs from the 2023–2024 core. A
 descriptive comparison would reflect both the period and the classification
 change. Record applicable and inapplicable scopes with reasons. This stage
-ends the optional comparator work at that disposition. [R3.3](embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa)
-· [R5 classification rules](embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes)
+ends the optional comparator work at that disposition. [R3.3](../embedding-evaluation-data-spec.md#r3--acs-microdata-through-ipums-usa)
+· [R5 classification rules](../embedding-evaluation-data-spec.md#r5--industry-and-occupation-codes)
 
 ## V12 offline contract
 
@@ -170,7 +169,7 @@ runtime and results by family. Verify manifests through public interfaces.
 The fixture acceptance covers raw delivery, Parquet conversion, code parsing,
 geography allocation where applicable, target estimation and manifest
 verification. Report real-data findings under their production pins.
-[V12 requirement](embedding-evaluation-data-spec.md#verification)
+[V12 requirement](../embedding-evaluation-data-spec.md#verification)
 
 ## R8.2 citation manifests
 
@@ -197,8 +196,8 @@ scope. Record exact commands and lineage, and make the new publication
 verifiable from its detached inventory. Follow the repository test and
 host checks before a production operation. Obtain the owner's production
 go-ahead for each write and use fresh run and control directories.
-[Repository rules](../CLAUDE.md#task-checks-and-integration)
-· [Host checks](../README.md#stage-12-worker-profiles-and-cps-cross-sections)
+[Repository rules](../../CLAUDE.md#task-checks-and-integration)
+· [Host checks](../../README.md#stage-12-worker-profiles-and-cps-cross-sections)
 
 After design approval, use writing-plans to stage the fixture work, eligibility
 measurements, comparator selection and execution, citation manifests, and
