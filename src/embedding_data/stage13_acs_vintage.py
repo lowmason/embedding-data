@@ -202,8 +202,10 @@ def _profile_members(frame, rules, axis, base, policy, field):
     return members.filter(reason='selected')
 
 
-def _group(frame, dimensions, roles):
+def _group(frame, dimensions, roles, *, released_category=False):
     keys = [d + '_code_lookup_id' for d in dimensions] + [r + '_unit' for r in roles]
+    if released_category:
+        keys.append('released_value')
     return frame.group_by(keys).agg(pl.len().cast(pl.UInt64).alias('positions')).collect(
         engine='streaming')
 
@@ -307,7 +309,8 @@ def _assess(scope, context, cache):
             members = _profile_members(frame, profile_rules, axis, base, policy, field)
         else:
             members = panels._native_members(frame, product, rules)
-        cache[signature] = _group(members, dimensions, roles)
+        categorical = family == 'worker_profile' and field not in profiles.QUANTILES
+        cache[signature] = _group(members, dimensions, roles, released_category=categorical)
     groups = cache[signature]
     result = _frame_summary(groups, dimensions, codes, view, policy, areas)
     result['eligible_positions'] = groups['positions'].sum()

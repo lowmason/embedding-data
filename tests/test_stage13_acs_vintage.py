@@ -194,3 +194,37 @@ def test_scope_frame_requires_joint_supported_endpoints():
     assert project('strict')['reasons'][0] == 'strict_canonical_excludes_vintage_crosswalk'
     common = project('strict', True)
     assert (common['contributing_positions'], common['typed_endpoint_groups']) == (16, 1)
+
+
+@pytest.mark.parametrize(('axis', 'field', 'values', 'endpoints'), [
+    ('occupation', 'SEX', [1, 2, 2], 2),
+    ('industry', 'SEX', [1, 2, 2], 2),
+    ('occupation', 'AGE', [20, 21, 50], 2),
+    ('occupation', 'UHRSWORK', [20, 35, 40], 1),
+])
+def test_profile_scope_counts_released_endpoints(monkeypatch, axis, field, values, endpoints):
+    import polars as pl
+
+    from embedding_data import stage13_acs_vintage as vintage
+
+    # This fixture supplies the already checked synthetic DDI feature domain.
+    rules = dict(fields={field: dict(categories={str(v): str(v) for v in values},
+                                     sentinels={}, applicability_field=field, flags=[])}, flags={})
+    monkeypatch.setattr(vintage, '_profile_rules', lambda *_: rules)
+    code = 'OCCSOC' if axis == 'occupation' else 'INDNAICS'
+    rows = pl.LazyFrame({'EMPSTATD': [10] * 3, field: values, code: ['coded'] * 3,
+                         axis + '_unit': ['unit'] * 3, axis + '_code_lookup_id': ['k'] * 3,
+                         axis + '_mapping_status': ['mapped'] * 3})
+    fields = set(rows.collect_schema()) | set(vintage.WEIGHT_NAMES)
+    codes = {'k': dict(status='common_sector', scalar_node_id=None, sector_node_id='31-33')}
+    scope = dict(family='worker_profile', universe='civilian_employed:sensitivity',
+                 frame='native', view=None, product_id=None, unit_a_type=f'acs_{axis}_category',
+                 unit_b_type='acs_' + field.lower(), measure='quantile_50' if field == 'UHRSWORK'
+                 else 'share')
+    result = vintage._assess(scope, (fields, rows, None, {}, codes, {}), {})
+    if axis == 'industry':
+        assert result['contributing_positions'] == 0
+        result = result['common_naics2022_sector']
+        assert result['typed_units'] == 1
+    assert result['contributing_positions'] == len(values)
+    assert result['typed_endpoint_groups'] == endpoints
