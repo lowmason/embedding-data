@@ -199,3 +199,51 @@ def test_same_shape_parquet_replacement_refused(tmp_path, monkeypatch, source):
     monkeypatch.setattr(inputs, '_metadata', replace_before_parse)
     with pytest.raises(ValueError, match='changed'):
         open_source()
+
+
+@pytest.mark.parametrize('boundary', ['selection', 'inventory', 'member',
+                                      'identity_json', 'parquet_reopen'])
+def test_fifo_refused_without_waiting(tmp_path, monkeypatch, boundary):
+    import os
+    import signal
+
+    import polars as pl
+
+    directory, record = fixture_run(tmp_path, monkeypatch)
+    member = directory / 'inputs.json'
+    def replace_with_fifo(path):
+        path.unlink()
+        os.mkfifo(path)
+    if boundary in ('selection', 'inventory'):
+        replace_with_fifo(directory / 'outputs.json')
+    elif boundary == 'member':
+        replace_with_fifo(member)
+    else:
+        if boundary == 'parquet_reopen':
+            member = directory / 'a.parquet'
+            pl.DataFrame({'a': [1]}).write_parquet(member)
+            inventory = target_io.inventory(directory, ['inputs.json', member.name])
+            target_io.write_json(directory / 'outputs.json', inventory)
+            record['sha256'] = manifest.sha256_file(directory / 'outputs.json')
+            monkeypatch.setitem(inputs.APPROVED, 'ipums', ('fixture', record['sha256']))
+        original = inputs._bytes
+        def swap_after_hash(path, expected):
+            identity = original(path, expected)
+            if path == member:
+                replace_with_fifo(path)
+            return identity
+        monkeypatch.setattr(inputs, '_bytes', swap_after_hash)
+
+    def hung(*_):
+        pytest.fail('FIFO open blocked')
+    old = signal.signal(signal.SIGALRM, hung)
+    signal.setitimer(signal.ITIMER_REAL, 0.25)
+    try:
+        with pytest.raises(ValueError, match='regular'):
+            if boundary == 'selection':
+                inputs.load_selection(directory / 'outputs.json')
+            else:
+                inputs.open_run(tmp_path, 'ipums', record, members=frozenset({member.name}))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)

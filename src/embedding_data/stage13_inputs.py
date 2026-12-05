@@ -1,9 +1,11 @@
 '''Read-only authentication of Stage 13 publications and original IPUMS deliveries.'''
 
 import hashlib
+import io
 import json
 import os
 import re
+import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -68,6 +70,23 @@ def _require(condition, reason):
         raise ValueError(reason)
 
 
+def _open_regular(name, flags):
+    descriptor = os.open(name, flags | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        _require(stat.S_ISREG(os.fstat(descriptor).st_mode), 'expected regular file')
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+class _RegularFile(Path):
+    '''Supply a checked opener to historical readers that accept a Path.'''
+
+    def open(self, mode='r', buffering=-1, encoding=None, errors=None, newline=None):
+        return io.open(self, mode, buffering, encoding, errors, newline, opener=_open_regular)
+
+
 def _record(record):
     _require(isinstance(record, dict) and record.keys() == {'id', 'sha256'}
              and isinstance(record['id'], str) and RUN_ID.fullmatch(record['id'])
@@ -76,7 +95,7 @@ def _record(record):
 
 
 def load_selection(path: Path) -> dict:
-    selection = read_json(path)
+    selection = read_json(_RegularFile(path))
     _require(selection.keys() == {'schema_version', 'runs'}
              and selection['schema_version'] == 'stage13-selection-v1'
              and isinstance(selection['runs'], dict) and selection['runs'].keys() == ROOTS.keys(),
@@ -96,7 +115,7 @@ def _object(raw):
 
 
 def _json_member(path, record):
-    raw = path.read_bytes()
+    raw = _RegularFile(path).read_bytes()
     _require(len(raw) == record['size'] and hashlib.sha256(raw).hexdigest() == record['sha256'],
              f'{path.name}: hash or size')
     return _object(raw)
@@ -111,7 +130,7 @@ def _still_selected(path, identity):
 
 
 def _bytes(path, record):
-    with path.open('rb') as stream:
+    with _RegularFile(path).open('rb') as stream:
         stat = os.fstat(stream.fileno())
         identity = _file_identity(stat)
         _require(isinstance(record, dict) and isinstance(record.get('sha256'), str)
@@ -131,7 +150,7 @@ def _metadata(path):
 
 
 def _check_table(path, record, identity, expected=None):
-    with path.open('rb') as stream:
+    with _RegularFile(path).open('rb') as stream:
         _require(_file_identity(os.fstat(stream.fileno())) == identity, 'selected file changed')
         metadata = _metadata(stream)
     _still_selected(path, identity)
@@ -189,7 +208,7 @@ def open_run(data_dir: Path, key: str, record: dict, *,
     _require(key in ROOTS, 'unknown run')
     _require((record['id'], record['sha256']) == APPROVED[key], 'unaccepted publication')
     file = target_io.relative_file(data_dir, f'{ROOTS[key]}/{record["id"]}/outputs.json')
-    raw = file.read_bytes()
+    raw = _RegularFile(file).read_bytes()
     _require(hashlib.sha256(raw).hexdigest() == record['sha256'], 'detached inventory pin')
     inventory = _object(raw)
     directory = file.parent
@@ -302,7 +321,7 @@ def open_delivery(data_dir: Path, ipums: PinnedRun, profile: str, *, data_member
     paths = [f'{profile}/{name}/{f}' for f in ('extract.json', f'{name}.xml', f'{name}.csv.gz')]
     citations = record['raw_citations']
     _require(sorted(c['path'] for c in citations) == sorted(paths), 'wrong raw citations')
-    raw_manifest = target_io.relative_file(data_dir, 'raw/manifest.jsonl')
+    raw_manifest = _RegularFile(target_io.relative_file(data_dir, 'raw/manifest.jsonl'))
     files = [target_io.relative_file(raw_manifest.parent, p) for p in paths]
     with raw_manifest.open('rb') as stream:
         for line in stream:
@@ -318,8 +337,9 @@ def open_delivery(data_dir: Path, ipums: PinnedRun, profile: str, *, data_member
         identity = _bytes(parquet, record['parquet_record'])
         _check_table(parquet, record['parquet_record'], identity)
     original = _json_member(files[0], next(c for c in citations if c['path'] == paths[0]))
-    definition = ipums_ddi.read_definition(files[0])
-    ddi = ipums_ddi.read_ddi(files[1])
+    definition = ipums_ddi.read_definition(_RegularFile(files[0]))
+    with _RegularFile(files[1]).open('rb') as stream:
+        ddi = ipums_ddi.read_ddi(stream)
     for path, file in zip(paths[:2], files[:2], strict=True):
         _bytes(file, next(c for c in citations if c['path'] == path))
     samples = tuple(original['samples'])
