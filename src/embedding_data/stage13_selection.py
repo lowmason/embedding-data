@@ -149,6 +149,7 @@ def concrete(row):
 
 def _metadata_registry(metadata):
     from embedding_data.acs_code_mapping import scheme_for
+    from embedding_data.acs_target_projection import _allocation_relations
     from embedding_data.acs_target_units import observed_unit, puma_unit
 
     require(metadata.get('sample_id') == 'us2024c' and sorted(metadata['component_years']) ==
@@ -169,18 +170,26 @@ def _metadata_registry(metadata):
             registry[kind, node] = [node]
     areas = pl.scan_parquet(paths['acs_area_lookup']).filter(
         (pl.col('sample_id') == 'us2024c') & (pl.col('profile') == 'acs/five_year')
+        & (pl.col('release_year') == 2024) & pl.col('component_year').is_in(range(2020, 2025))
         & (pl.col('puma_vintage') == 2020) & (pl.col('area_status') == 'applicable'))
     areas = areas.select('role', 'area_type', 'state_fips', 'area_code').unique()
     for row in v9.ordered_rows(areas):
         typed = puma_unit(row['area_type'], row['state_fips'], row['area_code'])
         registry[(*typed, row['role'])] = []
-    for table, kind, column in [('puma_county_factors', 'county', 'county_node_id'),
-                                ('puma_msa_factors', 'cbsa', 'msa_node_id')]:
-        if table in paths:
-            nodes = pl.scan_parquet(paths[table]).select(column).unique().collect()
-            for node, in nodes.iter_rows():
-                if node is not None:
-                    registry[kind, node] = []
+    if any(product.view.startswith('allocated') for product in stage9.PRODUCTS):
+        require({'puma_county_factors', 'county_reference'} <= paths.keys(),
+                'missing workplace allocation registry')
+        relations = _allocation_relations(pl.read_parquet(paths['puma_county_factors']),
+                                          pl.read_parquet(paths['county_reference']))
+        workplaces = [typed[1] for typed in registry
+                      if typed[0] == 'work_migration_puma' and typed[-1] == 'workplace']
+        reachable = relations.filter(pl.col('origin_workplace_unit').is_in(workplaces),
+                                     pl.col('factor') > 0)
+        for row in v9.ordered_rows(reachable.select('county_node_id', 'cbsa_type', 'cbsa_id')
+                                   .unique()):
+            registry['county', row['county_node_id']] = []
+            if row['cbsa_type'] == 'metropolitan':
+                registry['cbsa', row['cbsa_id']] = []
     return registry
 
 

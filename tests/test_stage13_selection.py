@@ -217,3 +217,41 @@ def test_comparable_total_requires_documentation_for_each_panel():
     with pytest.raises(ValueError, match='weight interpretation'):
         selection._total_weight_evidence({'annual_average_weights': {'A': {
             **evidence, 'recent_components': ''}}}, 'A')
+
+
+def test_allocated_geography_requires_reachable_workplace_county(tmp_path):
+    import polars as pl
+
+    from embedding_data import acs_mapping_contract as mapping
+
+    def table(name, frame):
+        path = tmp_path / (name + '.parquet')
+        frame.write_parquet(path)
+        return path
+
+    def factor(area, county, origin='work_migration', weight=1.):
+        return dict(area_type=origin, area_code=area, state_fips='09', county_geoid=county,
+                    county_node_id='geography:2025:county:' + county, factor=weight,
+                    factor_key=mapping.factor_key(origin, '09', area))
+
+    factors = [factor('00100', '09001'), factor('00100', '09002', weight=0.),
+               factor('00200', '09003'), factor('00300', '09004', 'residence')]
+    counties = [dict(county_id=r['county_node_id'], county_geoid=r['county_geoid'],
+                     cbsa_code='1234' + str(i), cbsa_type='metropolitan', cbsa_vintage=2023,
+                     cbsa_id=f'geography:2023:cbsa:1234{i}') for i, r in enumerate(factors)]
+    areas = [dict(profile='acs/five_year', sample_id='us2024c', puma_vintage=2020,
+                  release_year=2024, component_year=2023,
+                  area_status='applicable', area_type='work_migration', state_fips='09',
+                  area_code=area, role=role) for area, role in [('00100', 'workplace'),
+                                                                ('00200', 'migration')]]
+    paths = {
+        'acs_code_lookup': table('codes', pl.DataFrame(schema=mapping.CODE_SCHEMA)),
+        'acs_area_lookup': table('areas', pl.DataFrame(areas, schema=mapping.AREA_SCHEMA)),
+        'county_reference': table('counties', pl.DataFrame(counties)),
+        'puma_county_factors': table('factors', pl.DataFrame(factors)),
+        'puma_msa_factors': table('direct', pl.DataFrame({
+            'msa_node_id': ['geography:2023:cbsa:99999']}))}
+    registry = selection._metadata_registry(dict(sample_id='us2024c',
+        component_years=list(range(2020, 2025)), registry_paths=paths))
+    assert {key for key in registry if key[0] in ('county', 'cbsa')} == {
+        ('county', 'geography:2025:county:09001'), ('cbsa', 'geography:2023:cbsa:12340')}
