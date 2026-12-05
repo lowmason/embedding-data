@@ -47,6 +47,7 @@ raw-manifest acquisition and full-data builds. Separate worktrees can progress o
 | O32 · Stage 13 | Remaining core-family eligibility, comparators, citations and eight-family offline verification | Stage 12 and existing family decisions |
 | O33 · Stage 33 | Corpus specification, source roles and exclusion contract for both classifications | Existing protocols, public release layouts and terms |
 | O34/O35 · Stages 34/35 | Separate measured decisions on NAICS business descriptions and SOC job titles | Stage 33, then parallel source pilots |
+| O34a · Stage 34a | Qualification and source decision for an alternative state DBE release | Stage 34 finding and Stage 33 admission rules |
 | O36/O37 · Stages 36/37 | Reproducible NAICS and SOC training pairs with per-code coverage | Each axis's admitted source and cross-source overlap audit |
 | O38 · Stage 38 | Public SOC staffing evidence at published industry and occupation resolution | OEWS release and eligible mappings |
 | O39 · Stage 39 | Independent geographic-flow evidence at published county/state resolution | IRS migration release and compatible geography |
@@ -124,6 +125,19 @@ must have its overlap assessed before it can serve as evidence for judging that 
 > Stage 34: COMPLETE (2026-12-05) — implemented by plan 36 (specs/plans/completed/36-new-york-dbe-naics-description-pilot.md). Its Handoff section names what Stage 36 consumes.
 > Next: resume the roadmap.
 
+<a name="stage-34a"></a>
+
+- [ ] Stage 34a: Qualify an alternative state DBE directory for NAICS
+      Objective: Establish whether an alternative state DBE release can supply independently worded, verifiable NAICS training pairs.
+      Outcomes: O34a
+      Consumes: Stage 33's [admission requirements](completed/code-text-corpus.md#admission-and-provenance), the [Stage 34 finding](findings/stage-34-new-york-dbe-naics-description-pilot.md) and [plan 36, Handoff](plans/completed/36-new-york-dbe-naics-description-pilot.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05), and the [state directory inventory](embedding-eval-training-sources.md#32-state-dbeucp-directories).
+      Produces: Publisher evidence for the exact release and fields, followed where supported by a bounded code-blind pilot with verified pair yield, per-code coverage and cost. [Initial publisher-document screen](findings/stage-34a-alternative-dbe-source-screen.md)
+      Exit: Record an owner-approved source disposition. Admission requires a documented native NAICS edition, field-level firm authorship and code assignment evidence, fitting and redistribution rights, and verified pair evidence for the proposed subset. A Hold or Reject supplies no release input.
+      Leaves out: The production corpus and its protected-source clearance belong to Stage 36. The pinned New York export remains on its approved Hold.
+      ROUTING: brainstorming
+
+> Owner approved Stage 34a on 2026-12-05 as the NAICS path to Stage 36. Stage 35 can proceed independently.
+
 - [ ] Stage 35: Measure SOC job-title pairs
       Objective: Establish coverage of detailed SOC 2018 by employer or representative job titles.
       Outcomes: O35
@@ -136,7 +150,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 36: Release NAICS training pairs
       Objective: Deliver a reproducible corpus of independently sourced NAICS text.
       Outcomes: O36
-      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted Stage 34 source. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
+      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted NAICS source from Stage 34a or a later admission of the pinned Stage 34 source. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) · [plan 36, Handoff](plans/completed/36-new-york-dbe-naics-description-pilot.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: Versioned pairs with original text and codes, canonical exact or candidate labels, source and assignment provenance, permitted use and split groups. Count distinct texts per code and firms where identifiable. Count respondent write-ins in their released units and record unresolved entity linkage.
       Exit: Replay verifies the deliverable. The audit accounts for cross-source entity and duplicate conflicts, including ITA, and reports excluded, broader and ambiguous observations. The distributable fields match source terms.
       Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
