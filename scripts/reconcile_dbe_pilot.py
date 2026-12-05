@@ -177,6 +177,13 @@ def _references(data_dir, inputs):
                     'locator'
                 ]
     reference_text = {row['reference_id']: row['text'] for row in _jsonl(files['projection'])}
+    index = pl.read_excel(files['index'], sheet_name='2022NAICS')
+    reference_text.update(
+        {
+            f'index:{position}': text
+            for position, text in enumerate(index['INDEX ITEM DESCRIPTION'], 2)
+        }
+    )
     reference_text.update({f'canonical-title:{key}': title for key, title in current.items()})
     return leaf_codes, native_codes, links, full, reference_text
 
@@ -306,7 +313,18 @@ def _units(data_dir, inputs, units):
     evidence = _json(_pinned_record(inputs['evidence']))
     _pinned_record(inputs['costs'])
     copy_decisions = {row['hit_id']: row['status'] for row in evidence['copy_decisions']}
-    edition = {(row['row_id'], row['ordinal']): row for row in evidence['edition_records']}
+    edition_artifacts = evidence.get('certification_artifacts', {})
+    for artifact in edition_artifacts.values():
+        _pinned_record(artifact)
+    edition = {}
+    for row in evidence['edition_records']:
+        _check(
+            row['artifact_role'] in edition_artifacts
+            and bool(row['scope'])
+            and bool(row['locator']),
+            'publisher edition evidence',
+        )
+        edition[row['row_id'], row['ordinal']] = row
     wording = _wording_outcomes(item_text, item_firms, reference_text, copy_decisions)
     projected = {
         (row['row_id'], row['ordinal']): row for row in entries if row['kind'] == 'naics'
@@ -338,24 +356,30 @@ def _units(data_dir, inputs, units):
         code = decision['code'] if decision['outcome'] == 'exact' else None
         _check(unit['code'] == code, 'frozen scalar code')
         supports = set()
+        losses = {wording[item_id]} if wording[item_id] != 'independent' else set()
         if code:
-            for row_id in rows:
-                for ordinal, entry in by_row[row_id]:
-                    scope = edition.get((row_id, ordinal), {})
-                    vintage = scope.get('vintage', entry['native_edition'])
-                    if (
-                        entry['authority']
-                        and _map_code(
-                            entry['native_code'],
-                            vintage,
-                            leaf_codes,
-                            native,
-                            links,
-                            full,
-                        )
-                        == code
-                    ):
-                        supports.add((row_id, ordinal, entry['native_code'], vintage, code))
+            certifications = [
+                (row_id, ordinal, entry)
+                for row_id in rows
+                for ordinal, entry in by_row[row_id]
+            ]
+            if not certifications:
+                losses.add('certification_absent')
+            for row_id, ordinal, entry in certifications:
+                scope = edition.get((row_id, ordinal), {})
+                vintage = scope.get('vintage', entry['native_edition'])
+                if vintage is None:
+                    losses.add('edition_unresolved')
+                    continue
+                mapped = _map_code(
+                    entry['native_code'], vintage, leaf_codes, native, links, full
+                )
+                if not entry['authority'] or mapped is None:
+                    losses.add('mapping_unsupported')
+                elif mapped != code:
+                    losses.add('certification_conflict')
+                else:
+                    supports.add((row_id, ordinal, entry['native_code'], vintage, code))
         recorded = {
             (
                 item['row_id'],
@@ -382,13 +406,11 @@ def _units(data_dir, inputs, units):
             unit['verified'] == (bool(supports) and wording[item_id] == 'independent'),
             'independent pair eligibility',
         )
+        expected_loss = None
         if code and not unit['verified']:
-            _check(
-                unit['primary_failure'] in LOSS_ORDER
-                and unit['primary_failure']
-                == next((reason for reason in LOSS_ORDER if reason in unit['flags']), None),
-                'primary failure classification',
-            )
+            expected_loss = next((reason for reason in LOSS_ORDER if reason in losses), None)
+            _check(expected_loss is not None, 'unexplained exact-unit loss')
+        _check(unit['primary_failure'] == expected_loss, 'independent unit loss reason')
     return leaf_codes, len(raw), sum(not text for text in raw.values())
 
 

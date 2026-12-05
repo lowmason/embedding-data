@@ -7,13 +7,13 @@ import re
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
 
-from embedding_data import manifest, target_io
+from embedding_data import ita_index_references, manifest, target_io
 from embedding_data.dbe_pilot_review import (
     OUTCOMES,
     FrozenReview,
@@ -154,13 +154,21 @@ def select_references(
     full_links = {}
     if 'mapping_evidence' in files:
         for item in read_jsonl(files['mapping_evidence']):
-            if item['coverage'] == 'full' and item['locator']:
+            if item['coverage'] == 'full':
+                role = item.get('artifact_role')
+                if (
+                    role not in files
+                    or not role.startswith('concordance_')
+                    or not item.get('locator')
+                    or not item.get('scope')
+                ):
+                    raise PilotError('historical mapping lacks pinned concordance evidence')
                 key = item['source_vintage'], item['source_code'], item['target_code']
                 if key in full_links or links[(key[0], key[1])] != {key[2]}:
                     raise PilotError(
                         'full-coverage evidence differs from official concordance'
                     )
-                full_links[key] = item['locator']
+                full_links[key] = f'{role}:{item["locator"]}'
     entries = read_jsonl(files['projection'])
     leaves = {code for code in canonical if re.fullmatch(r'[0-9]{6}', code)}
     definitions = {entry['code'] for entry in entries if entry['kind'] == 'definition'}
@@ -177,8 +185,38 @@ def select_references(
         )
     ):
         raise PilotError('reference projection lacks canonical coverage or provenance')
+    official_index = ita_index_references.REGISTRY['naics_index_2022']
+    if receipt['codes_run'] == CODES_RUN:
+        ita_index_references.check_pin(files['index'], official_index)
+    elif receipt['codes_run'].startswith('fixture-'):
+        official_index = replace(
+            official_index,
+            expected_rows=receipt['fixture_index_rows'],
+            expected_cross_references=receipt.get('fixture_index_cross_references', 0),
+        )
+    else:
+        raise PilotError('unregistered Stage 4 reference run')
+    index = ita_index_references.parse_index(files['index'], official_index, frozenset(leaves))
     entries.extend(
-        {'reference_id': f'canonical-title:{code}', 'text': title}
+        {
+            'reference_id': f'index:{position}',
+            'text': text,
+            'kind': 'index',
+            'code': code,
+            'vintage': 2022,
+            'source_locator': f'{official_index.sheet}:{position}',
+        }
+        for position, (code, text) in enumerate(index.select('code', 'entry').iter_rows(), 2)
+    )
+    entries.extend(
+        {
+            'reference_id': f'canonical-title:{code}',
+            'text': title,
+            'kind': 'title',
+            'code': code,
+            'vintage': 2022,
+            'source_locator': 'Stage 4 NAICS 2022 node',
+        }
         for code, title in sorted(canonical.items())
     )
     return References(canonical, native, dict(links), full_links, entries, receipt)
@@ -367,16 +405,26 @@ def _possible_targets(references: References, vintage: int, source_code: str) ->
 
 
 def _edition_records(evidence: dict) -> dict[tuple[str, int], dict]:
+    artifacts = evidence.get('certification_artifacts', {})
     by_entry = {}
     for record in evidence['edition_records']:
         key = record['row_id'], record['ordinal']
-        if (
-            key in by_entry
-            or not record['locator']
-            or record['vintage'] not in CENSUS_VINTAGES
-        ):
+        role = record.get('artifact_role')
+        if role not in artifacts or not record.get('locator') or not record.get('scope'):
+            raise PilotError('edition evidence lacks a pinned publisher artifact or scope')
+        if key in by_entry or record['vintage'] not in CENSUS_VINTAGES:
             raise PilotError('certification edition evidence is incomplete or repeated')
         by_entry[key] = record
+    for artifact in artifacts.values():
+        path = Path(artifact['path'])
+        if (
+            artifact['kind'] not in ('publisher_document', 'publisher_response')
+            or not artifact['source_locator']
+            or not artifact['retrieved_at']
+            or manifest.sha256_file(path) != artifact['sha256']
+            or path.stat().st_size != artifact['size']
+        ):
+            raise PilotError('publisher edition artifact pin or provenance differs')
     return by_entry
 
 
@@ -633,6 +681,7 @@ def _software_record() -> dict:
             'dbe_pilot_review.py',
             'dbe_pilot_measure.py',
             'manifest.py',
+            'ita_index_references.py',
             'target_io.py',
             'geography_references.py',
         )

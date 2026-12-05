@@ -24,3 +24,26 @@ another reviewer's decision. Keep use of the directory and review records local.
 - Resolve disagreements with both decisions and a rationale. If the adjudicator
   cannot resolve a disagreement, record ambiguous. A confirmed missed exact
   label requires second review across the corresponding first-pass outcome.
+
+## Local evidence before reconciliation
+
+Use the reviewer reference index to locate the pinned Census materials. The
+five files in the freeze receipt are the primary decisions, second decisions,
+adjudication decisions, reference index and time ledger. Keep these files at
+their recorded local paths for replay. A second reviewer receives only the
+packet with item IDs and masked descriptions.
+
+For an edition clarification, register a local copy of the publisher document
+or response under `certification_artifacts` in the run evidence file. Record
+its path, SHA-256, byte size, source locator, retrieval time and kind
+(`publisher_document` or `publisher_response`). Each `edition_records` row
+cites that `artifact_role`, the document locator, the scope statement, the
+directory row and commodity ordinal, and the documented NAICS vintage. The
+number printed in the directory supplies no edition evidence.
+
+For an earlier-to-later concordance leg marked as full coverage, register the
+official source document in the reference receipt under a `concordance_*`
+role. Cite that role, a document locator and a scope statement in the mapping
+evidence. Confirm that the whole native industry maps to the stated single
+destination. Preserve the native code and candidate set when the document
+cannot establish that coverage.

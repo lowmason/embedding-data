@@ -11,6 +11,7 @@ from pathlib import Path
 
 from embedding_data import manifest, target_io
 from embedding_data.dbe_pilot_source import (
+    REQUIRED_FIELDS,
     PilotError,
     Snapshot,
     permitted,
@@ -32,7 +33,8 @@ WORK_MEMBERS = {
 }
 REVIEW_MEMBERS = {'primary', 'second', 'adjudication', 'references', 'time'}
 CODE_TOKEN = re.compile(
-    r'(?i)\bNAICS(?:\s+(?:code|codes))?\s*[:#-]?\s*[0-9]{2,6}(?!\d)',
+    r'(?i)\bNAICS(?:\s+codes?)?\s*[:#-]?\s*[0-9]{2,6}(?!\d)'
+    r'(?:\s*[,;/]\s*[0-9]{6}(?!\d|\s+[a-z]))*',
 )
 
 
@@ -152,6 +154,7 @@ def _mask(text: str, identifiers: set[str]) -> str:
             pattern = r'(?<!\w)' + r'\s+'.join(map(re.escape, parts)) + r'(?!\w)'
             text = re.sub(pattern, '', text, flags=re.IGNORECASE)
     text = CODE_TOKEN.sub('', text)
+    text = re.sub(r'(?m)^\s*[0-9]{6}\s+[-–:]\s+', '', text)
     if re.fullmatch(r'[\s\d,;:#/-]+', text):
         return ''
     if not any(char.isalpha() for char in text):
@@ -167,7 +170,10 @@ def write_packet(path: Path, items: dict[str, str], queue: list[str]) -> None:
 
 
 def prepare_review(snapshot: Snapshot, work_dir: Path, link_evidence: Path | None) -> str:
-    if not permitted(snapshot.receipt['permissions'], 'annotate', {'business_description'}):
+    required = set(REQUIRED_FIELDS)
+    if field := snapshot.receipt.get('stable_firm_id_field'):
+        required.add(field)
+    if not permitted(snapshot.receipt['permissions'], 'annotate', required):
         raise PilotError('annotation permission is insufficient')
     linkage = _linkage(snapshot, link_evidence)
     groups = defaultdict(list)
@@ -401,6 +407,9 @@ def load_frozen(work_dir: Path, review_sha256: str) -> FrozenReview:
     annotations = target_io.relative_file(directory, 'annotations.jsonl')
     if manifest.sha256_file(annotations) != receipt['annotations_sha256']:
         raise PilotError('frozen annotations pin mismatch')
+    for member in receipt['members'].values():
+        if manifest.sha256_file(Path(member['path'])) != member['sha256']:
+            raise PilotError('frozen review member pin mismatch')
     rows = read_jsonl(annotations)
     by_item = {row['item_id']: row for row in rows}
     if len(by_item) != len(rows) or len(by_item) != receipt['coverage']['primary']:

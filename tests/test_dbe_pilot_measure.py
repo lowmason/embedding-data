@@ -131,6 +131,7 @@ def test_frozen_receipt_checked_before_certified_join(tmp_path):
 
 def make_references(tmp_path, root):
     import polars as pl
+    from code_fixtures import write_xlsx
 
     from embedding_data import target_io
     from embedding_data.manifest import sha256_file
@@ -184,12 +185,20 @@ def make_references(tmp_path, root):
     )
     manual, index = tmp_path / 'manual.pdf', tmp_path / 'index.xlsx'
     manual.write_bytes(b'manual fixture')
-    index.write_bytes(b'index fixture')
+    write_xlsx(
+        index,
+        [
+            ['NAICS22', 'INDEX ITEM DESCRIPTION'],
+            ['484230', 'Rail terminal lighting maintenance'],
+        ],
+        sheet='2022NAICS',
+    )
     references = tmp_path / 'references.json'
     target_io.write_json(
         references,
         {
             'codes_run': 'fixture-codes',
+            'fixture_index_rows': 1,
             'codes_outputs_sha256': sha256_file(codes / 'outputs.json'),
             'members': {
                 role: {
@@ -215,7 +224,33 @@ def test_select_references_reads_detached_stage4_table_records(tmp_path):
     reference_file, pin = make_references(tmp_path, root)
     references = measure.select_references(root, reference_file, pin)
     assert references.leaves == ['484110', '484230']
+    assert any(
+        entry['text'] == 'Rail terminal lighting maintenance' and entry['kind'] == 'index'
+        for entry in references.entries
+    )
     directory = root / 'derived/codes/fixture-codes'
     (directory / 'naics_native_nodes.parquet').write_bytes(b'tampered')
     with pytest.raises(ValueError, match='pinned NAICS table differs'):
         measure.select_references(root, reference_file, pin)
+
+
+def test_edition_without_pinned_publisher_evidence_cannot_verify(tmp_path):
+    prepared, frozen = prepared_fixture()
+    evidence = tmp_path / 'evidence.json'
+    evidence.write_text(
+        json.dumps(
+            {
+                'edition_records': [
+                    {
+                        'row_id': 'r1',
+                        'ordinal': 1,
+                        'vintage': 2022,
+                        'locator': 'inferred from the same numeric code',
+                    }
+                ],
+                'copy_decisions': [],
+            }
+        )
+    )
+    with pytest.raises(ValueError, match='edition evidence lacks a pinned publisher artifact'):
+        measure.verify_units(prepared, frozen, refs(), evidence)

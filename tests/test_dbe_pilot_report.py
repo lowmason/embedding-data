@@ -112,6 +112,8 @@ def test_local_fixture_chain_and_independent_reconciliation(tmp_path):
     )
     copies = [json.loads(line) for line in copy_packet.read_text().splitlines()]
     evidence_file = tmp_path / 'evidence.json'
+    publisher = tmp_path / 'publisher-edition.txt'
+    publisher.write_text('Fixture: the specified four entries use NAICS 2022.\n')
     target_io.write_json(
         evidence_file,
         {
@@ -119,12 +121,24 @@ def test_local_fixture_chain_and_independent_reconciliation(tmp_path):
                 {'hit_id': hit['hit_id'], 'status': 'independent', 'reason': 'shared terms'}
                 for hit in copies
             ],
+            'certification_artifacts': {
+                'edition': {
+                    'path': str(publisher),
+                    'sha256': sha256_file(publisher),
+                    'size': publisher.stat().st_size,
+                    'kind': 'publisher_document',
+                    'source_locator': 'https://example.org/edition',
+                    'retrieved_at': '2026-12-05T12:00:00Z',
+                }
+            },
             'edition_records': [
                 {
                     'row_id': f'snapshot:{n}',
                     'ordinal': 1,
                     'vintage': 2022,
-                    'locator': 'edition fixture',
+                    'locator': 'paragraph 1',
+                    'artifact_role': 'edition',
+                    'scope': f'fixture row {n}, ordinal 1',
                 }
                 for n in (1, 2, 4, 5)
             ],
@@ -156,6 +170,12 @@ def test_local_fixture_chain_and_independent_reconciliation(tmp_path):
             'costs': {'path': str(costs_file), 'sha256': sha256_file(costs_file)},
         },
     )
+    original_refs = (tmp_path / 'references.jsonl').read_bytes()
+    (tmp_path / 'references.jsonl').write_bytes(b'changed reviewer references')
+    refused = run_cli('measure', 'bad-reference', '--data-dir', root, '--run-inputs', inputs)
+    assert refused.returncode == 2
+    assert 'frozen review member pin mismatch' in refused.stderr
+    (tmp_path / 'references.jsonl').write_bytes(original_refs)
     run_id = 'fixture-pilot'
     output_pin = cli('measure', run_id, root, '--run-inputs', inputs)
     run = root / f'derived/ny_dbe/pilot/{run_id}'
@@ -179,6 +199,30 @@ def test_local_fixture_chain_and_independent_reconciliation(tmp_path):
     )
     invalid_pin = run_cli('verify', run_id, '--data-dir', root, '--outputs-sha256', '0' * 64)
     assert invalid_pin.returncode == 2
+
+    unit_file = run / 'units.jsonl'
+    original_units = unit_file.read_bytes()
+    original_report = report_file.read_bytes()
+    units = [json.loads(line) for line in original_units.splitlines()]
+    changed = next(unit for unit in units if unit['primary_failure'] == 'edition_unresolved')
+    changed['flags'] = ['certification_absent']
+    changed['primary_failure'] = 'certification_absent'
+    unit_file.write_text(''.join(json.dumps(unit) + '\n' for unit in units))
+    summary['primary_failure_counts']['edition_unresolved'] -= 1
+    summary['primary_failure_counts']['certification_absent'] += 1
+    target_io.write_json(report_file, summary)
+    target_io.write_json(
+        run / 'outputs.json',
+        target_io.inventory(
+            run,
+            ['report.json', 'units.jsonl', 'per_code.csv', 'inputs.json'],
+        ),
+    )
+    result = reconcile(run_id, root, sha256_file(run / 'outputs.json'))
+    assert result.returncode == 1 and 'loss reason' in result.stderr
+    unit_file.write_bytes(original_units)
+    report_file.write_bytes(original_report)
+    summary = json.loads(original_report)
     summary['verified_pair_n'] = 4
     summary['verified_pair_yield'] = 0.8
     target_io.write_json(report_file, summary)

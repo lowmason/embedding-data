@@ -143,3 +143,34 @@ def test_unresolved_disagreement_and_reviewer_independence(tmp_path: Path):
     final = review.load_frozen(work, review.freeze_review(work, pin, inputs))
     assert final.annotations[item_id]['outcome'] == 'ambiguous'
     assert final.annotations[item_id]['code'] is None
+
+
+def test_embedded_code_lists_and_leading_codes_are_masked(tmp_path):
+    work = tmp_path / 'work'
+    prepared = snapshot(
+        [
+            row(1, 'NAICS 484230, 484110. Hauls 123456 pounds of food.'),
+            row(2, '484230 - Refrigerated hauling across states.'),
+        ]
+    )
+    pin = review.prepare_review(prepared, work, None)
+    text = ' '.join(review.load_prepared(work, pin).items.values())
+    assert '484230' not in text and '484110' not in text
+    assert '123456 pounds' in text
+    assert 'Refrigerated hauling' in text
+
+
+def test_partial_annotation_permission_blocks_linkage_and_certification(tmp_path):
+    work = tmp_path / 'work'
+    prepared = snapshot([row(1, 'Hauls freight')])
+    prepared.receipt['permissions'] = [
+        {'action': 'annotate', 'fields': ['business_description'], 'status': 'supported'},
+        {
+            'action': 'annotate',
+            'fields': ['company_name', 'commodity_codes'],
+            'status': 'unresolved',
+        },
+    ]
+    with pytest.raises(ValueError, match='annotation permission is insufficient'):
+        review.prepare_review(prepared, work, None)
+    assert not work.exists()
