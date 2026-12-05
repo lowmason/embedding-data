@@ -32,7 +32,9 @@
 
 - **D1** (owner, brief, 2026-12-04). Use the accepted Stage 12 runs and their detached pins, keep the native and shared staffing frames distinct, and preserve source-specific support, uncertainty and use restrictions. Applied in Global Constraints and Tasks 2–4 and 8.
 
-The owner selected the targeted five-year comparison and the 2022 applicability disposition in the approved design. Plan-level review decisions are recorded here when adopted.
+- **D2** (owner, plan review, 2026-12-04). Approved Plan 34 for execution via the recommended subagent-driven workflow. Applied in Tasks 1–10. Production operations follow the host and approval checkpoints in Global Constraints.
+
+The owner selected the targeted five-year comparison and the 2022 applicability disposition in the approved design.
 
 ## Input selection and file map
 
