@@ -36,6 +36,7 @@
 - **D3** (owner, design review, 2026-12-05). Take exact publisher questions to the owner for routing and obtain separate authorization for outreach. Applied in Task 1.
 - **D4** (owner, design review, 2026-12-05). One export must clear the documentation gate before acquisition. Approved the 200-unit cap, blind review and separate production gates. Applied in Global constraints and Tasks 1–6. D2–D4 are recorded in the [design](../stage-34a-dbe-source-qualification.md#disposition-and-owner-decisions).
 - **D5** (owner, plan review, 2026-12-05). Approved Plan 37 and inline execution of the Arizona documentation screen through the owner checkpoint, where work pauses before publisher outreach or acquisition. Applied in Task 1.
+- **D6** (owner, execution, 2026-12-05). Authorized synthetic fixture implementation of the Arizona pilot using the working field assumption. A synthetic workbook contract supplies Tasks 2–5. A production intake still requires a qualifying export under Task 1. Stop before publisher outreach or real-data acquisition.
 
 ---
 
