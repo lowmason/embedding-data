@@ -156,6 +156,8 @@ The exact selector digest is `daf9bbb165c0bcda07135051c98e9c0e3cf1ba8d9a8dff26b8
 | `v9_decisions.json` | 153,429 | | `efa97182bf1dc3c1d4976f55d06266c5f241a0dc7494786535d92550e91cec3f` |
 | `vintage_disposition.json` | 798,419 | | `6b56c54283a71d88c55e7dfae3eb57e07d3301520955766749caa566eb2bd0b3` |
 
+The [read-level lineage record](stage-13-input-lineage.json) is bound to the accepted output and audit digests. It records 96 authenticated members or evidence bindings, and 145 column projections across 14 phases. For each source it gives the member digest and byte length, the pinned schema when applicable, and the logical columns decoded by each operation. The record distinguishes complete-byte checks, footer checks, and row reads. Its SHA-256 is `762d579fdf8e519eda0a251556b2c5951f0a35afb90a47e655748a632e5cf5b4`. The projections are reconstructed from the exact creator code and the authenticated inventories. The append-only raw manifest is represented by the selected Stage 7 citation entries that the reads checked. A whole-file digest and length for the manifest at run time are unavailable.
+
 The verified citation manifest contains 17 uses, 11 for IPUMS USA 16.0 and six for IPUMS CPS 13.0. Each use names its parent run and detached digest, collection, sample roster, role and delivery XML identity. ACS attribution acknowledges the U.S. Census Bureau. CPS attribution acknowledges the U.S. Census Bureau and U.S. Bureau of Labor Statistics. [IPUMS USA 16.0](https://doi.org/10.18128/D010.V16.0) · [IPUMS CPS 13.0](https://doi.org/10.18128/D030.V13.0) · [README citations](../../README.md#stage-13-core-verification)
 
 | Delivery | Contributing uses | Authenticated XML SHA-256 |
