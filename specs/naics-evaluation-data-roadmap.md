@@ -52,6 +52,7 @@ raw-manifest acquisition and full-data builds. Separate worktrees can progress o
 | O38 · Stage 38 | Public SOC staffing evidence at published industry and occupation resolution | OEWS release and eligible mappings |
 | O39 · Stage 39 | Independent geographic-flow evidence at published county/state resolution | IRS migration release and compatible geography |
 | O40 · Stage 40 | Held-out, respondent-language retrieval evidence for NAICS and SOC | Reserved release and frozen cross-source exclusions |
+| O41 · [Stage 42](#stage-42) | Synthetic NAICS description–area pairs weighted by QCEW establishment counts | Completed synthetic scale run in `labor-market-embeddings` and pinned QCEW counts at the selected geographic level |
 
 **Source choices.** Start with the New York Disadvantaged Business Enterprise (DBE) directory and one U.S. Department of Labor (DOL) disclosure because
 their dictionaries identify both the text field and its associated codes. Pilot Census public-use
@@ -150,7 +151,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 36: Release NAICS training pairs
       Objective: Deliver a reproducible corpus of independently sourced NAICS text.
       Outcomes: O36
-      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted NAICS source from Stage 34a or a later admission of the pinned Stage 34 source. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) · [plan 36, Handoff](plans/completed/36-new-york-dbe-naics-description-pilot.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
+      Consumes: Stage 33's [protected-source register](completed/code-text-corpus.md#source-role-register), [audit read and receipt contract](completed/code-text-corpus.md#read-authority-and-outputs) and [group and text rules](completed/code-text-corpus.md#group-and-text-rules), plus an admitted NAICS source from Stage 34a or a later admission of the pinned Stage 34 source. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) · [plan 36, Handoff](plans/completed/36-new-york-dbe-naics-description-pilot.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05). The New York export remains on Hold, and Stage 36 stays open pending an admitted source.
       Produces: Versioned pairs with original text and codes, canonical exact or candidate labels, source and assignment provenance, permitted use and split groups. Count distinct texts per code and firms where identifiable. Count respondent write-ins in their released units and record unresolved entity linkage.
       Exit: Replay verifies the deliverable. The audit accounts for cross-source entity and duplicate conflicts, including ITA, and reports excluded, broader and ambiguous observations. The distributable fields match source terms.
       Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
@@ -186,7 +187,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
 - [ ] Stage 40: Establish held-out text retrieval evidence
       Objective: Measure transfer to respondent language for each axis with a release reserved before model development.
       Outcomes: O40
-      Consumes: Stage 33's [2024 reservation](completed/code-text-corpus.md#source-role-register) and [frozen comparison lineage contract](completed/code-text-corpus.md#prior-exposure-and-the-2024-evaluation-panel), the relevant corpus exclusion manifest and audit receipt from Stage 36 or 37, and [official Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html). [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
+      Consumes: Stage 33's [2024 reservation](completed/code-text-corpus.md#source-role-register) and [frozen comparison lineage contract](completed/code-text-corpus.md#prior-exposure-and-the-2024-evaluation-panel), the relevant corpus exclusion manifest and audit receipt from Stage 36 or 37, and [official Census code lists](https://www.census.gov/topics/employment/industry-occupation/guidance/code-lists.html). A comparison involving a synthetic-trained NAICS model also consumes the exact synthetic corpus and its grounding lineage for clearance against the reserved 2024 inventory. [plan 35, Handoff](plans/completed/35-code-text-corpus.md#handoff-to-later-stages) (Resolved at resume, 2026-12-05).
       Produces: A sealed panel for each supported axis with native Census labels, verified exact mappings and a mixed-depth or candidate stratum.
       Exit: Report independent texts, supported codes, release overlap, mapping losses and cost. Record the evaluation-only read and reporting unit, or a finding on insufficient support.
       Leaves out: The consuming project scores its frozen model.
@@ -219,6 +220,21 @@ lineage, independent development outcome and place covariates, and mapping evide
 Tasks 7 and 8 each require panel qualification and separate shared-protocol owner admission naming
 the exact admitting commit before locating or reading r5.
 [Consumer decision home](independent-workplace-area-mix.md#owner-review-and-decision-homes)
+
+### December 6 follow-on
+
+The owner approved O41 on 2026-12-06.
+
+<a name="stage-42"></a>
+
+- [ ] Stage 42: Expand synthetic NAICS descriptions to states or counties
+      Objective: Assign synthetic establishment locations to the geography-free NAICS descriptions using the geographic distribution of QCEW establishments within each six-digit industry.
+      Outcomes: O41
+      Consumes: The completed local corpus, pinned receipt and findings from the active [synthetic NAICS scale run](https://github.com/lowmason/labor-market-embeddings/blob/1dc0d4d/specs/plans/4-synthetic-naics-2022-pairs.md), and pinned QCEW `n_estabs` with compatible NAICS and geography vintages and an explicit ownership scope.
+      Produces: A reproducible subset of description–area pairs. Repeat descriptions across eligible `state_fips` or `county_fips` within their NAICS code and retain pairs using QCEW establishment counts as weights. Carry the original `example_id` and mark geography as synthetically assigned.
+      Exit: Replay reproduces the retained pairs, the report shows coverage and gaps by industry and area, and copies of an original example share one split group. Record the selected geographic level, measured coverage and run cost.
+      Leaves out: Model fitting and independent geographic evaluation. Stage 36 owns the independently authored NAICS corpus.
+      ROUTING: brainstorming
 
 ## Outcomes
 
@@ -719,7 +735,7 @@ completion ticks Stage 4.
 ## Completion
 
 Retire this roadmap only after a conformance audit of the accumulated system. Re-run
-the gap rubric over O1–O30 and each adopted outcome in the December 1 partition, with evidence for each verdict (implementing
+the gap rubric over O1–O41 and O34a, with evidence for each verdict (implementing
 stage and plan, `> Deviation:` notes, `specs/deferred_items.md` entries). Ranked-list
 items that the owner never promoted park as deferred items. Each unmet outcome either
 becomes a new stage, keeping this roadmap live, or is deferred consciously with a
