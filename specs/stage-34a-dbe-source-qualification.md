@@ -212,11 +212,12 @@ Hold, Stage 36 release and protected benchmark access remain outside its scope.
 | D4. Evidence gate and pilot | Require the same-export evidence above before pilot acquisition. Use one pinned export, a reproducible cap of 200 units and the blind review and verification rules above. Confirm staffing, time and the zero-direct-spend budget before acquisition. | Owner, 2026-12-05 |
 
 The owner approved moving to implementation planning on 2026-12-05.
-The later production gate requires a
-passing full-suite receipt for the candidate, the README host process
+The later production gate requires a passing full-suite receipt for the
+candidate, the README host process
 checks, confirmation that no other acquisition or full build is running and
 that the Stage 9 freeze window is closed, and the owner's go-ahead for
 each acquisition, import, production write or staging cleanup. Source-role
 and use approvals are recorded separately from that operational go-ahead.
 [Production gate](../CLAUDE.md#task-checks-and-integration) ·
-[README host rule](../README.md#cps-job-change-flows-roadmap-stage-11)
+[README host rule](../README.md#cps-job-change-flows-roadmap-stage-11) ·
+[Implementation plan](plans/37-stage-34a-dbe-source-qualification.md)
