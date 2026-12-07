@@ -166,7 +166,7 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Leaves out: Model fitting belongs to the consuming project. Held-out retrieval evidence goes to Stage 40.
       ROUTING: writing-plans
 
-- [ ] Stage 38: Evaluate SOC staffing with a public industry table
+- [x] Stage 38: Evaluate SOC staffing with a public industry table
       Objective: Test whether one published OEWS release supports a benchmark for occupations' observed industry staffing patterns.
       Outcomes: O38
       Consumes: A national industry-by-occupation release, its methodology and compatible code mappings. [BLS OEWS tables](https://www.bls.gov/oes/tables.htm)
@@ -174,6 +174,9 @@ must have its overlap assessed before it can serve as evidence for judging that 
       Exit: Specify source role, period, population, model-based uncertainty, suppression, published resolution, measured coverage and cost. An adopted evaluation panel needs a family-specific protocol before scoring.
       Leaves out: The open workplace-PUMA occupation panel requires its own development evidence.
       ROUTING: brainstorming
+
+> Stage 38: COMPLETE (2026-12-07) — implemented by [Plan 39](plans/completed/39-stage-38-oews-soc-staffing.md). The owner adopted the pinned May 2025 OEWS three-digit panel for evaluation only under R7.5. The [finding](findings/stage-38-oews-soc-staffing.md#adopted-evaluation-panel) records the pin, scope, coverage and independent reconciliation. The [handoff](plans/completed/39-stage-38-oews-soc-staffing.md#handoff-to-later-stages) supplies the evidence for the required family-specific protocol before scoring.
+> Next: resume the roadmap.
 
 - [ ] Stage 39: Evaluate geography with published migration flows
       Objective: Establish independent evidence on links between places at the resolution the IRS publishes.

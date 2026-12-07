@@ -347,3 +347,12 @@ Differences from the design:
 - Deviation (Task 5): Recalibrated the selected local model after timed trials. Source: plan, Task 5.
 - Deviation (Task 5): Used the NYSDOT guide to identify its explicit work-code examples and retained other unrecognized entries. Source: plan, Task 5.
 - Deferred: 1 item. Source: specs/deferred_items.md, § 36-new-york-dbe-naics-description-pilot.
+
+## 39-stage-38-oews-soc-staffing — 2026-12-07
+Plan: specs/plans/completed/39-stage-38-oews-soc-staffing.md · Spec: specs/completed/stage-38-oews-soc-staffing.md (retired) · Roadmap: specs/naics-evaluation-data-roadmap.md, Stage 38
+
+Differences from the design:
+- Deviation (Task 2): Task 4's authorized production layout uses two registered workbook members, one per grain, and records workbook, sheet and row. Source: plan, Task 2.
+- Deviation (Task 4): The initial request returned HTTP 403. The successful BLS request used owner-approved contact headers. The original archive pins two selected data workbooks and the publisher's file descriptions. Source: plan, Task 4.
+- Deviation (Task 4): The reviewed layout contract and its fixture tests bind the two delivered workbooks and check the grain-specific worksheet, field and token rules. Source: plan, Task 4.
+- Deviation (Task 6): The first independent check stopped on numeric RSE spellings. The approved checker fix compares exact parsed float values for numeric RSE tokens and compares status tokens literally. Independent reconciliation passed on rerun with both original pins preserved. Source: plan, Task 6.
